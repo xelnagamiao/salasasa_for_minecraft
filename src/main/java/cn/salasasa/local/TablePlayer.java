@@ -1,0 +1,114 @@
+package cn.salasasa.local;
+
+import static cn.salasasa.local.Wire.*;
+
+import com.google.gson.*;
+
+import java.util.*;
+
+final class TablePlayer {
+    final UUID id;
+    final int uid, bot;
+    final String name;
+    int original, score, missing, baseScore, bank;
+    boolean disconnected,
+            hosted,
+            drawn,
+            won,
+            riichi,
+            ippatsu,
+            temporaryFuriten,
+            permanentFuriten,
+            wrongWin,
+            declareTenpai = true;
+    final List<Integer> hand = new ArrayList<>(),
+            river = new ArrayList<>(),
+            oldRiver = new ArrayList<>(),
+            flowers = new ArrayList<>(),
+            history = new ArrayList<>(),
+            rounds = new ArrayList<>();
+    final List<Boolean> sideways = new ArrayList<>();
+    final List<List<Integer>> melds = new ArrayList<>();
+    final Set<Integer> forbidden = new HashSet<>(), passedPungs = new HashSet<>();
+    int passedRonFan = -1;
+
+    TablePlayer(UUID id, String name, int uid, int bot, int score) {
+        this.id = id;
+        this.name = name;
+        this.uid = uid;
+        this.bot = bot;
+        this.score = score;
+    }
+
+    void reset(int time) {
+        hand.clear();
+        river.clear();
+        oldRiver.clear();
+        flowers.clear();
+        melds.clear();
+        sideways.clear();
+        forbidden.clear();
+        passedPungs.clear();
+        passedRonFan = -1;
+        drawn = won = riichi = ippatsu = temporaryFuriten = permanentFuriten = wrongWin = false;
+        missing = 0;
+        baseScore = score;
+        bank = time;
+        declareTenpai = true;
+    }
+
+    int count(int face) {
+        return (int) hand.stream().filter(t -> normal(t) == face).count();
+    }
+
+    int take(int face) {
+        for (int i = 0; i < hand.size(); i++)
+            if (normal(hand.get(i)) == face) return hand.remove(i);
+        throw new IllegalStateException("Missing meld tile " + face);
+    }
+
+    JsonObject view(int index, boolean own) {
+        var row =
+                obj(
+                        "user_id",
+                        uid,
+                        "username",
+                        name,
+                        "player_index",
+                        index,
+                        "original_player_index",
+                        original,
+                        "score",
+                        score,
+                        "remaining_time",
+                        bank,
+                        "hand_tiles_count",
+                        hand.size(),
+                        "discard_tiles",
+                        river,
+                        "discard_origin_tiles",
+                        oldRiver,
+                        "discard_riichi_flags",
+                        sideways,
+                        "combination_mask",
+                        melds,
+                        "huapai_list",
+                        flowers,
+                        "has_draw_slot",
+                        drawn,
+                        "riichi_accepted",
+                        riichi,
+                        "dingque_suit",
+                        missing,
+                        "score_history",
+                        history,
+                        "round_number_history",
+                        rounds,
+                        "is_hu",
+                        won,
+                        "tag_list",
+                        riichi ? List.of("riichi") : List.of());
+        if (own) row.add("hand_tiles", obj("v", hand).get("v"));
+        return row;
+    }
+}

@@ -1,0 +1,165 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
+def require = { boolean condition, String reason ->
+    if (!condition) throw new GradleException("Distribution verification failed: ${reason}")
+}
+def parseJson = { byte[] bytes -> new JsonSlurper().parseText(new String(bytes, 'UTF-8')) }
+def digest = { byte[] bytes -> MessageDigest.getInstance('SHA-256').digest(bytes).encodeHex().toString() }
+def forbidden = { String path ->
+    def lower = path.toLowerCase(Locale.ROOT)
+    lower ==~ /.*\.(py|pyw|pyc|pyo|pyd|whl|exe|dll|so|dylib|zip|tar|tgz|gz)/ ||
+        lower.contains('/site-packages/') || lower.contains('/__pycache__/') ||
+        lower.endsWith('/python') || lower.endsWith('/python3') || lower.contains('bundledruntime.class')
+}
+
+// Check every declared jar-in-jar module. A present aggregator alone does not
+// ensure that its networking/registry/rendering modules survived remapping.
+def inspectNested
+inspectNested = { byte[] bytes, String source, Map discovered ->
+    def nested = [:]
+    def descriptor = null
+    new ZipInputStream(new ByteArrayInputStream(bytes)).withCloseable { stream ->
+        for (def entry = stream.nextEntry; entry != null; entry = stream.nextEntry) {
+            require(!forbidden(entry.name), "unexpected runtime payload in ${source}: ${entry.name}")
+            if (entry.name == 'fabric.mod.json') descriptor = parseJson(stream.readAllBytes())
+            if (entry.name.endsWith('.jar')) nested[entry.name] = stream.readAllBytes()
+        }
+    }
+    require(descriptor?.id instanceof String && descriptor.version instanceof String,
+        "missing Fabric metadata inside ${source}")
+    require(!discovered.containsKey(descriptor.id), "duplicate embedded Fabric mod ${descriptor.id}")
+    discovered[descriptor.id] = descriptor.version
+    def declared = (descriptor.jars ?: []).collect { it.file }.toSet()
+    require(declared == nested.keySet(), "embedded jars differ from their descriptor in ${source}")
+    nested.each { name, content -> inspectNested(content, name, discovered) }
+}
+
+ext.verifySalasasaDistribution = { File directory, Map versions ->
+    def manifest = parseJson(new File(directory, 'manifest.json').bytes)
+    def jarFile = new File(directory, manifest.file)
+    def packFile = new File(directory, manifest.modpack.file)
+    require(jarFile.isFile() && packFile.isFile(), 'JAR or mrpack file missing')
+    require(directory.listFiles().count { it.name.endsWith('.jar') } == 1, 'expected one installable JAR')
+    require(manifest.version == versions.mod && manifest.minecraft == versions.minecraft &&
+        manifest.loaderVersion == versions.loader && manifest.fabricAPI == versions.api &&
+        manifest.embeddedFabricAPI && manifest.requiredOnClient && manifest.requiredOnServer &&
+        manifest.java == 21, 'release descriptor versions or supported sides differ')
+
+    String jarHash = digest(jarFile.bytes)
+    String packHash = digest(packFile.bytes)
+    require(manifest.sha256 == jarHash && manifest.modpack.sha256 == packHash, 'release checksum mismatch')
+    require(new File(directory, 'SHA256SUMS').readLines('UTF-8') ==
+        ["${jarHash}  ${jarFile.name}".toString(), "${packHash}  ${packFile.name}".toString()],
+        'SHA256SUMS differs from the staged files')
+
+    new ZipFile(jarFile).withCloseable { jar ->
+        def entries = jar.entries().collect { it.name }
+        require(entries.size() == entries.toSet().size(), 'duplicate mod JAR entries')
+        require(!entries.any(forbidden), "unexpected runtime payload: ${entries.find(forbidden)}")
+        def read = { name ->
+            def entry = jar.getEntry(name)
+            require(entry != null, "missing JAR entry ${name}")
+            jar.getInputStream(entry).withCloseable { it.readAllBytes() }
+        }
+        def meta = parseJson(read('fabric.mod.json'))
+        (1..9).each { index ->
+            def png = read("assets/salasasa_for_minecraft/textures/sticker/turtle/${index}.png")
+            require(png.length > 16 && png[1..3] == [80, 78, 71], "turtle sticker ${index} is missing valid PNG data")
+        }
+        ['satori_mahjong', 'salasasa_for_minecraft'].each { name ->
+            def source = digest(read("assets/${name}/lang/zh_cn.json"))
+            ['zh_hk','zh_tw'].each { alias ->
+                require(source == digest(read("assets/${name}/lang/${alias}.json")), "missing Chinese strings in ${name}/${alias}")
+            }
+        }
+        String tableId = 'satori_mahjong:table'
+        String stairTag = '#salasasa_for_minecraft:table_stairs'
+        def recipe = parseJson(read('data/satori_mahjong/recipe/table.json'))
+        require(recipe.type == 'minecraft:crafting_shaped' && recipe.category == 'misc' &&
+            recipe.pattern == [' S ', 'SPS', ' S '] && recipe.key == [S: stairTag, P: '#minecraft:planks'] &&
+            recipe.result == [id: tableId, count: 1], 'table survival recipe differs from the wooden cross')
+        def stairs = parseJson(read('data/salasasa_for_minecraft/tags/item/table_stairs.json'))
+        require(stairs.replace != true && stairs.values.toSet() == ['#minecraft:wooden_stairs', 'minecraft:bamboo_mosaic_stairs'].toSet(),
+            'table ingredient tag must accept wooden stairs and bamboo mosaic stairs')
+        def unlock = parseJson(read('data/salasasa_for_minecraft/advancement/recipes/decorations/mahjong_table.json'))
+        require(unlock.parent == 'minecraft:recipes/root' && unlock.rewards.recipes == [tableId] &&
+            unlock.requirements.size() == 1 && unlock.requirements.first().toSet() == unlock.criteria.keySet(),
+            'recipe book must grant the table when any one criterion is met')
+        ['has_planks': '#minecraft:planks', 'has_stairs': stairTag].each { key, tag ->
+            def criterion = unlock.criteria[key]
+            require(criterion.trigger == 'minecraft:inventory_changed' && criterion.conditions.items == [[items: tag]],
+                "recipe book does not unlock with ${tag}")
+        }
+        require(unlock.criteria.has_the_recipe == [trigger: 'minecraft:recipe_unlocked', conditions: [recipe: tableId]],
+            'recipe-unlocked criterion references the wrong table')
+        def tableRoot = 'cn/satori/mahjong/'
+        ['TableBlock', 'ChairBlock', 'client/AccountScreen', 'protocol/SatoriApi'].each { name ->
+            require(entries.contains(tableRoot + name + '.class'), "missing retained table or Satori account component ${name}")
+        }
+        ['ControlBlock', 'client/ControlScreen', 'client/TableHighlightOutline'].each { name ->
+            def prefix = tableRoot + name
+            require(!entries.any { it == prefix + '.class' || it.startsWith(prefix + '$') },
+                "removed console class still packaged: ${name}")
+        }
+        ['blockstates', 'items', 'models/block', 'models/item'].each { directoryName ->
+            require(!entries.contains("assets/satori_mahjong/${directoryName}/control.json".toString()),
+                "removed console resource still packaged: ${directoryName}/control.json")
+        }
+        ['en_us', 'zh_cn', 'zh_hk', 'zh_tw'].each { language ->
+            def translations = parseJson(read("assets/satori_mahjong/lang/${language}.json"))
+            require(translations['salasasa.connection.server_channel_missing']?.contains('%s') &&
+                !translations.values().any { it.contains('20261016g') || it.contains('SatoriController') },
+                "outdated console or connection instructions in ${language}")
+        }
+        require(meta.id == 'salasasa_for_minecraft' && meta.version == versions.mod && meta.environment == '*',
+            'mod id, version or two-sided environment differs')
+        require(meta.depends.minecraft == versions.minecraft && meta.depends.fabricloader == ">=${versions.loader}" &&
+            meta.depends.java == '>=21' && meta.depends['fabric-api'] == ">=${versions.api}", 'mod dependency versions differ')
+        ['main', 'client'].each { side ->
+            def entrypoints = meta.entrypoints[side]
+            require(entrypoints instanceof List && !entrypoints.isEmpty(), "missing ${side} entrypoint")
+            entrypoints.each { point ->
+                String className = point instanceof String ? point : point.value
+                require(entries.contains(className.replace('.', '/') + '.class'), "missing ${side} entrypoint class ${className}")
+            }
+        }
+        ['LocalRulesHost', 'gb/Guobiao', 'riichi/Riichi', 'sichuan/Sichuan', 'bot/BotStrategy'].each {
+            require(entries.contains("cn/salasasa/local/${it}.class".toString()), "missing Java local game component ${it}")
+        }
+        entries.findAll { it.startsWith('cn/salasasa/local/') && it.endsWith('.class') }.each { name ->
+            // Java class-file UTF-8 constants preserve these ASCII class/member names.
+            def bytecode = new String(read(name), java.nio.charset.StandardCharsets.ISO_8859_1)
+            require(!['java/lang/ProcessBuilder', 'java/lang/ProcessHandle', 'loadLibrary', 'SALASASA_PYTHON']
+                .any { bytecode.contains(it) }, "external rules runtime reference in ${name}")
+        }
+        def roots = (meta.jars ?: []).collect { it.file }.toSet()
+        require(roots.size() == 1 && roots == entries.findAll { it.endsWith('.jar') }.toSet(),
+            'expected a single nested Fabric API aggregator')
+        def discovered = [:]
+        roots.each { name -> inspectNested(read(name), name, discovered) }
+        require(discovered['fabric-api'] == versions.api, "embedded Fabric API version differs from ${versions.api}")
+        ['fabric-api-base', 'fabric-networking-api-v1', 'fabric-lifecycle-events-v1', 'fabric-rendering-v1'].each {
+            require(discovered.containsKey(it), "missing embedded ${it}")
+        }
+    }
+
+    new ZipFile(packFile).withCloseable { pack ->
+        def names = pack.entries().findAll { !it.directory }.collect { it.name }.sort()
+        String installedPath = "overrides/mods/${jarFile.name}"
+        require(names == ['modrinth.index.json', installedPath].sort(), 'mrpack must contain its index and the one shared mod')
+        def index = pack.getInputStream(pack.getEntry('modrinth.index.json')).withCloseable { parseJson(it.readAllBytes()) }
+        require(index.formatVersion == 1 && index.game == 'minecraft' && index.versionId == versions.mod &&
+            index.name == 'Salasasa for Minecraft' && index.files == [] &&
+            index.dependencies == [minecraft: versions.minecraft, 'fabric-loader': versions.loader],
+            'mrpack versions or dependencies differ')
+        def packedHash = pack.getInputStream(pack.getEntry(installedPath)).withCloseable { digest(it.readAllBytes()) }
+        require(packedHash == jarHash, 'mrpack contains different mod bytes')
+    }
+
+    def compose = new File(directory, 'server/compose.yaml').getText('UTF-8')
+    require(compose.contains("source: ../${jarFile.name}") && compose.contains("VERSION: \"${versions.minecraft}\"") &&
+        compose.contains("FABRIC_LOADER_VERSION: \"${versions.loader}\""), 'dedicated-server configuration does not match the release')
+}

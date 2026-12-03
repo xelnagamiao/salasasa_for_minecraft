@@ -1,0 +1,91 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.apache.tools.ant.filters.ReplaceTokens
+
+apply from: 'tools/distribution/verify.gradle'
+
+def releaseJar = tasks.named('remapJar').flatMap { it.archiveFile }
+def releaseDir = layout.buildDirectory.dir("distributions/${project.version}")
+def packDir = layout.buildDirectory.dir('intermediates/distribution')
+def indexFile = packDir.map { it.file('modrinth.index.json') }
+def versions = [
+    mod: project.version.toString(), minecraft: minecraft_version.toString(),
+    loader: loader_version.toString(), api: fabric_api_version.toString()
+]
+def formattedJson = { value -> JsonOutput.prettyPrint(JsonOutput.toJson(value)) + '\n' }
+def hash = { file -> MessageDigest.getInstance('SHA-256').digest(file.bytes).encodeHex().toString() }
+
+def writeIndex = tasks.register('writeModrinthIndex') {
+    inputs.properties(versions)
+    outputs.file(indexFile)
+    doLast {
+        def index = indexFile.get().asFile
+        index.parentFile.mkdirs()
+        index.setText(formattedJson([
+            formatVersion: 1, game: 'minecraft', versionId: versions.mod, name: 'Salasasa for Minecraft',
+            summary: "Local and online mahjong with Fabric API ${versions.api} included.",
+            files: [],
+            dependencies: [minecraft: versions.minecraft, 'fabric-loader': versions.loader]
+        ]), 'UTF-8')
+    }
+}
+
+def pack = tasks.register('modrinthPack', Zip) {
+    group = 'distribution'
+    description = 'Build a Modrinth pack with the same self-contained mod for clients and dedicated servers.'
+    dependsOn writeIndex, tasks.named('remapJar')
+    archiveBaseName = base.archivesName
+    archiveVersion = versions.mod
+    archiveExtension = 'mrpack'
+    destinationDirectory = packDir
+    from(indexFile)
+    from(releaseJar) { into 'overrides/mods' }
+}
+
+def writeInventory = tasks.register('writeDistributionInventory') {
+    dependsOn pack
+    inputs.properties(versions)
+    inputs.files(releaseJar, pack.flatMap { it.archiveFile })
+    outputs.files(packDir.map { it.file('manifest.json') }, packDir.map { it.file('SHA256SUMS') })
+    doLast {
+        def jarFile = releaseJar.get().asFile
+        def packFile = pack.get().archiveFile.get().asFile
+        def checksums = [(jarFile.name): hash(jarFile), (packFile.name): hash(packFile)]
+        new File(packDir.get().asFile, 'SHA256SUMS').setText(
+            checksums.collect { name, checksum -> "${checksum}  ${name}\n" }.join(''), 'UTF-8')
+        new File(packDir.get().asFile, 'manifest.json').setText(formattedJson([
+            mod: 'salasasa_for_minecraft', version: versions.mod, minecraft: versions.minecraft,
+            loader: 'fabric', loaderVersion: versions.loader, fabricAPI: versions.api,
+            embeddedFabricAPI: true, requiredOnClient: true, requiredOnServer: true, java: 21, tableProtocol: 7,
+            file: jarFile.name, sha256: checksums[jarFile.name],
+            modpack: [file: packFile.name, sha256: checksums[packFile.name]]
+        ]), 'UTF-8')
+    }
+}
+
+def stage = tasks.register('assembleDistribution', Sync) {
+    group = 'distribution'
+    description = 'Stage and verify the Fabric JAR, portable Modrinth pack and dedicated-server configuration.'
+    dependsOn writeInventory
+    from(releaseJar)
+    from(pack.flatMap { it.archiveFile })
+    from(packDir) { include 'manifest.json', 'SHA256SUMS' }
+    from('tools/distribution/compose.yaml') {
+        into 'server'
+        filter(ReplaceTokens, tokens: [
+            minecraft: versions.minecraft, loader: versions.loader,
+            jarFile: releaseJar.get().asFile.name
+        ])
+    }
+    inputs.properties(versions)
+    filteringCharset = 'UTF-8'
+    into releaseDir
+    doLast { project.ext.verifySalasasaDistribution(destinationDir, versions) }
+}
+
+tasks.register('verifyDistribution') {
+    group = 'verification'
+    description = 'Check the staged client/server entrypoints, nested API, checksums and modpack contents.'
+    dependsOn stage
+    doLast { project.ext.verifySalasasaDistribution(releaseDir.get().asFile, versions) }
+}

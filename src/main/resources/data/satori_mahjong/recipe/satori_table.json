@@ -1,0 +1,17 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    " S ",
+    "SLS",
+    " S "
+  ],
+  "key": {
+    "S": "#salasasa_for_minecraft:table_stairs",
+    "L": "#minecraft:logs"
+  },
+  "result": {
+    "id": "satori_mahjong:satori_table",
+    "count": 1
+  }
+}

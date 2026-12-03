@@ -1,0 +1,82 @@
+--- a/open_mahjong_server/server/friend/friend_router.py
++++ b/open_mahjong_server/server/friend/friend_router.py
+@@ -38,6 +38,15 @@
+     user_id, username, _ws = auth
+ 
+     try:
++        if message_type == "friend/minecraft_local_ticket":
++            from .minecraft_local_ticket import issue
++            challenge = message.get("challenge")
++            ticket = issue(game_server, game_server.players[Connect_id], challenge)
++            if ticket is None:
++                await _send(websocket, Response(type=message_type, success=False, message="观战验证失败，请重新登录或稍后重试"))
++            else:
++                await websocket.send_json(dict(type=message_type, success=True, challenge=challenge, ticket=ticket))
++            return
+         if message_type in ("friend/add_friend", "friend/add_following"):
+             await _handle_add_friend(game_server, user_id, message, websocket)
+         elif message_type in ("friend/remove_friend", "friend/remove_following"):
+--- a/open_mahjong_server/server/server.py
++++ b/open_mahjong_server/server/server.py
+@@ -220,6 +220,15 @@
+ 
+ # 创建游戏服务器实例
+ app = FastAPI(lifespan=lifespan)
++
++@app.post("/game/local-watch-ticket")
++async def consume_local_watch_ticket(body: dict):
++    from .friend.minecraft_local_ticket import consume
++    from fastapi.responses import JSONResponse
++    ok = bool(game_server and consume(game_server, body.get("challenge"), body.get("ticket")))
++    return JSONResponse({"verified": ok}, status_code=200 if ok else 403,
++                        headers={"Cache-Control": "no-store"})
++
+ 
+ @app.get("/client-version")
+ async def get_client_version():
+--- /dev/null
++++ b/open_mahjong_server/server/friend/minecraft_local_ticket.py
+@@ -0,0 +1,43 @@
++"""Short lived, single-use grants to view a seat on a Minecraft LAN table."""
++import hashlib
++import hmac
++import re
++import secrets
++import time
++
++TTL = 60
++LIMIT = 4096
++HEX = re.compile(r"[0-9a-f]{32}")
++TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
++tickets = {}
++
++
++def issue(server, actor, challenge):
++    uid = actor.user_id
++    if not uid or actor.is_tourist or server.user_id_to_connection.get(uid) is not actor:
++        return None
++    if not isinstance(challenge, str) or not HEX.fullmatch(challenge):
++        return None
++    now = time.monotonic()
++    for key, (_, expires, owner) in list(tickets.items()):
++        if owner is actor or expires <= now:
++            del tickets[key]
++    if len(tickets) >= LIMIT:
++        return None
++    token = secrets.token_urlsafe(32)
++    tickets[hashlib.sha256(token.encode()).digest()] = (challenge, now + TTL, actor)
++    return token
++
++
++def consume(server, challenge, token):
++    if not isinstance(token, str) or not TOKEN.fullmatch(token):
++        return False
++    if not isinstance(challenge, str) or not HEX.fullmatch(challenge):
++        return False
++    key = hashlib.sha256(token.encode()).digest()
++    entry = tickets.get(key)
++    if entry is None or not hmac.compare_digest(entry[0], challenge):
++        return False
++    _, expires, actor = tickets.pop(key)
++    return (expires > time.monotonic() and actor.user_id and not actor.is_tourist
++            and server.user_id_to_connection.get(actor.user_id) is actor)

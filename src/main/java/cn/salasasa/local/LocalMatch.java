@@ -1,0 +1,2141 @@
+package cn.salasasa.local;
+
+import static cn.salasasa.local.Wire.*;
+
+import cn.salasasa.local.bot.BotStrategy;
+import cn.salasasa.local.gb.Guobiao;
+import cn.salasasa.local.riichi.Riichi;
+import cn.salasasa.local.riichi.RiichiMatchPolicy;
+import cn.salasasa.local.riichi.RiichiPoints;
+import cn.salasasa.local.riichi.RiichiRound;
+import cn.salasasa.local.sichuan.SichuanSettlement;
+import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.TurtleSticker;
+
+import com.google.gson.*;
+
+import java.math.BigInteger;
+import java.security.SecureRandom;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Consumer;
+import java.util.function.LongSupplier;
+
+final class LocalMatch {
+    enum Phase {
+        FLOWERS,
+        EXCHANGE,
+        EXCHANGE_ANIMATION,
+        VOID,
+        HAND,
+        CLAIM,
+        READY,
+        FINISHED
+    }
+
+    final String id = UUID.randomUUID().toString(), rule, channel, preset;
+    final List<TablePlayer> seats = new ArrayList<>();
+    final Map<UUID, TablePlayer> identities = new HashMap<>(), watchers = new HashMap<>();
+    final Set<UUID> relays = new HashSet<>();
+    final ScheduledThreadPoolExecutor loop;
+    final Consumer<JsonObject> output;
+    final ClaimDelivery claimDelivery = new ClaimDelivery(this);
+    final LocalTacticalClaims tacticalClaims = new LocalTacticalClaims(this);
+    final JsonObject config, detail;
+    final RiichiMatchPolicy policy;
+    final RiichiTableFlow riichiFlow = new RiichiTableFlow(this);
+    final BigInteger seed;
+    final int maxRound, stepTime, roundTime, minimum, delay;
+    final boolean gb, riichi, sichuan, exchange;
+    LocalWall wall;
+    int round = 1,
+            serial = 1,
+            turn,
+            dealer,
+            tick,
+            sticks,
+            honba,
+            lastTile,
+            source,
+            kongs,
+            direction;
+    boolean called, replacement, afterClaim, rob, closedKong;
+    String votePhase = "idle", voteKind = "";
+    final Set<UUID> approvals = new HashSet<>();
+    final List<Integer> dice = new ArrayList<>();
+    final Map<TablePlayer, List<Integer>> exchanged = new HashMap<>(), received = new HashMap<>();
+    final Map<TablePlayer, JsonObject> asks = new LinkedHashMap<>(),
+            answers = new LinkedHashMap<>();
+    final Map<TablePlayer, ScheduledFuture<?>> alarms = new HashMap<>();
+    final Map<TablePlayer, Long> deadlines = new HashMap<>();
+    final Map<TablePlayer, Long> lastSticker = new HashMap<>();
+    final Map<TablePlayer, Long> lastHandSync = new HashMap<>();
+    final List<JsonObject> settlements = new ArrayList<>();
+    Phase phase;
+
+    private final LongSupplier nanoTime;
+
+    LocalMatch(
+            ScheduledThreadPoolExecutor loop,
+            Consumer<JsonObject> output,
+            String preset,
+            Map<UUID, String> names,
+            Map<UUID, Integer> bots,
+            JsonObject options) {
+        this(loop, output, preset, names, bots, options, System::nanoTime);
+    }
+
+    LocalMatch(
+            ScheduledThreadPoolExecutor loop,
+            Consumer<JsonObject> output,
+            String preset,
+            Map<UUID, String> names,
+            Map<UUID, Integer> bots,
+            JsonObject options,
+            LongSupplier nanoTime) {
+        this.nanoTime = nanoTime;
+        this.loop = loop;
+        this.output = output;
+        this.preset = preset;
+        rule =
+                switch (preset) {
+                    case "beginner", "intermediate", "advanced" -> "guobiao";
+                    case "majsoul", "tenhou" -> "riichi";
+                    case "sichuan", "sichuan_exchange" -> "sichuan";
+                    default -> throw new IllegalArgumentException("未知规则");
+                };
+        gb = rule.equals("guobiao");
+        riichi = rule.equals("riichi");
+        sichuan = rule.equals("sichuan");
+        exchange = preset.equals("sichuan_exchange");
+        channel = gb ? "GB" : rule;
+        config = LobbyRules.tableConfig(preset, options);
+        detail = riichi ? config.getAsJsonObject("detailed_config") : config;
+        policy = new RiichiMatchPolicy(config);
+        maxRound = num(config, "gameround", 1);
+        stepTime = num(config, "stepTimerValue", 5);
+        roundTime = num(config, "roundTimerValue", 20);
+        minimum = num(config, "hepai_limit", gb ? 8 : riichi ? 1 : 0);
+        delay =
+                switch (str(config, "bot_speed", "fast")) {
+                    case "instant" -> 0;
+                    case "medium" -> 1000;
+                    case "slow" -> 1500;
+                    default -> 500;
+                };
+        String hex = str(config, "random_seed", "0").strip().replaceFirst("^(0x|0X)", "");
+        seed =
+                hex.isEmpty() || hex.equals("0")
+                        ? new BigInteger(256, new SecureRandom())
+                        : new BigInteger(hex, 16);
+        names.forEach(
+                (uuid, name) -> {
+                    int bot = bots.getOrDefault(uuid, -1);
+                    if (bot != -1 && bot != 0 && bot != 2 && bot != 3)
+                        throw new IllegalArgumentException("未知机器人");
+                    var p =
+                            new TablePlayer(
+                                    uuid,
+                                    name,
+                                    bot < 0 ? 101 + seats.size() : bot,
+                                    bot,
+                                    riichi ? num(config, "starting_score", 25000) : 0);
+                    seats.add(p);
+                    identities.put(uuid, p);
+                });
+        if (seats.stream().noneMatch(p -> p.bot < 0))
+            throw new IllegalArgumentException("至少需要一位真人玩家");
+        Collections.rotate(seats, -new TableRandom(seed).below(4));
+        for (int i = 0; i < 4; i++) seats.get(i).original = i;
+    }
+
+    void start() {
+        JsonObject ids = new JsonObject();
+        for (var p : seats) ids.addProperty(p.id.toString(), p.uid);
+        output.accept(obj("event", "started", "game", id, "seats", ids));
+        beginRound();
+    }
+
+    void beginRound() {
+        clearWindow();
+        settlements.clear();
+        exchanged.clear();
+        received.clear();
+        dice.clear();
+        direction = 0;
+        kongs = 0;
+        called = replacement = afterClaim = rob = false;
+        policy.reset();
+        kongLedger.clear();
+        deferredWins.clear();
+        roundWinners.clear();
+        tenpai.clear();
+        firstNextDealer = -1;
+        lastWinner = -1;
+        declaring = false;
+        turn = sichuan ? dealer : 0;
+        var random =
+                new TableRandom(TableRandom.derive(seed, Integer.toString(gb ? round : serial)));
+        wall =
+                new LocalWall(
+                        rule,
+                        flag(config, "use_flowers", true),
+                        flag(config, "red_dora", true),
+                        random);
+        for (var p : seats) p.reset(roundTime);
+        if (exchange) {
+            dice.add(1 + random.below(6));
+            dice.add(1 + random.below(6));
+            int side = (dice.get(0) + dice.get(1) - 1) % 4;
+            int offset = new int[] {0, 28, 54, 82}[side] + 2 * Collections.min(dice);
+            Collections.rotate(wall.tiles, -offset);
+            for (int batch : new int[] {4, 4, 4, 1})
+                for (int j = 0; j < 4; j++)
+                    for (int n = 0; n < batch; n++)
+                        seats.get((dealer + j) % 4).hand.add(wall.draw(false));
+        } else for (var p : seats) for (int i = 0; i < 13; i++) p.hand.add(wall.draw(false));
+        if (!riichi) seats.get(turn).hand.add(wall.draw(false));
+        output.accept(
+                obj(
+                        "event",
+                        "seating",
+                        "players",
+                        seats.stream().map(p -> p.id.toString()).toList()));
+        for (var p : seats) sendSnapshot(p);
+        if (sichuan) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
+        else if (riichi) draw(turn, "deal_tile");
+        else openingFlowers(0);
+    }
+
+    JsonObject packet(String name, String key, JsonObject data) {
+        return obj(
+                "type",
+                "gamestate/" + channel + "/" + name,
+                "gamestate_id",
+                id,
+                "success",
+                true,
+                key,
+                data);
+    }
+
+    void deliver(String event, UUID recipient, JsonObject packet) {
+        output.accept(obj("event", event, "player", recipient, "packet", packet));
+    }
+
+    void send(TablePlayer p, JsonObject packet, boolean publicView) {
+        claimDelivery.send(p, packet, publicView);
+    }
+
+    void sendNow(TablePlayer p, JsonObject packet, boolean publicView) {
+        if (p.bot < 0 && !p.disconnected) deliver("packet", p.id, packet);
+        if (!publicView) return;
+        if (relays.contains(p.id)) deliver("relay", p.id, packet);
+        for (var observer : watchers.entrySet())
+            if (observer.getValue() == p) deliver("packet", observer.getKey(), packet);
+    }
+
+    void broadcast(JsonObject packet) {
+        for (var p : seats) send(p, packet, true);
+    }
+
+    JsonObject snapshot(TablePlayer p) {
+        var rows = new JsonArray();
+        for (int i = 0; i < 4; i++) {
+            var other = seats.get(i);
+            var row = other.view(i, other == p);
+            if (gb && other != p) {
+                row.add(
+                        "combination_mask",
+                        obj("v", other.melds.stream().map(LocalMatch::publicMask).toList())
+                                .get("v"));
+            }
+            if (riichi) riichiFlow.updateSnapshot(row, other, p);
+            rows.add(row);
+        }
+        if (received.containsKey(p))
+            rows.get(seats.indexOf(p))
+                    .getAsJsonObject()
+                    .add("sbr_received_tiles", obj("v", received.get(p)).get("v"));
+        var info = config.deepCopy();
+        for (var e :
+                obj(
+                                "gamestate_id",
+                                id,
+                                "room_rule",
+                                rule,
+                                "room_type",
+                                "custom",
+                                "room_id",
+                                "1",
+                                "current_round",
+                                round,
+                                "max_round",
+                                maxRound,
+                                "dealer_index",
+                                dealer,
+                                "current_player_index",
+                                turn,
+                                "view_player_index",
+                                seats.indexOf(p),
+                                "step_time",
+                                stepTime,
+                                "round_time",
+                                roundTime,
+                                "action_tick",
+                                tick,
+                                "tile_count",
+                                wall.remaining(),
+                                "players_info",
+                                rows,
+                                "riichi_sticks",
+                                sticks,
+                                "honba",
+                                honba,
+                                "dora_indicators",
+                                wall.indicators(false),
+                                "sbr_exchange_direction",
+                                direction)
+                        .entrySet()) info.add(e.getKey(), e.getValue());
+        var msg = packet("game_start", "game_info", info);
+        msg.addProperty("timeout_auto_moqie", p.hosted);
+        if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
+        return msg;
+    }
+
+    void sendSnapshot(TablePlayer p) {
+        send(p, snapshot(p), true);
+    }
+
+    void watch(UUID observer, UUID target) {
+        var player = identities.get(target);
+        if (identities.containsKey(observer) || player == null || player.bot >= 0)
+            throw new IllegalArgumentException("无效观战席位");
+        watchers.put(observer, player);
+        deliver("packet", observer, snapshot(player));
+    }
+
+    void unwatch(UUID observer) {
+        watchers.remove(observer);
+    }
+
+    void relay(UUID owner, boolean enabled) {
+        var p = human(owner);
+        if (enabled) {
+            relays.add(owner);
+            deliver("relay", owner, snapshot(p));
+        } else relays.remove(owner);
+    }
+
+    TablePlayer human(UUID id) {
+        var p = identities.get(id);
+        if (p == null || p.bot >= 0) throw new IllegalArgumentException("无效玩家");
+        return p;
+    }
+
+    void connection(UUID uuid, boolean online) {
+        var p = human(uuid);
+        if (phase == Phase.FINISHED) return;
+        boolean wasOnline = !p.disconnected;
+        boolean voteChanged = wasOnline != online && votePhase.endsWith("voting");
+        p.disconnected = !online;
+        if (!online) {
+            relays.remove(uuid);
+            if (seats.stream().allMatch(s -> s.bot >= 0 || s.disconnected)) {
+                end();
+                return;
+            }
+        }
+        if (online) {
+            sendSnapshot(p);
+            if (!voteChanged && !votePhase.equals("idle")) send(p, votePacket(), false);
+        }
+        // A disconnected human without a cast ballot counts as agreeing. If the other voters
+        // are still pending, reconnecting restores this seat's outstanding vote.
+        if (voteChanged && !completeVoteIfUnanimous()) broadcast(votePacket());
+        var ask = asks.get(p);
+        if (ask != null) {
+            if (wasOnline != online) arm(p);
+            if (online) resendPendingAsk(p);
+        }
+    }
+
+    void clearWindow() {
+        tacticalClaims.reset();
+        for (var f : alarms.values()) f.cancel(false);
+        alarms.clear();
+        asks.clear();
+        answers.clear();
+        deadlines.clear();
+    }
+
+    void window(Phase next) {
+        clearWindow();
+        phase = next;
+        tick++;
+    }
+
+    void ask(TablePlayer p, List<String> choices, JsonObject extra) {
+        var ask =
+                obj(
+                        "action_list",
+                        choices,
+                        "player_index",
+                        seats.indexOf(p),
+                        "action_tick",
+                        tick,
+                        "remain_tiles",
+                        wall.remaining(),
+                        "remaining_time",
+                        p.bank,
+                        "step_remaining",
+                        stepTime);
+        for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
+        asks.put(p, ask);
+        send(p, askPacket(p, ask), false);
+        arm(p);
+    }
+
+    JsonObject askPacket(TablePlayer p, JsonObject ask) {
+        boolean claim = phase == Phase.CLAIM;
+        return packet(
+                claim ? "ask_other_action" : "broadcast_hand_action",
+                claim ? "ask_other_action_info" : "ask_hand_action_info",
+                ask);
+    }
+
+    private void resendPendingAsk(TablePlayer p) {
+        var ask = asks.get(p);
+        if (ask == null) return;
+        var retry = ask.deepCopy();
+        long now = nanoTime.getAsLong();
+        long left = frozenClocks.getOrDefault(p, Math.max(0,
+                TimeUnit.NANOSECONDS.toMillis(deadlines.getOrDefault(p, now) - now)));
+        var alarm = alarms.get(p);
+        if (p.hosted && alarm != null && !frozen())
+            left = Math.min(left, Math.max(0, alarm.getDelay(TimeUnit.MILLISECONDS)));
+        long bank = Math.min(left, p.bank * 1000L);
+        retry.addProperty("remaining_time_ms", bank);
+        retry.addProperty("step_remaining_ms", left - bank);
+        send(p, askPacket(p, retry), false);
+    }
+
+    boolean frozen() {
+        return Set.of("paused", "resume_voting", "resume_countdown", "end_countdown")
+                        .contains(votePhase)
+                || votePhase.equals("rejected") && voteKind.equals("resume");
+    }
+
+    void arm(TablePlayer p) {
+        var old = alarms.remove(p);
+        if (old != null) old.cancel(false);
+        if (frozen()) return;
+        boolean recheck = asks.get(p) != null && flag(asks.get(p), "is_tactical_recheck", false);
+        long ms = p.bot >= 0 ? delay : Math.max(300, (p.bank + stepTime) * 1000L);
+        if (recheck) ms = p.bot >= 0 ? Math.min(delay, tacticalClaims.graceSeconds() * 1000L)
+                : tacticalClaims.graceSeconds() * 1000L;
+        long now = nanoTime.getAsLong();
+        Long frozenMs = frozenClocks.remove(p);
+        long deadline = frozenMs != null ? now + TimeUnit.MILLISECONDS.toNanos(frozenMs)
+                : deadlines.getOrDefault(p, now + TimeUnit.MILLISECONDS.toNanos(ms));
+        // The decision's deadline belongs to the window. Offline/hosted play schedules an
+        // earlier automatic move without replacing the deadline the returning player owns.
+        deadlines.put(p, deadline);
+        long waitNs = Math.max(0, deadline - now);
+        if (p.disconnected || p.hosted) waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
+        boolean graceTimedOut =
+                recheck
+                        && (p.bot >= 0
+                                ? delay >= tacticalClaims.graceSeconds() * 1000L
+                                : !p.hosted && !p.disconnected);
+        int revision = tick;
+        alarms.put(
+                p,
+                loop.schedule(
+                        () -> {
+                            if (revision != tick || !asks.containsKey(p) || frozen()) return;
+                            try {
+                                if (p.bot < 0
+                                        && !p.disconnected
+                                        && !p.hosted
+                                        && phase == Phase.HAND) {
+                                    p.hosted = true;
+                                    hosting(p);
+                                }
+                                var move = graceTimedOut ? obj("action", "pass") : automatic(p);
+                                accept(p, move);
+                            } catch (RuntimeException ex) {
+                                clearWindow();
+                                phase = Phase.FINISHED;
+                                output.accept(obj("event", "failed", "message", ex.toString()));
+                            }
+                        },
+                        waitNs,
+                        TimeUnit.NANOSECONDS));
+    }
+
+    void hosting(TablePlayer p) {
+        var msg =
+                obj(
+                        "type",
+                        "gamestate/timeout_auto_moqie",
+                        "gamestate_id",
+                        id,
+                        "timeout_auto_moqie",
+                        p.hosted);
+        send(p, msg, false);
+    }
+
+    void action(UUID uuid, JsonObject msg) {
+        var p = human(uuid);
+        if (!id.equals(str(msg, "gamestate_id", "")) || phase == Phase.FINISHED || p.disconnected)
+            throw new IllegalArgumentException("对局已失效");
+        String type = str(msg, "type", "");
+        if (type.equals("salasasa/resync_hand")) {
+            long now = nanoTime.getAsLong();
+            Long previous = lastHandSync.get(p);
+            if (previous != null && now - previous < TimeUnit.SECONDS.toNanos(2)) return;
+            lastHandSync.put(p, now);
+            var snapshot = snapshot(p);
+            snapshot.addProperty("type", "gamestate/" + channel + "/hand_resync");
+            send(p, snapshot, false);
+            if (!votePhase.equals("idle")) send(p, votePacket(), false);
+            resendPendingAsk(p);
+            return;
+        }
+        if (type.equals("gamestate/send_sticker")) {
+            int number = TurtleSticker.number(str(msg, "sticker", ""));
+            long now = nanoTime.getAsLong();
+            Long previous = lastSticker.get(p);
+            if (number == 0 || previous != null && now - previous < TurtleSticker.COOLDOWN_NANOS) return;
+            lastSticker.put(p, now);
+            var info = obj("player_index", seats.indexOf(p), "original_player_index", p.original,
+                    "sticker", "turtle/" + number);
+            var frame = obj("type", "gamestate/broadcast_sticker", "success", true,
+                    "gamestate_id", id, "sticker_info", info);
+            for (var recipient : seats) sendNow(recipient, frame, true);
+            return;
+        }
+        if (type.equals("cancel_timeout_auto_moqie")) {
+            boolean wasHosted = p.hosted;
+            p.hosted = false;
+            hosting(p);
+            if (wasHosted && asks.containsKey(p)) arm(p);
+            return;
+        }
+        if (type.startsWith("gamestate/vote_")) {
+            vote(p, type, msg);
+            return;
+        }
+        String prefix = "gamestate/" + (riichi ? "riichi" : "GB") + "/";
+        if (riichi && type.equals(prefix + "set_ryuukyoku_tenpai")) {
+            p.declareTenpai = flag(msg, "tenpai", true);
+            return;
+        }
+        if (!frozen()
+                && type.equals(prefix + "send_action")
+                && str(msg, "action", "").equals("force_pass")
+                && tacticalClaims.liveForce(p, num(msg, "action_tick", -1))) {
+            tacticalClaims.receive(p, msg);
+            return;
+        }
+        if (frozen() || !asks.containsKey(p) || num(msg, "action_tick", -1) != tick)
+            throw new IllegalArgumentException("操作窗口已关闭");
+        String a =
+                type.equals(prefix + "cut_tile")
+                        ? "cut"
+                        : type.equals(prefix + "riichi_cut")
+                                ? "riichi_cut"
+                                : type.equals(prefix + "send_action") ? str(msg, "action", "") : "";
+        msg.addProperty("action", a);
+        accept(p, msg);
+    }
+
+    JsonObject context(TablePlayer p, int tile, boolean self) {
+        var hand = new ArrayList<>(p.hand);
+        if (self) hand.removeLast();
+        int i = seats.indexOf(p);
+        int publicCopies = 0;
+        for (var s : seats) {
+            publicCopies += Collections.frequency(s.river, tile);
+            for (var m : s.melds)
+                if (!gb || s == p || !concealed(m))
+                    for (int n = 1; n < m.size(); n += 2)
+                        if (normal(m.get(n)) == normal(tile)) publicCopies++;
+        }
+        boolean first = !called && p.oldRiver.isEmpty() && (!sichuan || roundWinners.isEmpty());
+        boolean firstDealerCut =
+                !self
+                        && turn == dealer
+                        && !rob
+                        && first
+                        && seats.stream().mapToInt(s -> s.oldRiver.size()).sum() == 1;
+        var ctx =
+                obj(
+                        "hand",
+                        hand,
+                        "winning",
+                        tile,
+                        "melds",
+                        p.melds,
+                        "seatWind",
+                        i,
+                        "roundWind",
+                        (round - 1) / 4 % 4,
+                        "self",
+                        self,
+                        "minimum",
+                        minimum,
+                        "flowers",
+                        p.flowers.size(),
+                        "lastTile",
+                        wall.remaining() == 0,
+                        "lastCopy",
+                        publicCopies == (self ? 3 : 4),
+                        "afterKong",
+                        replacement,
+                        "robKong",
+                        rob,
+                        "firstTurn",
+                        first,
+                        "riichi",
+                        p.riichi,
+                        "ippatsu",
+                        p.ippatsu,
+                        "dingque",
+                        p.missing,
+                        "sub_rule",
+                        str(config, "sub_rule", ""),
+                        "dora",
+                        wall.indicators(false),
+                        "ura",
+                        wall.indicators(true),
+                        "config",
+                        config,
+                        "kongDraw",
+                        self && replacement,
+                        "kongDiscard",
+                        !self && replacement && !rob,
+                        "robConcealedKong",
+                        rob && closedKong,
+                        "heaven",
+                        self && i == dealer && first,
+                        "earth",
+                        self && i != dealer && first || firstDealerCut);
+        if (gb) {
+            boolean dealerOpening =
+                    self
+                            && i == dealer
+                            && first
+                            && seats.stream().allMatch(s -> s.oldRiver.isEmpty());
+            ctx.addProperty("firstTurn", dealerOpening);
+            ctx.addProperty(
+                    "openingWin",
+                    dealerOpening
+                            ? "天和"
+                            : self && first && i != dealer
+                                    ? "人和"
+                                    : firstDealerCut && i != dealer ? "地和" : "");
+        }
+        if (riichi) policy.decorate(ctx, i, turn);
+        return ctx;
+    }
+
+    boolean offeredWin(TablePlayer p, int tile, boolean self) {
+        if (p.wrongWin || p.won || !sichuan && p.hand.stream().anyMatch(t -> t >= 51 && t <= 58))
+            return false;
+        var ctx = context(p, tile, self);
+        if (!self && riichi) {
+            if (p.temporaryFuriten || p.permanentFuriten) return false;
+            var waits = ints(Riichi.waits(ctx));
+            if (p.oldRiver.stream().map(Wire::normal).anyMatch(waits::contains)) return false;
+        }
+        var result = LocalScoring.score(rule, ctx);
+        if (sichuan && !self && num(result, "fan", 0) <= p.passedRonFan) return false;
+        return flag(result, "legal", false)
+                || (gb || riichi)
+                        && flag(config, "open_cuohe", false)
+                        && flag(result, "win", false);
+    }
+
+    boolean canCut(TablePlayer p, int tile, int index) {
+        if (index < 0
+                || index >= p.hand.size()
+                || p.hand.get(index) != tile
+                || p.forbidden.contains(normal(tile))) return false;
+        if (p.riichi && index != p.hand.size() - 1) return false;
+        return !sichuan
+                || tile / 10 == p.missing
+                || p.hand.stream().noneMatch(t -> t / 10 == p.missing);
+    }
+
+    JsonObject handContext(TablePlayer p) {
+        return obj(
+                "hand",
+                p.hand,
+                "melds",
+                p.melds,
+                "config",
+                riichi ? config : detail,
+                "riichi",
+                p.riichi,
+                "points",
+                p.score,
+                "liveTiles",
+                wall.remaining(),
+                "seatWind",
+                seats.indexOf(p),
+                "roundWind",
+                (round - 1) / 4 % 4);
+    }
+
+    void handWindow() {
+        handWindow(false);
+    }
+
+    private void handWindow(boolean openingFlowersComplete) {
+        window(Phase.HAND);
+        var p = seats.get(turn);
+        List<String> actions = new ArrayList<>();
+        JsonObject extra = new JsonObject();
+        if (openingFlowersComplete) extra.addProperty("opening_buhua_complete", true);
+        if (!afterClaim && offeredWin(p, p.hand.getLast(), true)) actions.add("hu_self");
+        if (gb && p.hand.stream().anyMatch(t -> t >= 51 && t <= 58)) actions.add("buhua");
+        var concealed = new ArrayList<Integer>();
+        var added = new ArrayList<Integer>();
+        if (!afterClaim && wall.remaining() > 0 && (!riichi || kongs < 4)) {
+            for (int tile : p.hand.stream().map(Wire::normal).distinct().toList()) {
+                if (sichuan && tile / 10 == p.missing || tile > 47) continue;
+                if (p.count(tile) == 4 && (!p.riichi || Riichi.canAnkan(handContext(p), tile)))
+                    concealed.add(tile);
+                if (!p.riichi && p.melds.stream().anyMatch(m -> isPung(m, tile))) added.add(tile);
+            }
+        }
+        if (!concealed.isEmpty()) actions.add("angang");
+        if (!added.isEmpty()) actions.add("jiagang");
+        extra.add("kong_candidates", obj("angang", concealed, "jiagang", added));
+        if (riichi && !p.riichi && !afterClaim) {
+            var candidates = Riichi.candidateWaits(handContext(p));
+            if (!candidates.isEmpty()) {
+                actions.add("riichi_cut");
+                extra.add("riichi_candidate_cuts", candidates);
+            }
+        }
+        if (riichi && RiichiRound.nineTerminals(p.hand, !called && p.oldRiver.isEmpty(), config))
+            actions.add("jiuzhongjiupai");
+        actions.add("cut");
+        extra.add("forbidden_cut_tiles", obj("v", p.forbidden).get("v"));
+        extra.add("local_hand_tiles", obj("v", p.hand).get("v"));
+        extra.addProperty("local_draw_slot", p.drawn);
+        if (sichuan) {
+            var forced = p.hand.stream().filter(t -> t / 10 == p.missing).distinct().toList();
+            extra.add("forced_cut_tiles", obj("v", forced).get("v"));
+        }
+        extra.addProperty("deal_tile_type", replacement ? "deal_gang_tile" : "deal_tile");
+        ask(p, actions, extra);
+        broadcastHiddenHand(p, openingFlowersComplete);
+    }
+
+    private void broadcastHiddenHand(TablePlayer actor, boolean openingFlowersComplete) {
+        var hidden =
+                obj(
+                        "action_list",
+                        List.of(),
+                        "player_index",
+                        turn,
+                        "remain_tiles",
+                        wall.remaining(),
+                        "action_tick",
+                        tick,
+                        "remaining_time",
+                        actor.bank);
+        if (openingFlowersComplete) hidden.addProperty("opening_buhua_complete", true);
+        if (phase == Phase.FLOWERS) hidden.addProperty("opening_buhua", true);
+        for (var other : seats) if (other != actor) send(other, askPacket(actor, hidden), true);
+    }
+
+    static boolean isPung(List<Integer> mask, int tile) {
+        return mask.size() == 6
+                && normal(mask.get(1)) == tile
+                && normal(mask.get(3)) == tile
+                && normal(mask.get(5)) == tile;
+    }
+
+    void opening(Phase next) {
+        window(next);
+        for (var p : seats)
+            ask(
+                    p,
+                    List.of(next == Phase.EXCHANGE ? "xueliu_exchange_three" : "dingque"),
+                    new JsonObject());
+    }
+
+    void openingFlowers(int index) {
+        for (int i = index; i < 4; i++) {
+            var p = seats.get(i);
+            if (p.hand.stream().anyMatch(t -> t >= 51 && t <= 58)) {
+                turn = i;
+                window(Phase.FLOWERS);
+                ask(p, List.of("buhua", "pass"), obj("opening_buhua", true));
+                broadcastHiddenHand(p, false);
+                return;
+            }
+        }
+        turn = 0;
+        for (int i = 1; i < 4; i++) seats.get(i).drawn = false;
+        handWindow(true);
+    }
+
+    JsonObject botView(TablePlayer p, JsonObject ask) {
+        List<String> actions = choices(ask);
+        var pub = new ArrayList<Integer>();
+        var rivers = new ArrayList<List<Integer>>();
+        var declared = new ArrayList<Boolean>();
+        for (var s : seats) {
+            rivers.add(s.oldRiver);
+            declared.add(s.riichi);
+            pub.addAll(s.river);
+            for (var m : visibleMelds(s, p))
+                for (int i = 1; i < m.size(); i += 2) pub.add(m.get(i));
+        }
+        pub.addAll(wall.indicators(false));
+        var legal = new ArrayList<Integer>();
+        for (int i = 0; i < p.hand.size(); i++)
+            if (canCut(p, p.hand.get(i), i)) legal.add(p.hand.get(i));
+        var personal =
+                obj(
+                        "rule",
+                        rule,
+                        "actions",
+                        actions,
+                        "hand",
+                        p.hand,
+                        "melds",
+                        p.melds,
+                        "legal_discards",
+                        legal,
+                        "has_draw_slot",
+                        p.drawn,
+                        "dingque",
+                        p.missing,
+                        "visible",
+                        pub,
+                        "opponent_discards",
+                        rivers,
+                        "opponent_riichi",
+                        declared,
+                        "seat",
+                        seats.indexOf(p),
+                        "offered_tile",
+                        lastTile,
+                        "riichi_candidate_cuts",
+                        ask.has("riichi_candidate_cuts")
+                                ? ask.getAsJsonObject("riichi_candidate_cuts").keySet().stream()
+                                        .map(Integer::valueOf)
+                                        .toList()
+                                : List.of(),
+                        "kong_candidates",
+                        ask.getAsJsonObject("kong_candidates"));
+        var opponents = new JsonArray();
+        for (var s : seats)
+            opponents.add(
+                    obj(
+                            "seat",
+                            seats.indexOf(s),
+                            "discards",
+                            s.oldRiver,
+                            "melds",
+                            visibleMelds(s, p),
+                            "dingque",
+                            s.missing,
+                            "won",
+                            s.won,
+                            "kong_income",
+                            kongIncome(s),
+                            "riichi",
+                            s.riichi));
+        personal.add("opponents", opponents);
+        personal.addProperty("wall_left", wall.remaining());
+        personal.addProperty("minimum", minimum);
+        personal.addProperty("roundWind", (round - 1) / 4 % 4);
+        personal.addProperty("seatWind", seats.indexOf(p));
+        personal.addProperty("flowers", p.flowers.size());
+        personal.addProperty("sub_rule", str(config, "sub_rule", ""));
+        personal.addProperty("last_draw", p.drawn ? p.hand.getLast() : 0);
+        personal.addProperty("kong_income", kongIncome(p));
+        personal.add("score_context", config.deepCopy());
+        if (riichi) riichiFlow.botView(personal, p, ask, actions);
+        return personal;
+    }
+
+    JsonObject automatic(TablePlayer p) {
+        if (phase == Phase.READY) return obj("action", "ready");
+        var move = BotStrategy.choose(Math.max(p.bot, 0), botView(p, asks.get(p)));
+        String a = str(move, "action_type", "pass");
+        move.addProperty("action", a);
+        move.addProperty(
+                "targetTile",
+                a.equals("dingque") ? num(move, "dingque_suit", 1) : num(move, "TileId", 0));
+        if (move.has("selected_tiles")) move.add("selectedTiles", move.get("selected_tiles"));
+        return move;
+    }
+
+    static List<String> choices(JsonObject ask) {
+        return ask.getAsJsonArray("action_list").asList().stream()
+                .map(JsonElement::getAsString)
+                .toList();
+    }
+
+    void accept(TablePlayer p, JsonObject msg) {
+        JsonObject ask = asks.get(p);
+        String a = str(msg, "action", "");
+        if (ask == null || !choices(ask).contains(a))
+            throw new IllegalArgumentException("此时不能进行该操作");
+        int target = num(msg, "targetTile", 0);
+        switch (phase) {
+            case HAND -> {
+                if (a.equals("cut") || a.equals("riichi_cut")) {
+                    int tile = num(msg, "TileId", 0), slot = num(msg, "cutIndex", -1);
+                    int i = discardIndex(p, tile, msg, slot);
+                    if (!canCut(p, tile, i)
+                            || a.equals("riichi_cut")
+                                    && !ask.getAsJsonObject("riichi_candidate_cuts")
+                                            .has(Integer.toString(tile))) {
+                        if (p.bot < 0 && !p.disconnected) {
+                            // The UI has consumed its prompt. Restore this player's choices
+                            // without restarting the turn or disclosing their hand to another seat.
+                            resendPendingAsk(p);
+                        }
+                        throw new IllegalArgumentException("无效的弃牌");
+                    }
+                    consumeClock(p);
+                    discard(p, i, slot, a.equals("riichi_cut"));
+                } else if (a.equals("buhua")) {
+                    if (target == 0)
+                        target =
+                                p.hand.stream()
+                                        .filter(t -> t >= 51 && t <= 58)
+                                        .findFirst()
+                                        .orElse(0);
+                    if (target < 51 || target > 58 || !p.hand.contains(target))
+                        throw new IllegalArgumentException("无效的花牌");
+                    boolean drawn = p.drawn && p.hand.getLast() == target;
+                    p.hand.remove(Integer.valueOf(target));
+                    p.flowers.add(target);
+                    p.drawn = false;
+                    activity(turn, "buhua", obj("buhua_tile", target, "is_mo_buhua", drawn));
+                    draw(turn, "deal_buhua_tile");
+                } else if (a.equals("hu_self")) win(List.of(p), p.hand.getLast(), -1);
+                else if (a.equals("jiuzhongjiupai")) drawEnd("jiuzhongjiupai");
+                else {
+                    var candidates = ints(ask.getAsJsonObject("kong_candidates").getAsJsonArray(a));
+                    if (target == 0 && candidates.size() == 1) target = candidates.getFirst();
+                    if (!candidates.contains(normal(target)))
+                        throw new IllegalArgumentException("无效的杠牌");
+                    source = turn;
+                    lastTile = normal(target);
+                    closedKong = a.equals("angang");
+                    if (riichi) {
+                        flip(policy.beforeKan());
+                        int face = lastTile;
+                        lastTile =
+                                p.hand.reversed().stream()
+                                        .filter(t -> normal(t) == face)
+                                        .findFirst()
+                                        .orElse(lastTile);
+                    }
+                    if (!closedKong || riichi && flag(detail, "kokushi_ankan_ron", false))
+                        claimWindow(true);
+                    else ownKong();
+                }
+            }
+            case CLAIM -> {
+                if (sichuan && !tacticalClaims.enabled() && !a.startsWith("hu_")) {
+                    if (exchange && choices(ask).contains("peng") && a.endsWith("pass"))
+                        p.passedPungs.add(normal(lastTile));
+                    if (choices(ask).stream().anyMatch(s -> s.startsWith("hu_"))
+                            && !a.equals("peng"))
+                        p.passedRonFan =
+                                Math.max(
+                                        p.passedRonFan,
+                                        num(
+                                                LocalScoring.score(
+                                                        rule, context(p, lastTile, false)),
+                                                "fan",
+                                                0));
+                }
+                if (a.startsWith("chi_")) {
+                    var pairs = ask.getAsJsonObject("chi_candidates").getAsJsonArray(a);
+                    if (num(msg, "chiComboIndex", 0) < 0
+                            || num(msg, "chiComboIndex", 0) >= pairs.size())
+                        throw new IllegalArgumentException("无效的吃牌");
+                    msg.add("pair", pairs.get(num(msg, "chiComboIndex", 0)));
+                }
+                if (!flag(ask, "is_tactical_recheck", false)) consumeClock(p);
+                if (!tacticalClaims.receive(p, msg)) {
+                    answered(p, msg);
+                    if (asks.isEmpty()) resolveClaims();
+                }
+            }
+            case FLOWERS -> {
+                if (a.equals("pass")) {
+                    openingFlowers(turn + 1);
+                    return;
+                }
+                if (target == 0)
+                    target =
+                            p.hand.stream()
+                                    .filter(t -> t >= 51 && t <= 58)
+                                    .findFirst()
+                                    .orElseThrow();
+                boolean drew = p.drawn && p.hand.getLast() == target;
+                if (target < 51 || target > 58 || !p.hand.remove(Integer.valueOf(target)))
+                    throw new IllegalArgumentException("无效的花牌");
+                p.flowers.add(target);
+                activity(turn, "buhua", obj("buhua_tile", target, "is_mo_buhua", drew));
+                int tile = wall.draw(true);
+                p.hand.add(tile);
+                p.drawn = true;
+                tick++;
+                for (var viewer : seats) {
+                    var data =
+                            obj(
+                                    "action_player",
+                                    turn,
+                                    "action_list",
+                                    List.of("deal_buhua_tile"),
+                                    "opening_buhua",
+                                    true,
+                                    "action_tick",
+                                    tick,
+                                    "tile_count",
+                                    wall.remaining());
+                    if (viewer == p) data.addProperty("deal_tile", tile);
+                    send(viewer, packet("do_action", "do_action_info", data), true);
+                }
+                openingFlowers(turn);
+            }
+            case EXCHANGE -> {
+                var selected = ints(msg.getAsJsonArray("selectedTiles"));
+                var copy = new ArrayList<>(p.hand);
+                if (selected.size() != 3
+                        || selected.stream().map(t -> t / 10).distinct().count() != 1
+                        || !selected.stream().allMatch(t -> copy.remove((Integer) t)))
+                    throw new IllegalArgumentException("请选择手中同门的三张牌");
+                exchanged.put(p, selected);
+                answered(p, msg);
+                if (asks.isEmpty()) exchangeHands();
+            }
+            case VOID -> {
+                if (target < 1 || target > 3) throw new IllegalArgumentException("请选择缺门");
+                p.missing = target;
+                answered(p, msg);
+                if (asks.isEmpty()) {
+                    broadcast(
+                            packet(
+                                    "dingque_done",
+                                    "show_result_info",
+                                    obj(
+                                            "hu_class",
+                                            "dingque_done",
+                                            "player_to_dingque",
+                                            bySeat(s -> s.missing),
+                                            "action_tick",
+                                            tick)));
+                    handWindow();
+                }
+            }
+            case READY -> {
+                if (msg.has("settlement_id") && !resultId.equals(str(msg, "settlement_id", "")))
+                    throw new IllegalArgumentException("本次结算已结束");
+                answered(p, msg);
+                readyStatus();
+                if (asks.isEmpty()) nextRound();
+            }
+            default -> throw new IllegalArgumentException("对局已经结束");
+        }
+    }
+
+    void consumeClock(TablePlayer p) {
+        if (p.bot >= 0 || p.hosted || p.disconnected) return;
+        long left = deadlines.getOrDefault(p, nanoTime.getAsLong()) - nanoTime.getAsLong();
+        p.bank = Math.min(p.bank, (int) Math.max(0, TimeUnit.NANOSECONDS.toSeconds(left) + 1));
+    }
+
+    void answered(TablePlayer p, JsonObject msg) {
+        asks.remove(p);
+        answers.put(p, msg);
+        var f = alarms.remove(p);
+        if (f != null) f.cancel(false);
+    }
+
+    JsonObject bySeat(java.util.function.ToIntFunction<TablePlayer> fn) {
+        var o = new JsonObject();
+        for (int i = 0; i < 4; i++) o.addProperty("" + i, fn.applyAsInt(seats.get(i)));
+        return o;
+    }
+
+    void exchangeHands() {
+        window(Phase.EXCHANGE_ANIMATION);
+        var rng =
+                TableRandom.fromText(
+                        TableRandom.derive(seed, Integer.toString(serial)) + ":sbr-exchange");
+        dice.clear();
+        dice.add(1 + rng.below(6));
+        dice.add(1 + rng.below(6));
+        exchangeMotion(0);
+        loop.schedule(
+                () -> {
+                    if (phase != Phase.EXCHANGE_ANIMATION) return;
+                    direction = 1 + (dice.getFirst() - 1) / 2;
+                    exchangeMotion(direction);
+                    loop.schedule(this::completeExchange, 1900, TimeUnit.MILLISECONDS);
+                },
+                2350,
+                TimeUnit.MILLISECONDS);
+    }
+
+    void exchangeMotion(int dir) {
+        tick++;
+        for (int i = 0; i < 4; i++) {
+            var p = seats.get(i);
+            var out = exchanged.get(p);
+            var motion =
+                    obj(
+                            "xueliu_exchange",
+                            obj("dice", dice, "direction", dir, "outgoing_tiles", out),
+                            "action_tick",
+                            tick,
+                            "player_index",
+                            i,
+                            "action_list",
+                            List.of());
+            send(p, askPacket(p, motion), true);
+        }
+    }
+
+    void completeExchange() {
+        if (phase != Phase.EXCHANGE_ANIMATION) return;
+        for (var p : seats) for (int tile : exchanged.get(p)) p.hand.remove(Integer.valueOf(tile));
+        for (int i = 0; i < 4; i++) {
+            var p = seats.get((i + direction) % 4);
+            var in = exchanged.get(seats.get(i));
+            p.hand.addAll(in);
+            received.put(p, in);
+        }
+        for (var p : seats) sendSnapshot(p);
+        opening(Phase.VOID);
+    }
+
+    int nextActive(int from) {
+        for (int n = 1; n <= 4; n++) {
+            int i = (from + n) % 4;
+            if (!seats.get(i).won) return i;
+        }
+        return -1;
+    }
+
+    void draw(int seat, String type) {
+        turn = seat;
+        afterClaim = false;
+        replacement = type.equals("deal_gang_tile");
+        if (seat < 0 || wall.remaining() <= 0) {
+            drawEnd("liuju");
+            return;
+        }
+        var p = seats.get(seat);
+        p.passedPungs.clear();
+        p.passedRonFan = -1;
+        if (!riichi || str(detail, "furiten_clear", "draw").equals("draw"))
+            p.temporaryFuriten = false;
+        int tile = wall.draw(!type.equals("deal_tile"));
+        p.hand.add(tile);
+        p.drawn = true;
+        if (riichi) riichiFlow.publicTags(-1);
+        tick++;
+        for (var viewer : seats) {
+            var data =
+                    obj(
+                            "action_player",
+                            seat,
+                            "action_list",
+                            List.of(type),
+                            "action_tick",
+                            tick,
+                            "tile_count",
+                            wall.remaining());
+            if (viewer == p) data.addProperty("deal_tile", tile);
+            send(viewer, packet("do_action", "do_action_info", data), true);
+        }
+        handWindow();
+    }
+
+    void activity(int actor, String a, JsonObject info) {
+        info.addProperty("action_player", actor);
+        info.addProperty("action_tick", ++tick);
+        info.add("action_list", obj("v", List.of(a)).get("v"));
+        if (gb && a.equals("angang") || info.has("local_hand_index")) {
+            var others = info.deepCopy();
+            others.remove("local_hand_index");
+            if (gb && a.equals("angang"))
+                others.add(
+                        "combination_mask",
+                        obj("v", publicMask(ints(info.getAsJsonArray("combination_mask"))))
+                                .get("v"));
+            for (int i = 0; i < seats.size(); i++)
+                send(
+                        seats.get(i),
+                        packet("do_action", "do_action_info", i == actor ? info : others),
+                        true);
+        } else broadcast(packet("do_action", "do_action_info", info));
+    }
+
+    private static boolean concealed(List<Integer> mask) {
+        return mask.size() == 8
+                && mask.get(0) == 2
+                && mask.get(2) == 2
+                && mask.get(4) == 2
+                && mask.get(6) == 2;
+    }
+
+    private static List<Integer> publicMask(List<Integer> mask) {
+        return concealed(mask) ? List.of(2, 0, 2, 0, 2, 0, 2, 0) : mask;
+    }
+
+    private List<List<Integer>> visibleMelds(TablePlayer owner, TablePlayer viewer) {
+        if (!gb || owner == viewer) return owner.melds;
+        return owner.melds.stream().filter(m -> !concealed(m)).toList();
+    }
+
+    boolean declaring;
+
+    /**
+     * cutIndex follows the player's display sorting. Only a checked local hand index identifies a
+     * physical copy.
+     */
+    static int discardIndex(TablePlayer p, int tile, JsonObject msg, int slot) {
+        int last = p.hand.size() - 1;
+        if (msg.has("local_hand_index")) {
+            int index = num(msg, "local_hand_index", -1);
+            if (index < 0 || index > last || p.hand.get(index) != tile) return -1;
+            if (msg.has("cutClass") && flag(msg, "cutClass", false) != (p.drawn && index == last))
+                return -1;
+            return index;
+        }
+        if (p.drawn && last >= 0 && p.hand.get(last) == tile && flag(msg, "cutClass", false))
+            return last;
+        int handEnd = p.drawn ? last : last + 1;
+        if (slot >= 0 && slot < handEnd && p.hand.get(slot) == tile) return slot;
+        for (int i = handEnd - 1; i >= 0; i--) if (p.hand.get(i) == tile) return i;
+        return p.drawn && last >= 0 && p.hand.get(last) == tile ? last : -1;
+    }
+
+    void discard(TablePlayer p, int i, int slot, boolean declaration) {
+        declaring = declaration;
+        rob = false;
+        afterClaim = false;
+        boolean hadDraw = p.drawn;
+        int tile = p.hand.remove(i);
+        boolean drawn = hadDraw && i == p.hand.size();
+        p.drawn = false;
+        p.forbidden.clear();
+        p.river.add(tile);
+        p.oldRiver.add(tile);
+        p.sideways.add(declaration);
+        if (p.riichi) p.ippatsu = false;
+        if (riichi && hadDraw && str(detail, "furiten_clear", "discard").equals("discard"))
+            p.temporaryFuriten = false;
+        claimDelivery.begin();
+        activity(
+                turn,
+                "cut",
+                obj(
+                        "cut_tile",
+                        tile,
+                        "cut_class",
+                        drawn,
+                        "cut_tile_index",
+                        slot < 0 ? i : slot,
+                        "local_hand_index",
+                        i,
+                        "is_riichi_horizontal",
+                        declaration));
+        if (riichi) flip(policy.discarded(turn, declaration, !called && p.oldRiver.size() == 1));
+        source = turn;
+        lastTile = tile;
+        claimWindow(false);
+    }
+
+    void claimWindow(boolean kong) {
+        rob = kong;
+        window(Phase.CLAIM);
+        int face = normal(lastTile);
+        boolean onlyRon = riichi && riichiFlow.ronOnlyAfterFourKans();
+        for (int distance = 1; distance < 4; distance++) {
+            int i = (source + distance) % 4;
+            var p = seats.get(i);
+            if (p.won) continue;
+            List<String> actions = new ArrayList<>();
+            JsonObject pairs = new JsonObject();
+            if (offeredWin(p, lastTile, false)) {
+                boolean allowed = true;
+                if (kong && closedKong) {
+                    var names =
+                            LocalScoring.score(rule, context(p, lastTile, false))
+                                    .getAsJsonArray("names");
+                    allowed = names.asList().stream().anyMatch(e -> e.getAsString().contains("国士"));
+                }
+                if (allowed)
+                    actions.add(List.of("hu_first", "hu_second", "hu_third").get(distance - 1));
+            }
+            if (!kong
+                    && !onlyRon
+                    && !p.riichi
+                    && face <= 47
+                    && (!sichuan || face / 10 != p.missing)
+                    && (!riichi || wall.remaining() > 0)) {
+                if (p.count(face) >= 2 && !p.passedPungs.contains(face)) actions.add("peng");
+                if (p.count(face) >= 3 && wall.remaining() > 0 && (!riichi || kongs < 4))
+                    actions.add("gang");
+                if (!sichuan && distance == 1 && face < 40) {
+                    for (int pos = 0; pos < 3; pos++) {
+                        int a = face + (pos == 0 ? -2 : pos == 1 ? -1 : 1),
+                                b = face + (pos == 0 ? -1 : pos == 1 ? 1 : 2);
+                        if (a / 10 != face / 10
+                                || b / 10 != face / 10
+                                || a % 10 == 0
+                                || b % 10 == 0) continue;
+                        var possible = new ArrayList<List<Integer>>();
+                        String key = List.of("chi_left", "chi_mid", "chi_right").get(pos);
+                        for (int x : new LinkedHashSet<>(p.hand))
+                            if (normal(x) == a)
+                                for (int y : new LinkedHashSet<>(p.hand))
+                                    if (normal(y) == b) {
+                                        var pair = List.of(x, y);
+                                        if (!riichi
+                                                || flag(config, "allow_kuikae", false)
+                                                || RiichiTableFlow.canDiscardAfterCall(
+                                                        p.hand, pair, key, face))
+                                            possible.add(pair);
+                                    }
+                        if (!possible.isEmpty()) {
+                            actions.add(key);
+                            pairs.add(key, obj("v", possible).get("v"));
+                        }
+                    }
+                }
+            }
+            if (actions.isEmpty()) continue;
+            actions.add("pass");
+            if (tacticalClaims.enabled()) actions.add("force_pass");
+            ask(p, actions, obj("cut_tile", lastTile, "chi_candidates", pairs));
+        }
+        tacticalClaims.open();
+        if (!kong) claimDelivery.decide(seats.get(source), asks);
+        if (asks.isEmpty()) resolveClaims();
+    }
+
+    void resolveClaims() {
+        claimDelivery.finish(
+                answers.values().stream()
+                        .map(m -> str(m, "action", "pass"))
+                        .anyMatch(a -> !a.endsWith("pass")));
+        var winners = new ArrayList<TablePlayer>();
+        for (var e : answers.entrySet())
+            if (str(e.getValue(), "action", "").startsWith("hu_")) winners.add(e.getKey());
+        winners.sort(Comparator.comparingInt(p -> Math.floorMod(seats.indexOf(p) - source, 4)));
+        if (!winners.isEmpty()) {
+            if (riichi) {
+                String policy = str(config, "hepai_way", "multi_ron");
+                if (winners.size() == 3 && policy.equals("three_ron_abort")) {
+                    drawEnd("three_ron_abort");
+                    return;
+                }
+                if (policy.equals("head_bump")) winners.subList(1, winners.size()).clear();
+            } else if (gb && winners.size() > 1) winners.subList(1, winners.size()).clear();
+            win(winners, lastTile, source);
+            return;
+        }
+        if (riichi) riichiFlow.passedRon();
+        if (rob) {
+            ownKong();
+            return;
+        }
+        if (declaring) {
+            var p = seats.get(source);
+            p.riichi = true;
+            p.ippatsu = true;
+            p.score -= 1000;
+            sticks++;
+            declaring = false;
+            riichiFlow.publicTags(source);
+        } else if (riichi) riichiFlow.publicTags(-1);
+        if (riichi && abortAfterCut()) return;
+        TablePlayer best = null;
+        int priority = 0;
+        for (int d = 1; d < 4; d++) {
+            var p = seats.get((source + d) % 4);
+            var answer = answers.get(p);
+            if (answer == null) continue;
+            String action = str(answer, "action", "");
+            int rank =
+                    action.equals("gang") || action.equals("peng")
+                            ? 2
+                            : action.startsWith("chi_") ? 1 : 0;
+            if (rank > priority) {
+                best = p;
+                priority = rank;
+            }
+        }
+        if (best == null) {
+            draw(nextActive(source), "deal_tile");
+            return;
+        }
+        claimedMeld(best, answers.get(best));
+    }
+
+    void claimedMeld(TablePlayer p, JsonObject answer) {
+        int i = seats.indexOf(p), face = normal(lastTile);
+        String a = str(answer, "action", "");
+        var mask = new ArrayList<Integer>();
+        var from = seats.get(source);
+        from.river.removeLast();
+        from.sideways.removeLast();
+        List<Integer> pair = ints(answer.getAsJsonArray("pair"));
+        if (a.startsWith("chi_")) {
+            mask.addAll(List.of(1, lastTile));
+            for (int tile : pair) {
+                p.hand.remove(Integer.valueOf(tile));
+                mask.add(0);
+                mask.add(tile);
+            }
+        } else {
+            int claimed = (source - i + 4) % 4;
+            int groupSize = a.equals("gang") ? 4 : 3;
+            int sideways =
+                    switch (claimed) {
+                        case 3 -> 0;
+                        case 2 -> 1;
+                        default -> groupSize - 1;
+                    };
+            for (int j = 0; j < groupSize; j++) {
+                mask.add(j == sideways ? 1 : 0);
+                mask.add(j == sideways ? lastTile : p.take(face));
+            }
+        }
+        breakFirstTurn();
+        p.melds.add(mask);
+        p.drawn = false;
+        turn = i;
+        if (riichi) {
+            flip(policy.called(i, source, a, lastTile, obj("m", p.melds).getAsJsonArray("m")));
+            riichiFlow.publicTags(-1);
+        }
+        var info = obj("cut_tile", lastTile, "cut_from_player", source, "combination_mask", mask);
+        if (tacticalClaims.wasAnnounced(i, a)) info.addProperty("silent", true);
+        if (a.equals("gang")) applyKong(p, a, source, info);
+        activity(i, a, info);
+        if (a.equals("gang")) {
+            draw(turn, "deal_gang_tile");
+            return;
+        }
+        if (riichi && !flag(config, "allow_kuikae", false)) {
+            p.forbidden.addAll(RiichiTableFlow.forbidden(a, face));
+        }
+        afterClaim = true;
+        replacement = false;
+        handWindow();
+    }
+
+    void breakFirstTurn() {
+        called = true;
+        for (var s : seats) s.ippatsu = false;
+    }
+
+    void ownKong() {
+        var p = seats.get(source);
+        int face = normal(lastTile);
+        boolean fromDraw = p.drawn && normal(p.hand.getLast()) == face;
+        var mask = new ArrayList<Integer>();
+        if (closedKong) {
+            for (int n = 0; n < 4; n++) {
+                mask.add(gb || n == 0 || n == 3 ? 2 : 0);
+                mask.add(p.take(face));
+            }
+            p.melds.add(mask);
+        } else {
+            var old = p.melds.stream().filter(m -> isPung(m, face)).findFirst().orElseThrow();
+            int insert = old.indexOf(1);
+            if (insert < 0) insert = 0;
+            mask.addAll(old);
+            mask.add(insert, 3);
+            mask.add(insert + 1, p.take(face));
+            p.melds.set(p.melds.indexOf(old), mask);
+        }
+        rob = false;
+        p.drawn = false;
+        turn = source;
+        breakFirstTurn();
+        String a = closedKong ? "angang" : "jiagang";
+        if (riichi) flip(policy.called(turn, turn, a, face, obj("m", p.melds).getAsJsonArray("m")));
+        var info =
+                obj(
+                        "combination_mask",
+                        mask,
+                        "is_mo_gang",
+                        fromDraw,
+                        "combination_target",
+                        (closedKong ? "G" : "k") + face);
+        applyKong(p, a, source, info);
+        activity(turn, a, info);
+        draw(turn, "deal_gang_tile");
+    }
+
+    void flip(int count) {
+        for (int i = 0; i < count; i++) revealDora();
+    }
+
+    void revealDora() {
+        wall.revealIndicator();
+        var packet =
+                obj(
+                        "type",
+                        "gamestate/riichi/update_dora",
+                        "gamestate_id",
+                        id,
+                        "dora_indicators",
+                        wall.indicators(false),
+                        "kan_dora_indicators",
+                        List.of());
+        broadcast(packet);
+    }
+
+    final List<SichuanSettlement.Kong> kongLedger = new ArrayList<>();
+
+    private record PendingWin(JsonObject details, int[] payments) {}
+
+    private final List<PendingWin> deferredWins = new ArrayList<>();
+
+    int kongIncome(TablePlayer p) {
+        int i = seats.indexOf(p);
+        return kongLedger.stream().filter(k -> k.gainer() == i).mapToInt(k -> k.deltas()[i]).sum();
+    }
+
+    final List<Integer> roundWinners = new ArrayList<>(), tenpai = new ArrayList<>();
+    String outcome = "", resultId = "";
+    int firstNextDealer = -1, lastWinner = -1;
+
+    boolean[] alreadyWon() {
+        boolean[] won = new boolean[4];
+        for (int i = 0; i < 4; i++) won[i] = seats.get(i).won;
+        return won;
+    }
+
+    void applyKong(TablePlayer p, String a, int from, JsonObject info) {
+        kongs++;
+        if (!sichuan) return;
+        var record = SichuanSettlement.kong(a, seats.indexOf(p), from, alreadyWon());
+        kongLedger.add(record);
+        adjust(record.deltas());
+        info.add("gang_score_changes", deltaMap(record.deltas()));
+        info.addProperty(
+                "gang_score_type",
+                a.equals("angang") ? "xiayu2" : a.equals("jiagang") ? "xiayu1" : "guafeng");
+    }
+
+    JsonObject deltaMap(int[] delta) {
+        var o = new JsonObject();
+        for (int i = 0; i < 4; i++) o.addProperty("" + i, delta[i]);
+        return o;
+    }
+
+    void adjust(int[] delta) {
+        for (int i = 0; i < 4; i++) seats.get(i).score += delta[i];
+    }
+
+    boolean abortAfterCut() {
+        boolean[] r = new boolean[4];
+        int[] ks = new int[4];
+        for (int i = 0; i < 4; i++) {
+            r[i] = seats.get(i).riichi;
+            ks[i] = (int) seats.get(i).melds.stream().filter(m -> m.size() == 8).count();
+        }
+        String reason =
+                RiichiRound.fourWinds(seats.stream().map(s -> s.oldRiver).toList(), called, config)
+                        ? "four_wind_abort"
+                        : RiichiRound.fourKans(ks, config)
+                                ? "four_kan_abort"
+                                : RiichiRound.fourRiichi(r, config) ? "four_riichi_abort" : "";
+        if (reason.isEmpty()) return false;
+        drawEnd(reason);
+        return true;
+    }
+
+    void win(List<TablePlayer> winners, int tile, int from) {
+        boolean self = from < 0;
+        if (riichi) winners = riichiFlow.firstStage(winners, tile, from);
+        boolean[] won = alreadyWon();
+        if (sichuan && firstNextDealer < 0)
+            firstNextDealer = winners.size() > 1 ? from : seats.indexOf(winners.getFirst());
+        if (sichuan
+                && !self
+                && replacement
+                && !kongLedger.isEmpty()
+                && kongLedger.getLast().gainer() == from) {
+            var back = SichuanSettlement.refund(kongLedger.removeLast());
+            adjust(back);
+            result(obj("hu_class", "gang_refund", "score_changes", deltaMap(back)), null);
+        }
+        for (int n = 0; n < winners.size(); n++) {
+            var p = winners.get(n);
+            int i = seats.indexOf(p);
+            var evaluation = LocalScoring.score(rule, context(p, tile, self));
+            if (!flag(evaluation, "legal", false)) {
+                if (riichi && flag(config, "open_cuohe", false) && flag(evaluation, "win", false)) {
+                    riichiFlow.wrongWin(p, self, tile);
+                    return;
+                }
+                if (gb && flag(config, "open_cuohe", false)) {
+                    var penalty = Guobiao.wrongWin(i, num(config, "cuohe_type", 0));
+                    adjust(penalty);
+                    p.wrongWin = true;
+                    result(
+                            obj(
+                                    "hu_class",
+                                    "cuohe",
+                                    "hepai_player_index",
+                                    i,
+                                    "score_changes",
+                                    deltaMap(penalty)),
+                            null);
+                    if (self) handWindow();
+                    else if (rob) ownKong();
+                    else draw(nextActive(from), "deal_tile");
+                    return;
+                }
+                throw new IllegalArgumentException("未达到起和条件");
+            }
+            boolean first = n == 0 && (!riichi || !riichiFlow.previousStagePaid());
+            int fan = num(evaluation, "fan", 0), usedSticks = first ? sticks : 0;
+            int[] deltas =
+                    gb
+                            ? Guobiao.payments(i, from, fan)
+                            : riichi
+                                    ? ints(
+                                                    Riichi.payments(
+                                                            evaluation,
+                                                            i,
+                                                            from,
+                                                            0,
+                                                            first ? honba : 0,
+                                                            usedSticks,
+                                                            config))
+                                            .stream()
+                                            .mapToInt(v -> v)
+                                            .toArray()
+                                    : SichuanSettlement.payWin(
+                                            i,
+                                            from,
+                                            num(evaluation, "base", 1),
+                                            self,
+                                            exchange,
+                                            won);
+            if (riichi) sticks = 0;
+            boolean defer = sichuan && flag(config, "blood_battle", true);
+            if (!defer) adjust(deltas);
+            roundWinners.add(i);
+            lastWinner = i;
+            if (sichuan) p.won = true;
+            var winningHand = new ArrayList<>(p.hand);
+            if (!self) winningHand.add(tile);
+            var data =
+                    obj(
+                            "hepai_player_index",
+                            i,
+                            "hepai_tile",
+                            tile,
+                            "win_player_index",
+                            i,
+                            "is_zimo",
+                            self,
+                            "ron_discarder_index",
+                            from,
+                            "is_qianggang",
+                            rob,
+                            "hu_fan",
+                            evaluation.get("names"),
+                            "hu_score",
+                            gb
+                                    ? fan
+                                    : riichi
+                                            ? num(evaluation, "score", 0)
+                                            : num(evaluation, "base", 1),
+                            "hu_class",
+                            self
+                                    ? "hu_self"
+                                    : List.of("hu_first", "hu_second", "hu_third")
+                                            .get(Math.floorMod(i - from - 1, 4)),
+                            "score_changes",
+                            deltaMap(deltas),
+                            "multi_ron",
+                            winners.size() > 1);
+            boolean ongoing = defer && roundWinners.size() < 3;
+            data.addProperty("round_continues", ongoing);
+            data.add("hepai_player_hand", obj("v", winningHand).get("v"));
+            data.add("hepai_player_combination_mask", obj("v", p.melds).get("v"));
+            if (sichuan && !self) {
+                data.addProperty("recycle_discard", n == winners.size() - 1);
+                if (rob && n == 0) {
+                    // The local engine has not yet promoted the pung or consumed this tile.
+                    var declarer = seats.get(from);
+                    declarer.take(normal(tile));
+                    declarer.drawn = false;
+                    data.addProperty("local_robbed_hand_count", declarer.hand.size());
+                }
+                p.hand.add(tile);
+            }
+            if (defer) {
+                var settled = data.deepCopy();
+                settled.remove("local_robbed_hand_count");
+                deferredWins.add(new PendingWin(settled, deltas));
+                data.remove("hepai_player_hand");
+                data.remove("hepai_player_combination_mask");
+                data.remove("hu_score");
+                data.remove("score_changes");
+                data.addProperty("suppress_hand_reveal", true);
+                data.addProperty("defer_score_settlement", true);
+            }
+            if (riichi) {
+                data.add("score_changes", riichiFlow.originalDeltas(deltas));
+                riichiFlow.enrichWin(data, evaluation, p, usedSticks);
+            }
+            result(data, defer && self ? p : null);
+        }
+        if (riichi && riichiFlow.waitForNextWinner()) return;
+        boolean robbedKong = rob;
+        declaring = false;
+        rob = false;
+        if (sichuan && flag(config, "blood_battle", true) && roundWinners.size() < 3) {
+            if (!self && !robbedKong
+                    && !seats.get(from).river.isEmpty()
+                    && seats.get(from).river.getLast() == tile) {
+                seats.get(from).river.removeLast();
+                seats.get(from).sideways.removeLast();
+            }
+            draw(nextActive(seats.indexOf(winners.getLast())), "deal_tile");
+            return;
+        }
+        if (sichuan) settleDeferred();
+        finishRound("win");
+    }
+
+    void result(JsonObject data, TablePlayer hiddenDrawOwner) {
+        if (tacticalClaims.wasAnnounced(
+                num(data, "hepai_player_index", -1), str(data, "hu_class", "")))
+            data.addProperty("silent", true);
+        data.addProperty("action_tick", ++tick);
+        data.add("player_to_score", bySeat(p -> p.score));
+        if (!riichi && data.has("score_changes")) {
+            var changes = data.getAsJsonObject("score_changes");
+            var original = new JsonObject();
+            for (int i = 0; i < 4; i++)
+                original.addProperty("" + seats.get(i).original, num(changes, "" + i, 0));
+            data.add("score_history_changes", original);
+        }
+        var packet = packet("show_result", "show_result_info", data);
+        if (hiddenDrawOwner == null) {
+            settlements.add(packet.deepCopy());
+            broadcast(packet);
+        } else {
+            var publicPacket = packet.deepCopy();
+            publicPacket.getAsJsonObject("show_result_info").addProperty("hepai_tile", 0);
+            settlements.add(publicPacket);
+            for (var p : seats) send(p, p == hiddenDrawOwner ? packet : publicPacket, true);
+        }
+    }
+
+    void drawEnd(String reason) {
+        if (riichi && reason.equals("liuju")) reason = "ryuukyoku";
+        if (sichuan) {
+            settleDeferred();
+            List<JsonObject> views =
+                    seats.stream()
+                            .map(
+                                    p ->
+                                            obj(
+                                                    "hand",
+                                                    p.hand,
+                                                    "melds",
+                                                    p.melds,
+                                                    "dingque",
+                                                    p.missing,
+                                                    "discards",
+                                                    p.oldRiver,
+                                                    "won",
+                                                    p.won))
+                            .toList();
+            for (var check :
+                    SichuanSettlement.finish(
+                            views,
+                            kongLedger,
+                            config,
+                            str(config, "sub_rule", "sichuan/standard"),
+                            lastWinner)) {
+                adjust(check.deltas());
+                result(
+                        obj(
+                                "hu_class",
+                                "liuju",
+                                "liuju_step",
+                                "chajiao",
+                                "win_player_index",
+                                check.seat(),
+                                "liuju_status",
+                                obj("" + check.seat(), check.status()),
+                                "liuju_refund",
+                                check.refunded(),
+                                "score_changes",
+                                deltaMap(check.deltas())),
+                        null);
+            }
+        }
+        var deltas = new int[4];
+        if (riichi && reason.equals("ryuukyoku")) {
+            result(riichiFlow.exhaust(deltas), null);
+        } else
+            result(
+                    obj(
+                            "hu_class",
+                            reason,
+                            "hepai_player_index",
+                            -1,
+                            "tenpai_hands",
+                            new JsonObject(),
+                            "score_changes",
+                            deltaMap(deltas)),
+                    null);
+        finishRound(reason);
+    }
+
+    void finishRound(String reason) {
+        outcome = reason;
+        for (var p : seats) {
+            p.history.add(p.score - p.baseScore);
+            p.rounds.add(round);
+        }
+        if (phase == Phase.FINISHED) return;
+        window(Phase.READY);
+        resultId = UUID.randomUUID().toString();
+        for (var p : seats) ask(p, List.of("ready"), new JsonObject());
+        readyStatus();
+    }
+
+    void settleDeferred() {
+        if (deferredWins.isEmpty()) return;
+        JsonObject revealed = new JsonObject();
+        for (var win : deferredWins) {
+            var data = win.details();
+            revealed.add(str(data, "hepai_player_index", ""), data.get("hepai_player_hand"));
+        }
+        result(
+                obj("hu_class", "liuju", "liuju_step", "reveal_hu", "liuju_hu_hands", revealed),
+                null);
+        for (var win : deferredWins) {
+            var data = win.details();
+            adjust(win.payments());
+            data.addProperty("liuju_step", "settle_hu");
+            data.addProperty("round_continues", false);
+            data.addProperty("suppress_hand_reveal", true);
+            result(data, null);
+        }
+        deferredWins.clear();
+    }
+
+    void readyStatus() {
+        var ready = new JsonObject();
+        for (int i = 0; i < 4; i++) ready.addProperty("" + i, !asks.containsKey(seats.get(i)));
+        var msg = packet("ready_status", "ready_status_info", obj("player_to_ready", ready));
+        msg.add(
+                "settlement_sync",
+                obj(
+                        "phase",
+                        "waiting_ready",
+                        "gamestate_id",
+                        id,
+                        "result_id",
+                        resultId,
+                        "remaining_ms",
+                        (roundTime + stepTime) * 1000,
+                        "player_to_ready",
+                        ready));
+        broadcast(msg);
+    }
+
+    void nextRound() {
+        if (riichi) {
+            if (riichiFlow.continueWin()) return;
+            var initial = seats.stream().sorted(Comparator.comparingInt(p -> p.original)).toList();
+            var winners = roundWinners.stream().map(i -> seats.get(i).original).toList();
+            var ready = tenpai.stream().map(i -> seats.get(i).original).toList();
+            var next =
+                    RiichiRound.advance(
+                            outcome,
+                            seats.getFirst().original,
+                            winners,
+                            ready,
+                            round,
+                            honba,
+                            initial.stream().mapToInt(p -> p.score).toArray(),
+                            config);
+            if (flag(next, "end", false)) {
+                end();
+                return;
+            }
+            if (!flag(next, "renchan", false)) Collections.rotate(seats, -1);
+            round = num(next, "round", round + 1);
+            honba = num(next, "honba", 0);
+        } else {
+            if (round >= 4 * maxRound) {
+                end();
+                return;
+            }
+            round++;
+            if (sichuan) {
+                if (firstNextDealer >= 0) dealer = firstNextDealer;
+            } else if (round == 5 || round == 9 || round == 13) {
+                int[] order =
+                        round == 5
+                                ? new int[] {1, 0, 3, 2}
+                                : round == 9 ? new int[] {2, 3, 1, 0} : new int[] {3, 2, 0, 1};
+                seats.sort(
+                        Comparator.comparingInt(
+                                p -> {
+                                    for (int n = 0; n < 4; n++)
+                                        if (order[n] == p.original) return n;
+                                    throw new AssertionError();
+                                }));
+            } else Collections.rotate(seats, -1);
+        }
+        serial++;
+        beginRound();
+    }
+
+    void end() {
+        if (phase == Phase.FINISHED) return;
+        clearWindow();
+        phase = Phase.FINISHED;
+        // Acknowledgements pace result screens; votes and the last disconnect cannot
+        // cancel wins that the arbiter has already confirmed.
+        if (riichi) riichiFlow.settleConfirmedWins();
+        if (sichuan) settleDeferred();
+        var standings = new JsonObject();
+        List<TablePlayer> entry =
+                seats.stream().sorted(Comparator.comparingInt(s -> s.original)).toList();
+        JsonArray pts = null;
+        if (riichi) {
+            var fin =
+                    RiichiPoints.finalScores(
+                            entry.stream().mapToInt(p -> p.score).toArray(),
+                            num(config, "starting_score", 25000),
+                            sticks,
+                            config);
+            sticks = fin.get("sticks").getAsInt();
+            pts = fin.getAsJsonArray("points");
+            for (int i = 0; i < 4; i++)
+                entry.get(i).score = fin.getAsJsonArray("scores").get(i).getAsInt();
+        }
+        var sorted =
+                entry.stream()
+                        .sorted(Comparator.comparingInt((TablePlayer s) -> s.score).reversed())
+                        .toList();
+        for (int rank = 0; rank < 4; rank++) {
+            var p = sorted.get(rank);
+            int place =
+                    exchange
+                            ? 1 + (int) entry.stream().filter(s -> s.score > p.score).count()
+                            : rank + 1;
+            int ties = (int) entry.stream().filter(s -> s.score == p.score).count();
+            double competition = exchange ? 5 - place - (ties - 1) * 0.5 : 0;
+            var row =
+                    obj(
+                            "user_id",
+                            p.uid,
+                            "username",
+                            p.name,
+                            "rank",
+                            place,
+                            "score",
+                            p.score,
+                            "original_player_index",
+                            p.original,
+                            "pt",
+                            pts == null
+                                    ? competition
+                                    : pts.get(p.original).getAsDouble()
+                                            - riichiFlow.resultPenalty(p));
+            if (exchange) row.addProperty("competition_points", competition);
+            standings.add("" + seats.indexOf(p), row);
+        }
+        broadcast(
+                packet(
+                        "game_end",
+                        "game_end_info",
+                        obj("player_final_data", standings, "master_seed", seed.toString())));
+        long drain = claimDelivery.drainDelay();
+        if (drain == 0) output.accept(obj("event", "ended", "game", id));
+        else
+            loop.schedule(
+                    () -> output.accept(obj("event", "ended", "game", id)),
+                    drain,
+                    TimeUnit.NANOSECONDS);
+    }
+
+    private record Ballot(UUID voter, String kind) {}
+
+    private final Map<Ballot, Long> cooldown = new HashMap<>();
+    private int voteGeneration;
+    private long voteDeadline, pauseDeadline;
+    private UUID refusal;
+    private final Map<TablePlayer, Long> frozenClocks = new HashMap<>();
+
+    JsonObject votePacket() {
+        var votes = new JsonObject();
+        int agreed = 0, humans = 0;
+        for (var p : seats) {
+            String cast;
+            if (p.bot >= 0) cast = "bot";
+            else {
+                humans++;
+                cast =
+                        p.id.equals(refusal)
+                                ? "refuse"
+                                : approvals.contains(p.id) || p.disconnected ? "agree" : "pending";
+                if (cast.equals("agree")) agreed++;
+            }
+            votes.addProperty(Integer.toString(seats.indexOf(p)), cast);
+        }
+        long countdown =
+                Math.max(
+                        0,
+                        TimeUnit.NANOSECONDS.toSeconds(
+                                voteDeadline - nanoTime.getAsLong() + 999_999_999));
+        return obj(
+                "type",
+                "gamestate/vote_update",
+                "gamestate_id",
+                id,
+                "success",
+                true,
+                "vote_info",
+                obj(
+                        "phase",
+                        votePhase,
+                        "vote_type",
+                        voteKind,
+                        "votes",
+                        votes,
+                        "agree",
+                        agreed,
+                        "refuse",
+                        refusal == null ? 0 : 1,
+                        "total",
+                        humans,
+                        "countdown",
+                        countdown));
+    }
+
+    void votePhase(String phase, long seconds, Runnable atEnd) {
+        votePhase = phase;
+        int generation = ++voteGeneration;
+        voteDeadline = seconds == 0 ? 0 : nanoTime.getAsLong() + TimeUnit.SECONDS.toNanos(seconds);
+        broadcast(votePacket());
+        if (atEnd != null)
+            loop.schedule(
+                    () -> {
+                        if (voteGeneration == generation && this.phase != Phase.FINISHED)
+                            atEnd.run();
+                    },
+                    seconds,
+                    TimeUnit.SECONDS);
+    }
+
+    void resumePlay() {
+        votePhase("idle", 0, null);
+        for (var seat : asks.keySet()) {
+            arm(seat);
+            // Only unanswered windows are present in asks. Restore the owner's prompt and clock
+            // if an input sent as the pause took effect consumed its previous client-side copy.
+            if (seat.bot < 0 && !seat.disconnected) resendPendingAsk(seat);
+        }
+        frozenClocks.clear();
+    }
+
+    void rejectVote() {
+        boolean resume = voteKind.equals("resume");
+        votePhase(
+                "rejected",
+                5,
+                () -> {
+                    refusal = null;
+                    if (resume)
+                        votePhase(
+                                "paused",
+                                Math.max(
+                                        0,
+                                        TimeUnit.NANOSECONDS.toSeconds(
+                                                pauseDeadline - nanoTime.getAsLong())),
+                                this::resumePlay);
+                    else votePhase("idle", 0, null);
+                });
+    }
+
+    void vote(TablePlayer p, String type, JsonObject msg) {
+        if (type.equals("gamestate/vote_start") || type.equals("gamestate/vote_resume")) {
+            boolean resume = type.endsWith("_resume");
+            String kind = resume ? "resume" : str(msg, "vote_type", "");
+            if (resume
+                    ? !votePhase.equals("paused")
+                    : !votePhase.equals("idle") || !Set.of("pause", "end").contains(kind))
+                throw new IllegalArgumentException("已有投票");
+            var key = new Ballot(p.id, kind);
+            long now = nanoTime.getAsLong();
+            if (cooldown.getOrDefault(key, 0L) > now)
+                throw new IllegalArgumentException("发起投票过于频繁");
+            cooldown.put(key, now + TimeUnit.MINUTES.toNanos(5));
+            voteKind = kind;
+            approvals.clear();
+            refusal = null;
+            approvals.add(p.id);
+            votePhase(resume ? "resume_voting" : "voting", 20, this::rejectVote);
+        } else if (type.equals("gamestate/vote_response")) {
+            if (!votePhase.endsWith("voting")) return;
+            var response = str(msg, "vote", "");
+            if (response.equals("refuse")) {
+                refusal = p.id;
+                rejectVote();
+                return;
+            }
+            if (!response.equals("agree")) throw new IllegalArgumentException("无效投票");
+            approvals.add(p.id);
+            broadcast(votePacket());
+        } else throw new IllegalArgumentException("无效投票");
+        completeVoteIfUnanimous();
+    }
+
+    private boolean completeVoteIfUnanimous() {
+        if (seats.stream().anyMatch(s -> s.bot < 0 && !s.disconnected && !approvals.contains(s.id)))
+            return false;
+        cooldown.keySet().removeIf(key -> key.kind.equals(voteKind));
+        if (voteKind.equals("pause")) {
+            long now = nanoTime.getAsLong();
+            for (var e : deadlines.entrySet())
+                frozenClocks.put(
+                        e.getKey(), Math.max(1, TimeUnit.NANOSECONDS.toMillis(e.getValue() - now)));
+            for (var f : alarms.values()) f.cancel(false);
+            pauseDeadline = now + TimeUnit.SECONDS.toNanos(1000);
+            votePhase("paused", 1000, this::resumePlay);
+        } else if (voteKind.equals("resume")) votePhase("resume_countdown", 5, this::resumePlay);
+        else votePhase("end_countdown", 5, this::end);
+        return true;
+    }
+}

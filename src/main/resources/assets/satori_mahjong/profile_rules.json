@@ -1,0 +1,1184 @@
+[
+  {
+    "key": "guobiao",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/standard",
+    "stats_name": "国标（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "1/4_rank",
+      "2/4_rank",
+      "4/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_sixteen",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/sixteen",
+    "stats_name": "国标（十六张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_transparent",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/transparent",
+    "stats_name": "国标（透明）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_transparent_realtime",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/transparent_realtime",
+    "stats_name": "国标（透明实时手牌）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "guobiao_huahun",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/huahun",
+    "stats_name": "国标（花混癞子）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_four_jokers",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/four_jokers",
+    "stats_name": "国标（四癞子）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_xiaolin",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/xiaolin",
+    "stats_name": "国标（小林改）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "guobiao_kshen",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/kshen",
+    "stats_name": "国标（K神）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "guobiao_lanshi",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/lanshi",
+    "stats_name": "国标（蓝十改）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "guobiao_sanma",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/sanma",
+    "stats_name": "国标（三人）",
+    "player_count": 3,
+    "custom_modes": [
+      "1/3",
+      "2/3",
+      "3/3",
+      "4/3"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guobiao_blood_battle",
+    "rule": "guobiao",
+    "sub_rule": "guobiao/blood_battle",
+    "stats_name": "国标（血战到底）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "riichi",
+    "rule": "riichi",
+    "sub_rule": "riichi/standard",
+    "stats_name": "立直（标准四人）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "1/4_rank",
+      "2/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "riichi_langyong",
+    "rule": "riichi",
+    "sub_rule": "riichi/langyong",
+    "stats_name": "立直（浪涌）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "riichi_washizu",
+    "rule": "riichi",
+    "sub_rule": "riichi/washizu",
+    "stats_name": "立直（鹫巢）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "riichi_washizu_realtime",
+    "rule": "riichi",
+    "sub_rule": "riichi/washizu_realtime",
+    "stats_name": "立直（鹫巢实时手牌）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "riichi_washizu_doubles",
+    "rule": "riichi",
+    "sub_rule": "riichi/washizu_doubles",
+    "stats_name": "立直（鹫巢双打）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "riichi_sanma",
+    "rule": "riichi",
+    "sub_rule": "riichi/sanma",
+    "stats_name": "立直（三人）",
+    "player_count": 3,
+    "custom_modes": [
+      "1/3",
+      "2/3",
+      "3/3",
+      "4/3"
+    ],
+    "ranked_modes": [
+      "1/3_rank",
+      "2/3_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "qingque",
+    "rule": "qingque",
+    "sub_rule": "qingque/standard",
+    "stats_name": "青雀（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "4/4_rank",
+      "unlimited/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "points",
+    "fan_stats": true
+  },
+  {
+    "key": "classical",
+    "rule": "classical",
+    "sub_rule": "classical/standard",
+    "stats_name": "古典麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fu",
+    "deal_in_stat_unit": "fu",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/standard",
+    "stats_name": "川麻（血战到底）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "2/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan_xuezhan_exchange",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/xuezhan_exchange",
+    "stats_name": "川麻（血战到底·换三张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan_xueliu",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/xueliu",
+    "stats_name": "川麻（血流弃三张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "sichuan_xueliu_exchange",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/xueliu_exchange",
+    "stats_name": "川麻（血流换三张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "2/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "sichuan_doubles",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/doubles",
+    "stats_name": "川麻（血战双打）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [
+      "2/4_rank"
+    ],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan_xueliu_doubles",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/xueliu_doubles",
+    "stats_name": "川麻（血流双打）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan_doubles_duplicate",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/doubles_duplicate",
+    "stats_name": "川麻（血战双打复式）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "sichuan_xueliu_doubles_duplicate",
+    "rule": "sichuan",
+    "sub_rule": "sichuan/xueliu_doubles_duplicate",
+    "stats_name": "川麻（血流双打复式）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "changsha",
+    "rule": "changsha",
+    "sub_rule": "changsha/classic_double_bird",
+    "stats_name": "长沙麻将（经典双鸟）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "changsha_exchange_six",
+    "rule": "changsha",
+    "sub_rule": "changsha/exchange_six",
+    "stats_name": "长沙麻将（换六张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": true
+  },
+  {
+    "key": "zhongyong",
+    "rule": "zhongyong",
+    "sub_rule": "zhongyong/standard",
+    "stats_name": "中庸麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "nanque",
+    "rule": "zhongyong",
+    "sub_rule": "zhongyong/nanque",
+    "stats_name": "南雀",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "taiwan",
+    "rule": "taiwan",
+    "sub_rule": "taiwan/standard",
+    "stats_name": "台湾麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "tai",
+    "deal_in_stat_unit": "tai",
+    "fan_stats": true
+  },
+  {
+    "key": "shanghai",
+    "rule": "shanghai",
+    "sub_rule": "shanghai/qiaoma",
+    "stats_name": "上海麻将（敲麻）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "shanghai_qinghunpeng",
+    "rule": "shanghai",
+    "sub_rule": "shanghai/qinghunpeng",
+    "stats_name": "上海麻将（清混碰）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "shanghai_lajihe",
+    "rule": "shanghai",
+    "sub_rule": "shanghai/lajihe",
+    "stats_name": "上海麻将（垃圾和）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "hongkong",
+    "rule": "hongkong",
+    "sub_rule": "hongkong/qingzhang",
+    "stats_name": "港麻（清章十三）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "hongkong_new13_gametower",
+    "rule": "hongkong",
+    "sub_rule": "hongkong/new13_gametower",
+    "stats_name": "港麻（新章十三·Wiki）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "hongkong_new13_lianhuise",
+    "rule": "hongkong",
+    "sub_rule": "hongkong/new13_lianhuise",
+    "stats_name": "港麻（新章十三·恋绘色）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "hongkong_qingzhang_lianhuise",
+    "rule": "hongkong",
+    "sub_rule": "hongkong/qingzhang_lianhuise",
+    "stats_name": "港麻（新章十三·恋绘色魔改）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "hongkong_new16",
+    "rule": "hongkong",
+    "sub_rule": "hongkong/new16",
+    "stats_name": "港麻（新章十六）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "guangdong",
+    "rule": "guangdong",
+    "sub_rule": "guangdong/mil2023",
+    "stats_name": "广东麻将（花鬼 MIL2023）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "guangdong_doubles",
+    "rule": "guangdong",
+    "sub_rule": "guangdong/mil2023-doubles",
+    "stats_name": "广东麻将（推广）2V2 双打",
+    "player_count": 4,
+    "custom_modes": [
+      "2/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "guangdong_tuidao",
+    "rule": "guangdong",
+    "sub_rule": "guangdong/tuidao_mil2024",
+    "stats_name": "广东麻将（推倒和 MIL2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "shanxi",
+    "rule": "shanxi",
+    "sub_rule": "shanxi/mil2023",
+    "stats_name": "山西麻将（MIL 2023）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "changchun",
+    "rule": "changchun",
+    "sub_rule": "changchun/mil2024",
+    "stats_name": "长春麻将（MIL 2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": false
+  },
+  {
+    "key": "guizhou",
+    "rule": "guizhou",
+    "sub_rule": "guizhou/standard",
+    "stats_name": "贵州麻将（MIL2023）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "yixing",
+    "rule": "yixing",
+    "sub_rule": "yixing/standard",
+    "stats_name": "宜兴麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "wenzhou",
+    "rule": "wenzhou",
+    "sub_rule": "wenzhou/mil2024",
+    "stats_name": "温州麻将（MIL 2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "multiplier",
+    "deal_in_stat_unit": "multiplier",
+    "fan_stats": false
+  },
+  {
+    "key": "hangzhou",
+    "rule": "hangzhou",
+    "sub_rule": "hangzhou/mil2025",
+    "stats_name": "杭州麻将（MIL 2025）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "hongzhong",
+    "rule": "hongzhong",
+    "sub_rule": "hongzhong/mil2024",
+    "stats_name": "红中麻将（MIL 2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "jiujiang",
+    "rule": "jiujiang",
+    "sub_rule": "jiujiang/standard",
+    "stats_name": "九江麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "singapore",
+    "rule": "singapore",
+    "sub_rule": "singapore/spgg2024",
+    "stats_name": "新加坡麻将（SPGG 2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "hongque",
+    "rule": "hongque",
+    "sub_rule": "hongque/v1.6",
+    "stats_name": "虹雀²（v1.7）",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4",
+      "8/4",
+      "12/4",
+      "16/4"
+    ],
+    "ranked_modes": [
+      "16/4_rank",
+      "8/4_rank"
+    ],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "hongque_w",
+    "rule": "hongque",
+    "sub_rule": "hongque/w-v1.0",
+    "stats_name": "虹雀 W",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4",
+      "8/4",
+      "12/4",
+      "16/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": true
+  },
+  {
+    "key": "wuhan",
+    "rule": "wuhan",
+    "sub_rule": "wuhan/mil2025",
+    "stats_name": "武汉麻将（MIL 2025）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "shenyang",
+    "rule": "shenyang",
+    "sub_rule": "shenyang/mil2025",
+    "stats_name": "沈阳麻将（MIL 2025）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "nanjing",
+    "rule": "nanjing",
+    "sub_rule": "nanjing/mil2024",
+    "stats_name": "南京麻将（MIL 2024）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "nanchang",
+    "rule": "nanchang",
+    "sub_rule": "nanchang/mil2026",
+    "stats_name": "南昌麻将（MIL 2026）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "nanchang_standard",
+    "rule": "nanchang",
+    "sub_rule": "nanchang/standard",
+    "stats_name": "南昌麻将（标准）",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "fan",
+    "deal_in_stat_unit": "fan",
+    "fan_stats": true
+  },
+  {
+    "key": "malaysia",
+    "rule": "malaysia",
+    "sub_rule": "malaysia/traditional84",
+    "stats_name": "马来西亚（传统三人）",
+    "player_count": 3,
+    "custom_modes": [
+      "1/3",
+      "2/3",
+      "3/3",
+      "4/3"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "none",
+    "deal_in_stat_unit": "none",
+    "fan_stats": false
+  },
+  {
+    "key": "filipino",
+    "rule": "filipino",
+    "sub_rule": "filipino/classic16",
+    "stats_name": "菲律宾（classic16）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "vietnamese",
+    "rule": "vietnamese",
+    "sub_rule": "vietnamese/classic160",
+    "stats_name": "越南（Classic160）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "fuzhou",
+    "rule": "fuzhou",
+    "sub_rule": "fuzhou/standard",
+    "stats_name": "福州麻将（十六张）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "base_points",
+    "deal_in_stat_unit": "base_points",
+    "fan_stats": false
+  },
+  {
+    "key": "shangrao",
+    "rule": "shangrao",
+    "sub_rule": "shangrao/standard",
+    "stats_name": "上饶麻将",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "none",
+    "fan_stats": false
+  },
+  {
+    "key": "duocai_guobiao",
+    "rule": "duocai",
+    "sub_rule": "duocai/guobiao",
+    "stats_name": "夺彩麻将·国标",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "duocai_riichi",
+    "rule": "duocai",
+    "sub_rule": "duocai/riichi",
+    "stats_name": "夺彩麻将·立直",
+    "player_count": 4,
+    "custom_modes": [
+      "2/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "beijing",
+    "rule": "beijing",
+    "sub_rule": "beijing/chipengti",
+    "stats_name": "北京麻将（吃碰提）",
+    "player_count": 4,
+    "custom_modes": [
+      "1/4",
+      "2/4",
+      "3/4",
+      "4/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": false
+  },
+  {
+    "key": "new_chinese",
+    "rule": "new_chinese",
+    "sub_rule": "new_chinese/standard",
+    "stats_name": "新中式麻将",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4",
+      "8/4",
+      "12/4",
+      "16/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": true
+  },
+  {
+    "key": "sanhua",
+    "rule": "new_chinese",
+    "sub_rule": "new_chinese/sanhua",
+    "stats_name": "散花天才麻将",
+    "player_count": 4,
+    "custom_modes": [
+      "4/4",
+      "8/4",
+      "12/4",
+      "16/4"
+    ],
+    "ranked_modes": [],
+    "win_stat_unit": "points",
+    "deal_in_stat_unit": "points",
+    "fan_stats": true
+  }
+]

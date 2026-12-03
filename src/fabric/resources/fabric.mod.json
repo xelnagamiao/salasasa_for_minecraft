@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "salasasa_for_minecraft",
+  "version": "${version}",
+  "name": "Salasasa for Minecraft",
+  "description": "Local four-player mahjong and the Salasasa lobby.",
+  "authors": [
+    "Salasasa",
+    "Satori (original table)"
+  ],
+  "contact": {
+    "homepage": "https://salasasa.cn"
+  },
+  "license": "LicenseRef-All-Rights-Reserved",
+  "environment": "*",
+  "mixins": [
+    "satori-mahjong.mixins.json",
+    "salasasa-seating.mixins.json"
+  ],
+  "entrypoints": {
+    "main": [
+      "cn.satori.mahjong.SatoriMahjong"
+    ],
+    "client": [
+      "cn.satori.mahjong.client.SatoriClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": ">=0.141.6+1.21.11"
+  },
+  "breaks": {
+    "satori_mahjong": "*"
+  }
+}

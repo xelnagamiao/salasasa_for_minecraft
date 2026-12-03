@@ -1,0 +1,22 @@
+// Chinese locale aliases share one maintained translation source; other locales use en_us.
+def modRoot = file(project.hasProperty('tileAssetsRoot') ? project.tileAssetsRoot : '.')
+def names = ['satori_mahjong', 'salasasa_for_minecraft']
+def translations = names.collectEntries { name ->
+    [(name): new File(modRoot, "src/main/resources/assets/${name}/lang/zh_cn.json")]
+}
+def generated = layout.buildDirectory.dir('generated/chinese-locales')
+def generateChineseLocales = tasks.register('generateChineseLocales') {
+    inputs.files translations.values()
+    outputs.dir generated
+    doLast {
+        translations.each { name, chinese ->
+            def directory = new File(generated.get().asFile, "assets/${name}/lang")
+            directory.mkdirs()
+            ['zh_hk', 'zh_tw'].each { new File(directory, "${it}.json").bytes = chinese.bytes }
+        }
+    }
+}
+tasks.matching { it.name in ['processResources', 'processSmokeResources'] }.configureEach {
+    dependsOn generateChineseLocales
+    from generated
+}

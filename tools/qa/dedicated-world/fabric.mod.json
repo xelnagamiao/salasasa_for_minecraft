@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "salasasa_dedicated_qa",
+  "version": "1.0.0",
+  "name": "Salasasa dedicated world tests",
+  "environment": "server",
+  "entrypoints": { "main": ["cn.salasasa.qa.DedicatedTableWorld"] }
+}

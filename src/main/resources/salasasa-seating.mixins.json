@@ -1,0 +1,8 @@
+{
+  "required": true,
+  "minVersion": "0.8.7",
+  "package": "cn.satori.mahjong.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": ["SeatPlayerSaveMixin"],
+  "injectors": {"defaultRequire": 1}
+}

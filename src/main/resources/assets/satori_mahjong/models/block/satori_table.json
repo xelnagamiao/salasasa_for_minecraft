@@ -1,0 +1,10 @@
+{
+  "parent": "satori_mahjong:block/table",
+  "textures": {
+    "felt": "satori_mahjong:block/furniture/felt_satori",
+    "leather": "satori_mahjong:block/furniture/leather_satori",
+    "walnut": "satori_mahjong:block/furniture/rack_silver",
+    "brass": "satori_mahjong:block/furniture/rack_sky",
+    "particle": "satori_mahjong:block/furniture/felt_satori"
+  }
+}

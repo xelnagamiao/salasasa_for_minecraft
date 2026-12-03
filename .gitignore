@@ -1,0 +1,7 @@
+.work/
+.gradle/
+build/
+run/
+__pycache__/
+.venv/
+*.pyc

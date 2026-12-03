@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:function",
+  "function": "salasasa_dedicated_qa:survival_recipe",
+  "environment": "minecraft:default",
+  "structure": "fabric-gametest-api-v1:empty",
+  "required": true,
+  "setup_ticks": 1,
+  "max_ticks": 30
+}

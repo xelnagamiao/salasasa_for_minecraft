@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "satori_mahjong_test",
+  "version": "1.0.0",
+  "name": "Salasasa native client capture",
+  "environment": "client",
+  "mixins": ["salasasa-turn-test.mixins.json"],
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "cn.satori.mahjong.client.SalasasaClientCapture"
+    ],
+    "client": [
+      "cn.satori.mahjong.client.LanPeerHarness",
+      "cn.satori.mahjong.client.BotRosterCapture",
+      "cn.satori.mahjong.client.LocalWatchHarness",
+      "cn.satori.mahjong.client.SeatWorldReloadHarness",
+      "cn.satori.mahjong.client.TableDemo",
+      "cn.satori.mahjong.client.TableStatusCapture",
+      "cn.satori.mahjong.client.LobbyLibraryCapture"
+    ]
+  }
+}

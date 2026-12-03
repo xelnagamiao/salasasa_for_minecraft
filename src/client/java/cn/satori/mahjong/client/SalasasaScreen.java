@@ -1,0 +1,684 @@
+package cn.satori.mahjong.client;
+
+import cn.salasasa.platform.PlatformText;
+
+import static cn.salasasa.platform.PlatformText.tr;
+
+import static cn.satori.mahjong.client.SalasasaClient.*;
+import static cn.satori.mahjong.client.SalasasaClient.Page.*;
+
+import cn.salasasa.platform.*;
+import cn.satori.mahjong.TablePackets;
+
+import com.google.gson.*;
+
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.*;
+
+final class SalasasaScreen extends Screen {
+    private static final List<String> KEYS =
+            List.of("beginner", "intermediate", "advanced", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
+    private static final List<String> NAMES =
+            List.of("国标初级", "国标中级", "国标高级", "立直 · 雀魂规", "立直 · 天凤规", "四川 · 标准", "四川 · 换三张血战");
+    final SalasasaClient c;
+    private int x, y, w;
+    private final RoomRulePicker rulePicker = new RoomRulePicker();
+    private final RoomRuleGrid ruleGrid = new RoomRuleGrid();
+    final RoomChoiceMenu choices = new RoomChoiceMenu();
+    private final WaitingRoomPanel waitingRoom = new WaitingRoomPanel();
+    private final SeatLobbyPanel seatLobby = new SeatLobbyPanel();
+    private final SeatAccountForm accountForm = new SeatAccountForm();
+    private int panelBottom;
+    private int panelTop, panelInset, titleY, seatButtonHeight;
+    private final List<String> labels = new ArrayList<>();
+    private final LobbyRoomBrowser roomBrowser = new LobbyRoomBrowser();
+    private final StickerPicker stickerPicker = new StickerPicker();
+    private EditBox roomName, createPassword;
+    private String draftName, draftPassword = "";
+    private String ruleError = "";
+
+    SalasasaScreen(SalasasaClient state) {
+        super(Component.literal("salasasa").withColor(0xffa500)
+                .append(Component.literal(" for minecraft").withColor(0xe4ede9)));
+        c = state;
+    }
+
+    void refresh() {
+        boolean focusedRules = waitingRoom.rules() != null && getFocused() == waitingRoom.rules();
+        rebuildWidgets();
+        if (focusedRules && inRoom()) setFocused(waitingRoom.rules());
+    }
+
+    Button button(String text, int left, int top, int width, Runnable action) {
+        return addRenderableWidget(
+                Button.builder(Component.literal(text), b -> action.run())
+                        .bounds(left, top, width, 19)
+                        .build());
+    }
+
+    private Button row(String text, int offset, int line, int span, Runnable action) {
+        return button(text, x + offset, y + line * 22, span, action);
+    }
+
+    <T extends AbstractWidget> T widget(T value) { return addRenderableWidget(value); }
+
+    void removeChoice(Button item) { removeWidget(item); }
+
+    EditBox field(String hint, int line, boolean secret, String initial) {
+        var label = Component.literal(hint);
+        var box =
+                secret
+                        ? new SecretEditBox(font, x, y + line * 22, w, label)
+                        : new EditBox(font, x, y + line * 22, w, 19, label);
+        box.setMaxLength(128);
+        box.setHint(label);
+        box.setValue(initial);
+        if (c.page == LOGIN || c.page == REGISTER) {
+            int labelWidth = Math.min(55, w / 4);
+            box.setX(x + labelWidth);
+            box.setWidth(w - labelWidth);
+        }
+        return addRenderableWidget(box);
+    }
+
+    @Override
+    protected void init() {
+        choices.close(this);
+        if (roomName != null) draftName = roomName.getValue();
+        if (createPassword != null) draftPassword = createPassword.getValue();
+        w = Math.min(width - 24, switch (c.page) {
+            case RULES -> 584;
+            case ROOMS -> 540;
+            case SEAT -> flag(c.seat, "created") ? 494 : c.seatLayout.width;
+            case ROOM -> 494;
+            case LOGIN, REGISTER -> 308;
+            default -> 390;
+        });
+        x = (width - w) / 2;
+        y = Math.max(23, (height - 180) / 2);
+        panelBottom = Math.min(height - 13, y + 181);
+        panelInset = 7;
+        seatButtonHeight = 19;
+        labels.clear();
+        roomName = null;
+        createPassword = null;
+        switch (c.page) {
+            case QUEUE -> {
+                labels.add(tr("salasasa.ui.looking_for_other_players"));
+                row(tr("salasasa.ui.cancel"), 0, 2, w, () -> c.send(SalasasaProtocol.cancelRanked()));
+            }
+            case RECONNECT -> {
+                labels.add(tr("salasasa.ui.a_match_is_already_in_progress"));
+                row(tr("salasasa.ui.rejoin_match"), 0, 2, w, () -> c.send(SalasasaProtocol.reconnect(true)));
+            }
+            case SEAT -> seat();
+            case LOGIN, REGISTER -> {
+                int formHeight = c.page == REGISTER ? (7 * 22 + 16) : (5 * 22 + 12);
+                y = Math.max(23, (height - formHeight + 14) / 2);
+                panelBottom = y + formHeight;
+                environmentButtons();
+                accountForm.init(this, c, x, y, w);
+            }
+            case ROOMS -> rooms();
+            case ROOM -> waitingRoom(true);
+            case RULES -> rules();
+            case WATCH -> {
+                environmentButtons();
+                String text =
+                        !c.challenge.isEmpty()
+                                ? tr("salasasa.ui.spectating") + c.watchName
+                                : c.watch.isEmpty() ? tr("salasasa.ui.this_table_is_browsing_the_lobby") : tr("salasasa.ui.spectate_live_label");
+                row(
+                                        text,
+                                        0,
+                                        1,
+                                        w,
+                                        () -> {
+                                            if (c.userId == 0) c.openAccountPage(LOGIN);
+                                            else if (!c.challenge.isEmpty()) c.ticket();
+                                            else c.watchRemote();
+                                        })
+                                .active =
+                        !c.challenge.isEmpty() || !c.watch.isEmpty();
+            }
+            case GAME -> {
+                c.board.widgets(this);
+                String menu = c.tools.menuLabel();
+                button(menu, 6, 22, font.width(menu) + 14, c.tools::open);
+                if (c.board.active) {
+                    int right = width - (c.spectator ? 76 : 6);
+                    String scoreboard = net.minecraft.client.resources.language.I18n.get("salasasa.ui.scoreboard");
+                    int scoreWidth = font.width(scoreboard) + 14;
+                    int nextRight = right - scoreWidth;
+                    button(scoreboard, nextRight, 6, scoreWidth,
+                            () -> c.tools.openGameTab(TableTools.Tab.SCORES));
+                    if (!c.spectator) {
+                        String viewLabel = HandViewMode.current().label;
+                        int viewWidth = font.width(viewLabel) + 12;
+                        nextRight -= viewWidth + 4;
+                        button(viewLabel, nextRight, 6, viewWidth, () -> {
+                            HandViewMode.next();
+                            rebuildWidgets();
+                        });
+                        if (HandViewMode.current().hasRack) {
+                            String styleLabel = HandViewMode.rackStyle().label;
+                            int styleWidth = font.width(styleLabel) + 12;
+                            nextRight -= styleWidth + 4;
+                            button(styleLabel, nextRight, 6, styleWidth, () -> {
+                                HandViewMode.nextRackStyle();
+                                rebuildWidgets();
+                            });
+                            String shapeLabel = HandViewMode.rackShape().label;
+                            int shapeWidth = font.width(shapeLabel) + 12;
+                            nextRight -= shapeWidth + 4;
+                            button(shapeLabel, nextRight, 6, shapeWidth, () -> {
+                                HandViewMode.nextRackShape();
+                                rebuildWidgets();
+                            });
+                        }
+                    }
+                    if (c.tools.mayVote()) {
+                        String vote = net.minecraft.client.resources.language.I18n.get("salasasa.game.vote");
+                        int voteWidth = font.width(vote) + 14;
+                        button(vote, nextRight - voteWidth - 4, 6, voteWidth,
+                                () -> c.tools.openGameTab(TableTools.Tab.VOTE));
+                    }
+                }
+                if (c.spectator) button(tr("salasasa.ui.stop_spectating"), width - 72, 6, 66, c::endSpectating);
+                stickerPicker.populate(this);
+            }
+        }
+        if (!expandedSeats() && !inRoom()) {
+            panelTop = y - 22;
+            titleY = y - 15;
+        }
+    }
+
+    static String ruleName(JsonObject room) {
+        String rule = str(room, "room_rule", "");
+        String sub = str(room, "sub_rule", "");
+        // Keep the familiar preset names on the two supported Sichuan tables.
+        if (sub.equals("sichuan/standard")) return presetName("sichuan");
+        if (sub.equals("sichuan/xuezhan_exchange")) return presetName("sichuan_exchange");
+        if (!sub.isBlank() && !sub.endsWith("/standard")) {
+            String key = "salasasa.rule." + sub.replace('/', '.');
+            if (net.minecraft.locale.Language.getInstance().has(key)) return tr(key);
+        }
+        return Component.translatableWithFallback("salasasa.rule." + rule, rule).getString();
+    }
+
+    static String presetName(String preset) {
+        int index = KEYS.indexOf(preset);
+        return index < 0 ? preset : PlatformText.label(NAMES.get(index));
+    }
+
+    private boolean inRoom() {
+        return c.page == ROOM || c.page == SEAT && flag(c.seat, "created");
+    }
+
+    private void waitingRoom(boolean platform) {
+        panelInset = SeatLobbyLayout.HEADER_PADDING;
+        seatButtonHeight = 19;
+        int header = panelInset + seatButtonHeight + 7;
+        int bodyHeight = Math.min(215, height - header - 18);
+        panelTop = (height - bodyHeight - header) / 2;
+        int accountY = panelTop + panelInset;
+        titleY = accountY + (seatButtonHeight - font.lineHeight) / 2 + 1;
+        y = panelTop + header;
+        panelBottom = y + bodyHeight;
+        accountButton(SeatLobbyStyle.CURRENT, accountY);
+        waitingRoom.populate(this, platform, x, y, w, panelBottom);
+    }
+
+    private void accountButton(SeatLobbyStyle style, int top) {
+        String label = c.accountLabel();
+        if (style != SeatLobbyStyle.CURRENT && c.userId > 0 && !label.equals(tr("salasasa.ui.manage_account"))) label = tr("salasasa.ui.account") + label;
+        int span = Math.min(w / 2, Math.max(82, font.width(label) + 12));
+        seatButton(style, SeatLobbyButton.Role.NORMAL, label, x + w - span, top, span, c::openSeatAccount);
+    }
+
+    private boolean expandedSeats() {
+        return c.page == SEAT && !flag(c.seat, "created") && c.seatLayout == SeatLobbyLayout.UNDER;
+    }
+
+    private SeatLobbyStyle seatStyle() {
+        return expandedSeats() ? c.seatStyle : SeatLobbyStyle.CURRENT;
+    }
+
+    private Button seatButton(SeatLobbyStyle style, SeatLobbyButton.Role role, String label,
+                              int left, int top, int width, Runnable action) {
+        if (style == SeatLobbyStyle.CURRENT)
+            return widget(Button.builder(Component.literal(label), button -> action.run())
+                    .bounds(left, top, width, seatButtonHeight).build());
+        return widget(new SeatLobbyButton(style, role, left, top, width, seatButtonHeight, label, action));
+    }
+
+    private void seat() {
+        if (flag(c.seat, "created")) {
+            waitingRoom(false);
+            return;
+        }
+        int bodyHeight = c.seatLayout.bodyHeight(), accountY;
+        if (expandedSeats()) {
+            panelInset = SeatLobbyLayout.HEADER_PADDING;
+            seatButtonHeight = SeatLobbyLayout.FOOTER_BUTTON_HEIGHT;
+            panelTop = Math.max(2, (height - SeatLobbyLayout.HEADER_HEIGHT - bodyHeight) / 2);
+            accountY = panelTop + panelInset;
+            // Match the native button label's text origin. Use the same inset on the
+            // left so the visible brand begins equally far from both panel edges.
+            titleY = accountY + (seatButtonHeight - font.lineHeight) / 2 + 1;
+            y = panelTop + SeatLobbyLayout.HEADER_HEIGHT;
+        } else {
+            y = Math.max(25, (height - bodyHeight + 15) / 2);
+            accountY = y - 22;
+        }
+        panelBottom = y + bodyHeight;
+        var style = seatStyle();
+        accountButton(style, accountY);
+        seatLobby.populate(this, style, x, y + 2, w);
+        int row = c.seatLayout.footer(y + 2), half = (w - 4) / 2;
+        var configure = seatButton(style, SeatLobbyButton.Role.PRIMARY, tr("salasasa.ui.set_game_rules"), x, row, half, this::editTableRules);
+        configure.active = flag(c.seat, "host");
+        if (!configure.active) configure.setTooltip(Tooltip.create(Component.literal(tr("salasasa.ui.only_the_host_can_set_the_rules"))));
+        seatButton(style, SeatLobbyButton.Role.NORMAL, PlatformText.label(style.connectionLabel), x + half + 4, row,
+                w - half - 4, () -> c.command("online"));
+    }
+
+    void previewLayout(SeatLobbyLayout layout) {
+        if (c.page == SEAT && !flag(c.seat, "created")) {
+            c.seatLayout = layout;
+            refresh();
+        }
+    }
+
+    void editTableRules() {
+        c.preset = str(c.seat, "preset", "beginner");
+        c.settings = LobbyRules.tableConfig(c.preset, c.seat.has("options") ? c.seat.getAsJsonObject("options") : new JsonObject());
+        int rounds = c.settings.get("gameround").getAsInt();
+        c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
+        c.show(RULES);
+    }
+
+    private void environmentButtons() {
+        int half = w / 2;
+        environmentButton(SalasasaEnvironment.OFFICIAL, tr("salasasa.ui.remote_service"), 0, half - 2);
+        environmentButton(SalasasaEnvironment.LOCAL, tr("salasasa.ui.local_service"), half + 2, w - half - 2);
+    }
+
+    private void environmentButton(SalasasaEnvironment environment, String label, int left, int width) {
+        boolean selected = c.environment() == environment;
+        var btn = row(label, left, 0, width, () -> c.selectEnvironment(environment));
+        btn.active = !selected && !c.accountEnvironmentFixed();
+        if (selected) btn.setMessage(Component.literal(label).withColor(0xffffb65c));
+    }
+
+    private String destination() {
+        String override = System.getProperty("salasasa.endpoint");
+        if (override != null) {
+            try {
+                var uri = java.net.URI.create(override);
+                if (uri.getHost() == null) return tr("salasasa.ui.invalid_launch_address");
+                return tr("salasasa.ui.launch_address") + uri.getHost() + (uri.getPort() < 0 ? "" : ":" + uri.getPort());
+            } catch (IllegalArgumentException ex) {
+                return tr("salasasa.ui.invalid_launch_address");
+            }
+        }
+        if (c.watchEnvironmentFixed()) return tr("salasasa.ui.spectated_table") + c.environmentLabel();
+        return c.environment() == SalasasaEnvironment.LOCAL ? tr("salasasa.ui.local_localhost_8081") : "salasasa.cn";
+    }
+
+    private void rooms() {
+        int body = Math.min(266, height - 48);
+        y = Math.max(24, (height - body + 12) / 2);
+        panelBottom = y + body;
+        roomBrowser.populate(this, x, y, w, panelBottom, this::back);
+    }
+
+    @Override
+    public void tick() {
+        if (c.page == ROOMS && c.lobbyTab == LobbyTab.MATCH) c.ranked.tick();
+        super.tick();
+    }
+
+    private void rules() {
+        y = Math.max(23, (height - 300) / 2);
+        panelBottom = Math.min(height - 15, y + 300);
+        int half = w / 2;
+        rulePicker.populate(this, font, x, y, w);
+        var options = new ArrayList<Option>();
+        c.settings
+                .entrySet()
+                .forEach(
+                        e -> {
+                            if (!RoomRuleSummary.showsOption(c.settings, e.getKey())) return;
+                            if (e.getKey().equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
+                            if (LobbyRules.isSichuanPreset(c.preset)
+                                    && Set.of("real_time", "tactical_grace_seconds", "show_moqie_hint").contains(e.getKey()))
+                                return;
+                            if (e.getValue().isJsonPrimitive()
+                                    && !Set.of(
+                                                    "type",
+                                                    "sub_rule",
+                                                    "password",
+                                                    "roomname",
+                                                    "gameround")
+                                            .contains(e.getKey()))
+                                options.add(basicOption(e.getKey()));
+                        });
+        if ((c.preset.equals("majsoul") || c.preset.equals("tenhou")) && c.settings.has("detailed_config"))
+            for (var raw : LobbyRules.riichiOptions()) {
+                var o = raw.getAsJsonObject();
+                options.add(
+                        new Option(
+                                c.settings.getAsJsonObject("detailed_config"),
+                                str(o, "key", ""),
+                                PlatformText.label(str(o, "label", "")),
+                                o.getAsJsonArray("values"),
+                                o.getAsJsonArray("choices")));
+            }
+        int footer = panelBottom - 45;
+        ruleGrid.populate(this, options, rulePicker.optionsX(), rulePicker.optionsY(), rulePicker.optionsWidth(), footer - 3);
+        roomName = field(tr("salasasa.ui.room_name"), 0, false, draftName == null ? str(c.settings, "roomname", "Minecraft") : draftName);
+        roomName.setY(footer);
+        roomName.setResponder(text -> clearRuleError());
+        if (c.online) {
+            roomName.setWidth(half - 2);
+            createPassword = field(tr("salasasa.ui.room_password_optional"), 0, true, draftPassword);
+            createPassword.setY(footer);
+            createPassword.setX(x + half + 2);
+            createPassword.setWidth(half - 2);
+            button(
+                    tr("salasasa.ui.create_room"),
+                    x,
+                    footer + 22,
+                    half - 2,
+                    () -> {
+                        if (!validSeed()) return;
+                        var j = LobbyRules.effectiveRoom(c.settings.deepCopy());
+                        j.addProperty("roomname", roomName.getValue());
+                        j.addProperty("password", createPassword.getValue());
+                        c.mixed.createFromLobby(c.preset, j);
+                    });
+            button(
+                    tr("salasasa.ui.back"),
+                    x + half + 2,
+                    footer + 22,
+                    w - half - 2,
+                    () -> c.show(ROOMS));
+        } else {
+            button(
+                    flag(c.seat, "created") ? tr("salasasa.ui.save_rules") : tr("salasasa.ui.create_room"),
+                    x,
+                    footer + 22,
+                    half - 2,
+                    () -> {
+                        if (!validSeed()) return;
+                        var j = new JsonObject();
+                        j.addProperty("preset", c.preset);
+                        var opts = LobbyRules.effectiveRoom(c.settings.deepCopy());
+                        opts.addProperty("roomname", roomName.getValue());
+                        for (var pair :
+                                Map.of(
+                                                "gameround",
+                                                "game_round",
+                                                "stepTimerValue",
+                                                "step_timer",
+                                                "roundTimerValue",
+                                                "round_timer")
+                                        .entrySet())
+                            if (opts.has(pair.getKey()))
+                                opts.add(pair.getValue(), opts.remove(pair.getKey()));
+                        j.add("options", opts);
+                        c.local(flag(c.seat, "created") ? "configure" : "createLocalRoom", j);
+                    });
+            button(flag(c.seat, "created") ? tr("salasasa.ui.back_to_room") : tr("salasasa.ui.table"), x + half + 2,
+                    footer + 22, w - half - 2, () -> c.show(SEAT));
+        }
+    }
+
+    void applyRulePreset(String preset, boolean preserveLength) {
+        clearRuleError();
+        int rounds = c.settings.get("gameround").getAsInt();
+        c.preset = preset;
+        c.settings = c.online ? c.defaults() : LobbyRules.tableConfig(preset, new JsonObject());
+        if (preserveLength) c.settings.addProperty("gameround", rounds);
+        else rounds = c.settings.get("gameround").getAsInt();
+        c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
+        ruleGrid.reset();
+        refresh();
+    }
+
+    void updateTierColors() {
+        rulePicker.updateTierColors(c.settings);
+    }
+
+    void openRuleGuide() {
+        net.minecraft.client.gui.screens.ConfirmLinkScreen.confirmLinkNow(this, "https://salasasa.cn/guide");
+    }
+
+    private boolean validSeed() {
+        clearRuleError();
+        if (roomName != null && roomName.getValue().isBlank()) return rejectRules(tr("salasasa.ui.enter_a_room_name"));
+        String invalid = ruleGrid.invalidSetting();
+        if (invalid != null) return rejectRules(invalid + tr("salasasa.ui.requires_a_whole_number"));
+        String seed = str(c.settings, "random_seed", "");
+        if (seed.isEmpty() || seed.equals("0") || seed.matches("(?i)(0x)?[0-9a-f]{64}"))
+            return true;
+        return rejectRules(tr("salasasa.ui.enter_0_or_a_64_digit_hexadecimal_seed_label"));
+    }
+
+    private boolean rejectRules(String reason) {
+        c.message = ruleError = reason;
+        return false;
+    }
+
+    void clearRuleError() {
+        if (!ruleError.isEmpty() && c.message.equals(ruleError)) c.message = "";
+        ruleError = "";
+    }
+
+    void clearNumberError(String label) {
+        if (label != null && ruleError.equals(label + tr("salasasa.ui.requires_a_whole_number"))) clearRuleError();
+    }
+
+    private Option basicOption(String key) {
+        if (key.equals("cuohe_type")) {
+            var ids = new JsonArray();
+            ids.add(0);
+            ids.add(1);
+            var names = new JsonArray();
+            names.add(tr("salasasa.ui.cuohe_distribute"));
+            names.add(tr("salasasa.ui.cuohe_penalty_only"));
+            return new Option(c.settings, key, PlatformText.label(RoomRuleSummary.label(key)), ids, names);
+        }
+        String[] values =
+                switch (key) {
+                    case "jinluo_weather" ->
+                            new String[] {
+                                "dragon_pairs",
+                                "seat_round_winds",
+                                "terminal_pairs",
+                                "all_simples",
+                                "missing_suit",
+                                "consecutive_pairs",
+                                "same_rank_pairs",
+                                "four_of_a_kind"
+                            };
+                    case "hepai_way" -> new String[] {"head_bump", "multi_ron", "three_ron_abort"};
+                    case "bot_speed" -> new String[] {"instant", "fast", "medium", "slow"};
+                    default -> null;
+                };
+        if (values == null) return new Option(c.settings, key, PlatformText.label(RoomRuleSummary.label(key)), null, null);
+        String[] labels = switch (key) {
+                    case "jinluo_weather" -> new String[] {
+                            tr("salasasa.ui.dragon_pairs_2"), tr("salasasa.ui.seat_and_round_wind_label"), tr("salasasa.ui.terminal_pairs_3"), tr("salasasa.fan.all_simples"), tr("salasasa.ui.no_honors_and_a_missing_suit_label"), tr("salasasa.ui.consecutive_pairs"), tr("salasasa.ui.matching_pairs"), tr("salasasa.fan.tile_hog")
+                        };
+                    case "bot_speed" -> new String[] {tr("salasasa.ui.instant"), tr("salasasa.ui.fast"), tr("salasasa.ui.medium"), tr("salasasa.ui.slow")};
+                    default -> new String[] {tr("salasasa.ui.head_bump"), tr("salasasa.ui.multiple_discard_winners"), tr("salasasa.ui.triple_ron_draw")};
+                };
+        var ids = new JsonArray();
+        var names = new JsonArray();
+        for (int i = 0; i < values.length; i++) {
+            ids.add(values[i]);
+            names.add(labels[i]);
+        }
+        return new Option(c.settings, key, PlatformText.label(RoomRuleSummary.label(key)), ids, names);
+    }
+
+    record Option(
+            JsonObject owner, String key, String label, JsonArray values, JsonArray choices) {}
+
+    @Override
+    public boolean mouseClicked(
+            net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+        if (c.page == GAME && stickerPicker.click(this, event, doubleClick)) return true;
+        if (choices.click(this, event, doubleClick)) return true;
+        if (c.page == RULES && event.button() == 0 && ruleGrid.press(event.x(), event.y())) return true;
+        if (c.page == GAME && c.board.pointAtCurrentWait(event.x(), event.y(), width, height)) return true;
+        if (super.mouseClicked(event, doubleClick)) {
+            choices.focus(this);
+            return true;
+        }
+        return c.page == GAME
+                && !c.spectator
+                && event.button() == 0
+                && c.board.clickHand(event.x(), event.y(), width, height);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        if (choices.open()) return true;
+        if (c.page == ROOMS && roomBrowser.scroll(mx, my, vertical)) return true;
+        if (c.page == RULES && ruleGrid.scroll(mx, my, vertical)) return true;
+        return super.mouseScrolled(mx, my, horizontal, vertical);
+    }
+
+    @Override
+    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
+        if (c.page == RULES && ruleGrid.drag(event.y())) return true;
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+        if (c.page == RULES && ruleGrid.release()) return true;
+        return super.mouseReleased(event);
+    }
+
+    EditBox optionField(int left, int top, int width, String label) {
+        return addRenderableWidget(new EditBox(font, left, top, width, 19, Component.literal(label)));
+    }
+
+    void leave() {
+        ClientPlayNetworking.send(new TablePackets.Leave());
+        c.detachTable();
+        minecraft.setScreen(null);
+    }
+
+    private void back() {
+        if (c.page == LOGIN || c.page == REGISTER) c.mixed.reset();
+        if (c.spectator) c.endSpectating();
+        else if (c.online) c.command("offline");
+        else c.show(SEAT);
+    }
+
+    @Override
+    public boolean keyPressed(net.minecraft.client.input.KeyEvent e) {
+        if (c.page == GAME && stickerPicker.key(this, e)) return true;
+        if (choices.key(this, e)) return true;
+        if (c.page == SEAT && !flag(c.seat, "created") && c.seatLayout == SeatLobbyLayout.UNDER
+                && e.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_F7) {
+            c.seatStyle = c.seatStyle.next();
+            refresh();
+            return true;
+        }
+        if (c.page == SEAT && !flag(c.seat, "created") && e.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_F6) {
+            previewLayout(c.seatLayout.next());
+            return true;
+        }
+        if ((c.page == LOGIN || c.page == REGISTER) && accountForm.key(this, e)) return true;
+        return super.keyPressed(e);
+    }
+
+    @Override
+    public void onClose() {
+        if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
+        else if (c.page == RULES) c.show(c.online ? ROOMS : SEAT);
+        else if (c.spectator) c.endSpectating();
+        else if (c.page == GAME) minecraft.setScreen(null);
+        else if (c.page == SEAT) leave();
+        else back();
+    }
+
+    @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
+    public void removed() {
+        c.board.presentation.hovering(null, -1);
+        super.removed();
+    }
+
+    @Override
+    public void renderBackground(GuiGraphics g, int mx, int my, float t) {}
+
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float t) {
+        if (c.page == GAME) {
+            c.board.hover(mx, my, width, height);
+            c.board.render(g, font, width, height);
+        } else {
+            var style = seatStyle();
+            int left = x - panelInset, right = x + w + panelInset;
+            if (style == SeatLobbyStyle.CURRENT) g.fill(left, panelTop, right, panelBottom, style.surface.panel());
+            else style.drawPanel(g, left, panelTop, right, panelBottom, y);
+            int titleX = expandedSeats() ? left + (titleY - panelTop) : x;
+            g.drawString(font, title, titleX, titleY, 0xffffffff, false);
+            if (c.page == LOGIN || c.page == REGISTER || c.page == WATCH) {
+                String endpoint = font.plainSubstrByWidth(destination(), Math.max(0, w - font.width(title) - 8));
+                g.drawString(font, endpoint, x + w - font.width(endpoint), y - 15, 0xffbecdc8, false);
+            }
+            if (c.page == ROOMS) roomBrowser.render(g, font);
+            if (c.page == RULES) {
+                rulePicker.render(g, font);
+                ruleGrid.render(g, font);
+            }
+            if (inRoom()) waitingRoom.render(g, font);
+            else if (c.page == SEAT) seatLobby.render(g, font);
+            if (c.page == LOGIN && c.userId > 0) {
+                g.fill(x, y + 22, x + w, y + 62, 0x44101c22);
+                g.drawString(font, "已登录：" + c.accountLabel(), x + 8, y + 28, 0xffffd479, false);
+                g.drawString(font, "UID " + c.userId + "  ·  " + c.environmentLabel(), x + 8, y + 44, 0xffb8ccd4, false);
+            } else if (c.page == LOGIN || c.page == REGISTER) {
+                List<String> fields = c.page == LOGIN ? List.of(tr("salasasa.ui.username"), tr("salasasa.ui.password")) : List.of(tr("salasasa.ui.email"), tr("salasasa.ui.username"), tr("salasasa.ui.password"), tr("salasasa.ui.confirm_password"));
+                for (int i = 0; i < fields.size(); i++)
+                    g.drawString(font, fields.get(i), x + 2, y + (i + 1) * 22 + 5, 0xffc9d5d4, false);
+                if (!accountForm.formError.isEmpty()) {
+                    int errY = c.page == REGISTER ? (y + 22 * 6 - 2) : (y + 22 * 3 - 2);
+                    g.drawString(font, font.plainSubstrByWidth(accountForm.formError, w - 4), x + 2, errY, 0xffff7b7b, false);
+                }
+            }
+            for (int i = 0; i < labels.size(); i++) {
+                String label = labels.get(i);
+                g.drawString(font, label, x + 3, y + i * 22 + 5, 0xfff3ebdc, false);
+            }
+        }
+        super.render(g, mx, my, t);
+        if (c.page == GAME && !stickerPicker.open()) c.board.renderHints(g, font, width, height, mx, my);
+        if (!c.message.isBlank())
+            g.drawString(
+                    font,
+                    font.plainSubstrByWidth(PlatformText.statusLine(c.message).getString(), width - 14),
+                    7,
+                    height - 10,
+                    0xffffdb99,
+                    true);
+    }
+}

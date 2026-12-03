@@ -1,0 +1,200 @@
+plugins {
+    id 'fabric-loom' version '1.14.10'
+}
+version = project.mod_version
+group = project.maven_group
+base { archivesName = 'salasasa-for-minecraft' }
+apply from: 'gradle/tile-assets.gradle'
+apply from: 'gradle/language-assets.gradle'
+apply from: 'gradle/distribution.gradle'
+
+repositories { mavenCentral() }
+loom {
+    splitEnvironmentSourceSets()
+    mods { salasasa_for_minecraft { sourceSet sourceSets.main; sourceSet sourceSets.client } }
+}
+sourceSets {
+    main {
+        java.srcDir 'src/fabric/java'
+        resources.srcDir 'src/fabric/resources'
+    }
+    client.java.srcDir 'src/fabricClient/java'
+}
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    include "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+processResources {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21; withSourcesJar() }
+tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
+test { useJUnitPlatform(); systemProperty 'java.io.tmpdir', layout.buildDirectory.dir('tmp/test').get().asFile.absolutePath; doFirst { layout.buildDirectory.dir('tmp/test').get().asFile.mkdirs() } }
+processTestResources { from('src/gametest/resources') { include '*.json'; exclude 'fabric.mod.json' } }
+tasks.withType(AbstractArchiveTask).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
+
+fabricApi.configureTests {
+    createSourceSet = true
+    modId = 'satori_mahjong_test'
+    enableGameTests = false
+    enableClientGameTests = true
+    eula = false
+}
+sourceSets.gametest.java.srcDir 'src/testFixtures/java'
+
+// Keep all temporary runtime data inside this project, including native extraction.
+tasks.withType(JavaExec).configureEach {
+    systemProperty 'java.io.tmpdir', layout.buildDirectory.dir('tmp/runtime').get().asFile.absolutePath
+    doFirst { layout.buildDirectory.dir('tmp/runtime').get().asFile.mkdirs() }
+}
+
+// Validate the same remapped JAR that players install, with a separate test-only mod.
+def clientTestJar = tasks.register('clientTestJar', Jar) {
+    archiveClassifier = 'client-test-dev'
+    from sourceSets.gametest.output
+}
+def remapClientTestJar = tasks.register('remapClientTestJar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = clientTestJar.flatMap { it.archiveFile }
+    addNestedDependencies = false
+    archiveClassifier = 'client-test'
+    classpath.from sourceSets.gametest.compileClasspath
+}
+def dedicatedTestApi = configurations.create('dedicatedTestApi') {
+    canBeConsumed = false
+    transitive = false
+}
+dependencies.add(dedicatedTestApi.name, 'net.fabricmc.fabric-api:fabric-gametest-api-v1:3.1.27+4fc5413f3e')
+def serverWorldTestJar = tasks.register('serverWorldTestJar', Jar) {
+    archiveClassifier = 'server-world-test'
+    from(remapClientTestJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
+        include 'cn/salasasa/qa/DedicatedTableWorld.class'
+    }
+    from 'tools/qa/dedicated-world'
+}
+tasks.register('runDedicatedTableWorldTest', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+    group = 'verification'
+    description = 'Exercise the survival recipe and four physical seats in a dedicated Fabric test world.'
+    mods.setFrom(tasks.remapJar, serverWorldTestJar, dedicatedTestApi)
+    runDir = layout.buildDirectory.dir('run/dedicatedTableWorldTest')
+    programArgs.add 'nogui'
+    jvmArgs.addAll '-Dfabric-api.gametest', '-Dfabric-api.gametest.report-file=reports/world-results.xml'
+    doLast {
+        def suite = new groovy.xml.XmlSlurper().parse(new File(runDir.get().asFile, 'reports/world-results.xml'))
+        def cases = suite.depthFirst().findAll { it.name() == 'testcase' }
+        def names = cases.collect { it.@name.text() + ' ' + it.@classname.text() }.join(' ')
+        if (!['four_physical_seats', 'survival_recipe'].every { names.contains(it) } ||
+                cases.any { it.failure.size() || it.error.size() || it.skipped.size() }) {
+            throw new GradleException('Dedicated table world verification failed. See reports/world-results.xml.')
+        }
+    }
+}
+tasks.register('runProductionClientTest', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    mods.from tasks.remapJar, remapClientTestJar
+    runDir = layout.buildDirectory.dir('run/productionClientTest')
+    useXVFB = false
+    // Exercise real asynchronous packet delivery; Fabric's synthetic packet barrier stalls
+    // world loading for this HTTP/WebSocket-backed integration test.
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer', "-Djava.io.tmpdir=${layout.buildDirectory.dir('tmp/runtime').get().asFile.absolutePath}"
+    def replay = providers.gradleProperty('captureReplay')
+    if (replay.isPresent()) {
+        jvmArgs.add "-Dsalasasa.captureReplay=${file(replay.get()).absolutePath}"
+    }
+    def uiCapture = providers.gradleProperty('uiCapture')
+    if (uiCapture.isPresent()) {
+        jvmArgs.add "-Dsalasasa.captureUiOverhaul=${uiCapture.get()}"
+    }
+    doFirst { layout.buildDirectory.dir('tmp/runtime').get().asFile.mkdirs() }
+}
+tasks.register('runTablePerformance', net.fabricmc.loom.task.prod.ClientProductionRunTask) {
+    group = 'verification'
+    description = 'Measure native 1080p tile-pass CPU/GPU and idle-server ticks for 0/1/4/16 tables.'
+    mods.from tasks.remapJar, remapClientTestJar
+    runDir = layout.buildDirectory.dir('run/tablePerformance')
+    useXVFB = false
+    jvmArgs.addAll '-Dfabric.client.gametest', '-Dfabric.client.gametest.disableNetworkSynchronizer',
+            "-Dsatori.performance.report=${layout.buildDirectory.file('run/tablePerformance/performance.json').get().asFile.absolutePath}",
+            "-Djava.io.tmpdir=${layout.buildDirectory.dir('tmp/runtime').get().asFile.absolutePath}"
+    doFirst { layout.buildDirectory.dir('tmp/runtime').get().asFile.mkdirs() }
+}
+tasks.register('runProjectionPerformance', JavaExec) {
+    group = 'verification'
+    description = 'Measure metadata copying and real Rust observer packet serialization, separately from TPS.'
+    dependsOn tasks.gametestClasses
+    classpath = sourceSets.gametest.runtimeClasspath
+    mainClass = 'cn.satori.mahjong.protocol.HostedProjectionPerformance'
+    args layout.buildDirectory.file('run/projection-performance.json').get().asFile.absolutePath
+    doFirst { layout.buildDirectory.dir('run').get().asFile.mkdirs() }
+}
+tasks.register('runProductionServerTest', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+    mods.from tasks.remapJar, remapClientTestJar
+    runDir = layout.buildDirectory.dir('run/productionServerTest')
+    def report = layout.buildDirectory.file('run/productionServerTest/verification.json')
+    jvmArgs.addAll "-Dsatori.smoke.report=${report.get().asFile.absolutePath}", "-Djava.io.tmpdir=${layout.buildDirectory.dir('tmp/runtime').get().asFile.absolutePath}"
+    doFirst {
+        if (providers.gradleProperty('acceptMinecraftEula').getOrElse('false') != 'true')
+            throw new GradleException('Read https://aka.ms/MinecraftEULA and pass -PacceptMinecraftEula=true for this isolated test server.')
+        def directory = runDir.get().asFile
+        directory.mkdirs()
+        new File(directory, 'eula.txt').text = 'eula=true\n'
+        new File(directory, 'server.properties').text = 'server-ip=127.0.0.1\nserver-port=25597\nonline-mode=false\nview-distance=2\nsimulation-distance=2\n'
+        report.get().asFile.delete()
+        layout.buildDirectory.dir('tmp/runtime').get().asFile.mkdirs()
+    }
+    doLast {
+        if (!report.get().asFile.isFile() || new groovy.json.JsonSlurper().parse(report.get().asFile).status != 'passed')
+            throw new GradleException('Fabric dedicated server verification failed.')
+    }
+}
+
+// Exercise Fabric's actual dedicated environment without accepting the operator's
+// EULA, creating a world, or loading the test addon. Works unchanged on Linux/Windows.
+tasks.register('runDistributionServerPreflight', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
+    group = 'verification'
+    description = 'Load the published JAR on a clean dedicated server and verify initialization before the EULA prompt.'
+    dependsOn tasks.named('assembleDistribution')
+    def versions = [mod: project.version.toString(), minecraft: project.minecraft_version.toString(),
+                    loader: project.loader_version.toString(), api: project.fabric_api_version.toString()]
+    def releaseDir = layout.buildDirectory.dir("distributions/${versions.mod}")
+    def releaseJar = tasks.named('remapJar').flatMap { it.archiveFile }
+    def staging = layout.buildDirectory.dir("run/distribution-preflight/${versions.mod}")
+    runDir = staging
+    mods.setFrom(releaseDir.map { it.file(releaseJar.get().asFile.name) })
+    programArgs.add 'nogui'
+    jvmArgs.add '-Xlog:class+init=info:file=class-init.log'
+    doFirst {
+        def directory = staging.get().asFile
+        directory.mkdirs()
+        def agreements = new File(directory, 'eula.txt')
+        if (agreements.isFile()) {
+            def settings = new Properties()
+            agreements.withInputStream { settings.load(it) }
+            if (!'false'.equalsIgnoreCase(settings.getProperty('eula'))) {
+                throw new GradleException('This smoke test requires its own directory with the default EULA setting.')
+            }
+        }
+        if (new File(directory, 'world').exists()) {
+            throw new GradleException('Unexpected existing world in the isolated preflight directory.')
+        }
+        new File(directory, 'server.properties').setText('server-ip=127.0.0.1\nenable-query=false\nenable-rcon=false\n', 'UTF-8')
+    }
+    doLast {
+        def directory = staging.get().asFile
+        def log = new File(directory, 'logs/latest.log').getText('UTF-8')
+        def classes = new File(directory, 'class-init.log').getText('UTF-8')
+        def expected = ["Loading Minecraft ${versions.minecraft} with Fabric Loader ${versions.loader}",
+            "salasasa_for_minecraft ${versions.mod}", "fabric-api ${versions.api}", 'Env=SERVER', 'agree to the EULA']
+        if (!expected.every { log.contains(it) } ||
+            !classes.contains("Initializing 'cn/satori/mahjong/SatoriMahjong'") ||
+            classes.contains("Initializing 'cn/satori/mahjong/client/SatoriClient'") ||
+            new File(directory, 'world').exists()) {
+            throw new GradleException("The dedicated-server preflight did not pass. Check ${directory}/logs/latest.log.")
+        }
+    }
+}

@@ -1,0 +1,51 @@
+package cn.salasasa.platform;
+
+import cn.satori.mahjong.protocol.TableWall;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Stable physical slots in platform draw order. The platform supplies the face separately. */
+public final class ProjectedWall {
+    public enum Replacement { PAIRED_TAIL, RINSHAN, FRONT }
+
+    private final List<Integer> slots = new ArrayList<>(136);
+    private Replacement rule = Replacement.FRONT;
+    private int tailDraws;
+    private int drawn = -1;
+
+    public void restore(Replacement rule, int count, int completedReplacements) {
+        this.rule = rule;
+        slots.clear();
+        count = Math.clamp(count, 0, 136);
+        int completed = rule == Replacement.FRONT ? 0 : Math.clamp(completedReplacements, 0, 136 - count);
+        // A stack has an even upper slot and an odd lower slot. Normal draws take the upper first.
+        // The four riichi rinshan faces are serialized last-first, starting with the upper tile.
+        for (int depth = count + completed; depth > 0; depth--) {
+            int slot = (depth - 1) ^ 1; // depth 2 = upper slot 0, depth 1 = lower slot 1
+            if (rule == Replacement.RINSHAN && slot < 4) slot ^= 1;
+            slots.add(slot);
+        }
+        tailDraws = 0;
+        for (int i = 0; i < completed; i++) draw(true);
+        drawn = -1;
+    }
+
+    public void draw(boolean replacement) {
+        if (slots.isEmpty()) {
+            drawn = -1;
+            return;
+        }
+        int index = 0;
+        if (replacement && rule != Replacement.FRONT) {
+            boolean takeSecondLast = rule == Replacement.PAIRED_TAIL && tailDraws % 2 == 0 && slots.size() > 1;
+            index = slots.size() - (takeSecondLast ? 2 : 1);
+            tailDraws++;
+        }
+        drawn = slots.remove(index);
+    }
+
+    public TableWall frame(int authoritativeCount) {
+        if (slots.size() != authoritativeCount) restore(rule, authoritativeCount, tailDraws);
+        return TableWall.projected(slots, drawn);
+    }
+}

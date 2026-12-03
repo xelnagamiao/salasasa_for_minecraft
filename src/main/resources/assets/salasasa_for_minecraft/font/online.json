@@ -1,0 +1,11 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "minecraft:gui/sprites/icon/ping_5.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": ["\ue000"]
+    }
+  ]
+}

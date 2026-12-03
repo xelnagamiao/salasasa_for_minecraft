@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "cn.satori.mahjong.client.turntest",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["PrivateTurnProbe", "GameTestStartup", "RosterSceneProbe", "VoteConnectionProbe", "CircuitFrameProbe"],
+  "injectors": {"defaultRequire": 1}
+}
