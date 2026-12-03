@@ -1,0 +1,158 @@
+package cn.satori.mahjong.client;
+
+import cn.satori.mahjong.TableBlockEntity;
+import cn.satori.mahjong.protocol.SalasasaTableLayout;
+import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.TableLayout;
+import cn.satori.mahjong.protocol.TableScene.Tile;
+import cn.satori.mahjong.protocol.TileGeometry;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+
+import java.util.*;
+
+/**
+ * Live 3D table projection cache for nearby bystanders viewing any active local match on the server:
+ * - Competitive mode: concealed hands are masked as blank white tiles (face=37).
+ * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
+ */
+final class WorldLocalBoards {
+    record Snapshot(List<Tile> tiles, TableCenter center) {}
+
+    private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
+
+    private static final Map<Key, Snapshot> TABLES = new HashMap<>();
+
+    private WorldLocalBoards() {}
+
+    static void accept(ResourceKey<Level> dimension, BlockPos pos, JsonObject game) {
+        if (game == null || !game.has("players_info")) return;
+        TABLES.put(new Key(dimension, pos.immutable()), build(game));
+    }
+
+    static void clear(ResourceKey<Level> dimension, BlockPos pos) {
+        TABLES.remove(new Key(dimension, pos.immutable()));
+    }
+
+    static void clearAll() {
+        TABLES.clear();
+    }
+
+    static Snapshot forTable(TableBlockEntity table) {
+        if (table.getLevel() == null) return null;
+        return TABLES.get(new Key(table.getLevel().dimension(), table.getBlockPos()));
+    }
+
+    private static Snapshot build(JsonObject j) {
+        String rule = PlayBoard.text(j, "room_rule");
+        boolean casual = PlayBoard.bool(j, "casual");
+        int round = PlayBoard.number(j, "current_round", 1);
+        int dealer = rule.equals("sichuan") ? Math.clamp(PlayBoard.number(j, "dealer_index", 0), 0, 3) : 0;
+        int turn = PlayBoard.number(j, "current_player_index", 0);
+        int remaining = PlayBoard.number(j, "tile_count", 0);
+        int honba = PlayBoard.number(j, "honba", 0);
+        int sticks = PlayBoard.number(j, "riichi_sticks", 0);
+        List<Integer> dora = PlayBoard.ints(j, "dora_indicators");
+
+        List<Tile> list = new ArrayList<>();
+        List<TableCenter.Seat> centerSeats = new ArrayList<>(4);
+        JsonObject[] players = new JsonObject[4];
+        for (JsonElement el : j.getAsJsonArray("players_info")) {
+            JsonObject p = el.getAsJsonObject();
+            int idx = PlayBoard.number(p, "player_index", -1);
+            if (idx >= 0 && idx < 4) players[idx] = p;
+        }
+        for (int seat = 0; seat < 4; seat++) {
+            JsonObject p = players[seat];
+            if (p == null) {
+                centerSeats.add(new TableCenter.Seat(0, seat, seat == dealer, false, turn == seat, -1, false));
+                continue;
+            }
+            int score = PlayBoard.number(p, "score", 0);
+            boolean stick = PlayBoard.bool(p, "riichi_accepted");
+            int missing = Math.clamp(PlayBoard.number(p, "dingque_suit", 0), 0, 3);
+            boolean won = PlayBoard.bool(p, "is_hu");
+            centerSeats.add(new TableCenter.Seat(
+                    score, Math.floorMod(seat - dealer, 4), seat == dealer, stick, turn == seat, missing - 1, won));
+
+            List<Integer> hand = PlayBoard.ints(p, "hand_tiles");
+            boolean draw = PlayBoard.bool(p, "has_draw_slot")
+                    || (hand.size() == 14 && hand.size() % 3 == 2 && !p.has("has_draw_slot"));
+            for (int i = 0; i < hand.size(); i++) {
+                int code = hand.get(i);
+                int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = blank white tile for competitive masking
+                boolean drawn = draw && i == hand.size() - 1;
+                // In casual mode reveal hands openly (lying face-up or clearly readable); in competitive stand blank tiles.
+                list.add(TableLayout.handTile(
+                        "world-hand-" + seat + "-" + i,
+                        seat,
+                        face,
+                        i,
+                        1,
+                        drawn,
+                        casual));
+            }
+            List<Integer> river = PlayBoard.ints(p, "discard_tiles");
+            List<Boolean> sideways = new ArrayList<>();
+            if (p.has("discard_riichi_flags")) {
+                for (JsonElement e : p.getAsJsonArray("discard_riichi_flags")) sideways.add(e.getAsBoolean());
+            }
+            while (sideways.size() < river.size()) sideways.add(false);
+            float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
+            for (int i = 0; i < river.size(); i++) {
+                list.add(TableLayout.tile(
+                        "world-river-" + seat + "-" + i,
+                        seat,
+                        PlayBoard.face(river.get(i)),
+                        (i % 6 - 2.5f) * pitch,
+                        TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
+                        false,
+                        sideways.get(i)));
+            }
+            List<List<Integer>> melds = new ArrayList<>();
+            if (p.has("combination_mask")) {
+                for (JsonElement m : p.getAsJsonArray("combination_mask")) {
+                    List<Integer> mask = new ArrayList<>();
+                    for (JsonElement e : m.getAsJsonArray()) mask.add(e.getAsInt());
+                    melds.add(mask);
+                }
+            }
+            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual);
+            List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
+            for (int i = 0; i < flowers.size(); i++) {
+                list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));
+            }
+            if (stick) {
+                list.add(TableLayout.tile("world-stick-" + seat, seat, -2, 0, .31f, false, false));
+            }
+        }
+        // Simple live wall representation for bystanders
+        int wallTotal = rule.equals("sichuan") ? 108 : rule.equals("riichi") ? 136 : 144;
+        int startIdx = Math.max(0, Math.min(wallTotal, wallTotal - remaining - (rule.equals("riichi") ? 14 : 0)));
+        for (int i = startIdx; i < wallTotal; i++) {
+            Tile t = TableLayout.wall(i, 0);
+            int indicator = (i - 4) / 2;
+            if (rule.equals("riichi") && i >= 4 && i % 2 == 0 && indicator < dora.size()) {
+                t = t.pose(t.x(), t.y(), t.z(), t.yaw(), -90, PlayBoard.face(dora.get(indicator)));
+            }
+            list.add(t);
+        }
+        TableCenter center = new TableCenter(
+                0,
+                rule.equals("GB") ? "guobiao" : rule,
+                "",
+                round,
+                Math.floorMod(Math.max(0, round - 1) / 4, 4),
+                Math.max(0, round - 1) % 4 + 1,
+                remaining,
+                honba,
+                sticks,
+                List.copyOf(centerSeats));
+        return new Snapshot(List.copyOf(list), center);
+    }
+}

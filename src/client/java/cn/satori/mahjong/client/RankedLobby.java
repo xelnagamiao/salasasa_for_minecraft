@@ -8,8 +8,10 @@ import net.minecraft.network.chat.Component;
 final class RankedLobby {
   final SalasasaClient client;
   final Set<String> joined = new LinkedHashSet<>();
+  final Map<String, String> ineligible = new HashMap<>();
   JsonObject queues = new JsonObject();
-  String group = "guobiao", pending = "", winner = "", serverDetail = "";
+  private JsonObject loginInfo = new JsonObject();
+  String group = "guobiao", pending = "", pendingQueue = "", winner = "", serverDetail = "";
   boolean committed, open;
   int revision = -1, elapsed;
   long queueStartedAt;
@@ -58,10 +60,108 @@ final class RankedLobby {
     if (++elapsed % 100 == 0) poll();
   }
 
+  void setLoginInfo(JsonObject info) {
+    loginInfo = info == null ? new JsonObject() : info.deepCopy();
+    ineligible.clear();
+  }
+
+  /**
+   * Returns empty string if the player can join the given queue, or a Chinese lock reason
+   * (e.g. "段位不足") when either queue_status, login rank, or a previous server rejection blocks it.
+   */
+  String lockReason(String key, JsonObject stat) {
+    if (!playable(key)) return "暂未开放";
+    if (stat != null) {
+      if ((stat.has("eligible") && !stat.get("eligible").getAsBoolean())
+          || (stat.has("can_join") && !stat.get("can_join").getAsBoolean())
+          || (stat.has("allow_join") && !stat.get("allow_join").getAsBoolean())
+          || (stat.has("locked") && stat.get("locked").getAsBoolean())) {
+        String reason = SalasasaClient.str(stat, "reason", SalasasaClient.str(stat, "lock_reason", ""));
+        return reason.isBlank() ? "段位不足" : reason;
+      }
+    }
+    String cached = ineligible.get(key);
+    if (cached != null && !cached.isBlank()) return cached;
+    int required = requiredGradeLevel(key);
+    if (required > 0) {
+      int actual = playerGradeLevel(groupOf(key));
+      if (actual >= 0 && actual < required) return "段位不足";
+    }
+    return "";
+  }
+
+  boolean eligible(String key, JsonObject stat) {
+    return lockReason(key, stat).isEmpty();
+  }
+
+  private static int requiredGradeLevel(String key) {
+    if (key.startsWith("intermediate_") || key.startsWith("riichi_intermediate_")) return 10; // 1级+
+    if (key.startsWith("advanced_") || key.startsWith("riichi_advanced_")) return 14; // 四段+
+    if (key.startsWith("mcrpl_")) return 17; // 七段+
+    return 0;
+  }
+
+  private int playerGradeLevel(String ruleGroup) {
+    if (loginInfo == null || loginInfo.size() == 0) return -1;
+    String rankName = "";
+    if (loginInfo.has("ratings") && loginInfo.get("ratings").isJsonObject()) {
+      var ratings = loginInfo.getAsJsonObject("ratings");
+      if (ratings.has(ruleGroup) && ratings.get(ruleGroup).isJsonObject()) {
+        rankName = SalasasaClient.str(ratings.getAsJsonObject(ruleGroup), "rank_name", "");
+      }
+    }
+    if (rankName.isEmpty()) {
+      String key = "riichi".equals(ruleGroup) ? "riichi_rank" : "gb_rank";
+      rankName = SalasasaClient.str(loginInfo, key, SalasasaClient.str(loginInfo, "rank_name", ""));
+    }
+    return parseRankLevel(rankName);
+  }
+
+  static int parseRankLevel(String rank) {
+    if (rank == null || rank.isBlank()) return -1;
+    String s = rank.trim();
+    if (s.contains("初心") || s.equalsIgnoreCase("beginner")) return 1;
+    if (s.endsWith("级")) {
+      int kyu = parseChineseOrArabic(s.substring(0, s.length() - 1));
+      if (kyu >= 1 && kyu <= 10) return 11 - kyu; // 10级=1 .. 1级=10
+    }
+    if (s.equals("初段")) return 11;
+    if (s.endsWith("段")) {
+      int dan = parseChineseOrArabic(s.substring(0, s.length() - 1));
+      if (dan >= 1 && dan <= 10) return 10 + dan; // 初段/一段=11 .. 四段=14 .. 七段=17
+    }
+    if (s.contains("魂天") || s.contains("雀圣") || s.contains("大师") || s.contains("天凤")) return 25;
+    return -1;
+  }
+
+  private static int parseChineseOrArabic(String text) {
+    return switch (text) {
+      case "一", "初" -> 1;
+      case "二" -> 2;
+      case "三" -> 3;
+      case "四" -> 4;
+      case "五" -> 5;
+      case "六" -> 6;
+      case "七" -> 7;
+      case "八" -> 8;
+      case "九" -> 9;
+      case "十" -> 10;
+      default -> {
+        try {
+          yield Integer.parseInt(text);
+        } catch (NumberFormatException ignored) {
+          yield -1;
+        }
+      }
+    };
+  }
+
   void change(String queue, boolean join) {
-    if (!pending.isEmpty() || committed || join && (joined.size() >= 4 || !playable(queue))) return;
+    var stat = queues.has(queue) && queues.get(queue).isJsonObject() ? queues.getAsJsonObject(queue) : null;
+    if (!pending.isEmpty() || committed || join && (joined.size() >= 4 || !eligible(queue, stat))) return;
     var request = SalasasaProtocol.rankedQueue(queue, join);
     pending = request.get("match_request_id").getAsString();
+    pendingQueue = join ? queue : "";
     pendingSince = System.nanoTime();
     reconciling = false;
     serverDetail = "";
@@ -95,8 +195,13 @@ final class RankedLobby {
         serverDetail = "";
       } else {
         serverDetail = SalasasaClient.str(packet, "message", "");
-        status = RankedLobbyScreen.label(serverDetail.contains("段位不足") ? "low_rank" : "refused");
+        boolean lowRank = serverDetail.contains("段位不足") || serverDetail.contains("准入") || serverDetail.contains("资格");
+        if (lowRank && !pendingQueue.isEmpty()) {
+          ineligible.put(pendingQueue, "段位不足");
+        }
+        status = RankedLobbyScreen.label(lowRank ? "low_rank" : "refused");
       }
+      pendingQueue = "";
     }
     int version = TableTools.integer(packet, "match_revision", revision);
     if (version >= revision) {
@@ -151,8 +256,9 @@ final class RankedLobby {
 
   void reset() {
     open = committed = reconciling = false;
-    pending = winner = serverDetail = "";
+    pending = pendingQueue = winner = serverDetail = "";
     joined.clear();
+    ineligible.clear();
     queues = new JsonObject();
     revision = -1;
     status = Component.empty();

@@ -264,13 +264,20 @@ public final class TableScene {
             } else {
                 var lastMotion = queue.getLast().motion();
                 long lastEnd = lastMotion.endsAt();
-                // Allow fast-paced normal draw/discard turns (e.g. 0.5s bots) to overlap smoothly
-                // instead of piling up serially and getting swallowed by catchUpLive.
                 boolean fastNormal = !events.isEmpty() && events.asList().stream().allMatch(e -> {
                     String t = e.getAsJsonObject().get("type").getAsString();
                     return t.equals("tsumo") || t.equals("dahai");
                 });
-                if (fastNormal && lastEnd - now > 180_000_000L && lastEnd - now < 1_000_000_000L) {
+                int nextActor = events.isEmpty() || !events.get(0).getAsJsonObject().has("actor")
+                        ? -1 : events.get(0).getAsJsonObject().get("actor").getAsInt();
+                // True concurrent multi-player animation: when Player B acts in real time while Player A is still
+                // mid-flight (now > lastMotion.startsAt()), start B's motion immediately at `now` so A's discard
+                // and B's draw animate simultaneously; same-timestamp batches stay sequential.
+                if (fastNormal && lastMotion.isNormalTurn() && nextActor >= 0
+                        && lastMotion.primaryActor() != nextActor
+                        && now > lastMotion.startsAt() && now < lastEnd) {
+                    start = now;
+                } else if (fastNormal && lastEnd - now > 180_000_000L && lastEnd - now < 1_000_000_000L) {
                     start = Math.max(now, lastEnd - 90_000_000L);
                 } else {
                     start = Math.max(now, lastEnd);
@@ -338,8 +345,35 @@ public final class TableScene {
         if (rendered && frame != null && frame == firstDiscard && firstDiscardShownAt == Long.MIN_VALUE
                 && (firstDiscardPassed || now >= frame.motion().endsAt() - 20_000_000L))
             firstDiscardShownAt = now;
-        if (frame != null && !(frame == firstDiscard && firstDiscardPassed))
+        if (frame != null && !(frame == firstDiscard && firstDiscardPassed)) {
+            // Check if multiple frames are simultaneously active (e.g. Seat A discarding while Seat B draws)
+            List<Frame> concurrent = null;
+            for (Frame candidate : queue) {
+                if (candidate.motion().startsAt() <= now && candidate.motion().endsAt() > now) {
+                    if (concurrent == null) concurrent = new ArrayList<>(2);
+                    concurrent.add(candidate);
+                }
+            }
+            if (concurrent != null && concurrent.size() > 1) {
+                UnaryOperator<Tile> op = transform == null ? UnaryOperator.identity() : transform;
+                Frame latest = concurrent.getLast();
+                List<Tile> base = latest.motion().sample(now, op);
+                Map<String, Tile> overlays = new LinkedHashMap<>();
+                for (int i = 0; i < concurrent.size() - 1; i++) {
+                    overlays.putAll(concurrent.get(i).motion().activeMovingTiles(now, op));
+                }
+                if (!overlays.isEmpty()) {
+                    List<Tile> merged = new ArrayList<>(base.size());
+                    for (Tile t : base) {
+                        Tile active = overlays.remove(t.key());
+                        merged.add(active != null ? active : t);
+                    }
+                    return List.copyOf(merged);
+                }
+                return base;
+            }
             return transform == null ? frame.motion().sample(now) : frame.motion().sample(now, transform);
+        }
         var tiles = frame == null ? settled : frame.motion().target();
         return transform == null ? tiles : tiles.stream().map(transform).toList();
     }

@@ -1,0 +1,202 @@
+package cn.salasasa.local;
+
+import static cn.salasasa.local.Wire.*;
+import static java.util.concurrent.TimeUnit.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.SalasasaProtocol;
+
+import com.google.gson.*;
+
+import org.junit.jupiter.api.*;
+
+import java.util.*;
+
+/** Verifies OMU Python parity for MCRPL/pointer_tips, Guobiao cuohe->peida, auto-host guards, and casual/competitive worldView. */
+class LocalOmuParityTest {
+    private final LocalTestClock clock = new LocalTestClock();
+    private final List<JsonObject> events = new ArrayList<>();
+
+    @AfterEach
+    void release() {
+        clock.shutdownNow();
+    }
+
+    private LocalMatch createMatch(String preset, JsonObject extra) {
+        Map<UUID, String> names = new LinkedHashMap<>();
+        for (int i = 0; i < 4; i++) names.put(new UUID(0, i + 1), "P" + i);
+        JsonObject config = LobbyRules.tableConfig(preset, extra);
+        config.add("game_round", config.remove("gameround"));
+        config.add("step_timer", config.remove("stepTimerValue"));
+        config.add("round_timer", config.remove("roundTimerValue"));
+        config.addProperty("random_seed", "%064x".formatted(20261203));
+        var match = new LocalMatch(clock, events::add, preset, names, Map.of(), config, () -> clock.now);
+        match.start();
+        return match;
+    }
+
+    @Test
+    void allEightPresetsIncludingMcrplWithPointerTipsStartCleanly() {
+        List<String> presets = List.of(
+                "beginner", "intermediate", "advanced", "mcrpl",
+                "majsoul", "tenhou", "sichuan", "sichuan_exchange");
+        for (String preset : presets) {
+            events.clear();
+            var opts = new JsonObject();
+            opts.addProperty("pointer_tips", true);
+            opts.addProperty("local_mode", "competitive");
+            var match = createMatch(preset, opts);
+            assertNotEquals(LocalMatch.Phase.FINISHED, match.phase, "Preset should start without error: " + preset);
+            assertTrue(events.stream().anyMatch(e -> "worldView".equals(str(e, "event", ""))),
+                    "Should emit worldView on start for preset: " + preset);
+            match.clearWindow();
+        }
+    }
+
+    @Test
+    void guobiaoCuoheEntersPeidaBlocksAllClaimsAndPausesInReadyWithoutHostingOthers() {
+        var opts = obj("use_flowers", false, "open_cuohe", true, "tips", false);
+        var match = createMatch("intermediate", opts);
+        match.clearWindow();
+        events.clear();
+
+        var p0 = match.seats.get(0);
+        var p1 = match.seats.get(1);
+        // Complete 4-meld+1-pair hand worth < 8 fan (chicken hand -> legal hu_self prompt with open_cuohe -> triggers cuohe!)
+        p0.hand.clear();
+        p0.hand.addAll(List.of(12, 13, 14, 23, 24, 25, 36, 37, 38, 17, 18, 19, 22, 22));
+        p0.drawn = true;
+        match.turn = 0;
+        match.handWindow();
+        events.clear();
+
+        // Player 0 calls hu_self -> cuohe
+        match.action(p0.id, SalasasaProtocol.action("GB", match.id, "hu_self", 0, 0, null, null, match.tick, null));
+
+        // 1. Player 0 is now marked wrongWin (peida)
+        assertTrue(p0.wrongWin, "Cuohe player must enter peida state");
+        assertTrue(p0.tagList().contains("peida"), "Tag list must include peida");
+
+        // 2. Tag refresh & show_result (cuohe) were broadcast
+        boolean sawPeidaTag = events.stream().anyMatch(e ->
+                e.has("packet")
+                        && "gamestate/GB/refresh_player_tag_list".equals(str(e.getAsJsonObject("packet"), "type", ""))
+                        && e.getAsJsonObject("packet").toString().contains("peida"));
+        assertTrue(sawPeidaTag, "Must broadcast refresh_player_tag_list with peida");
+
+        boolean sawCuoheResult = events.stream().anyMatch(e ->
+                e.has("packet")
+                        && "gamestate/GB/show_result".equals(str(e.getAsJsonObject("packet"), "type", ""))
+                        && "cuohe".equals(str(e.getAsJsonObject("packet").getAsJsonObject("show_result_info"), "hu_class", "")));
+        assertTrue(sawCuoheResult, "Must send show_result with hu_class=cuohe");
+
+        // 3. Match pauses in Phase.READY waiting for players to confirm (never auto-hosting other humans!)
+        assertEquals(LocalMatch.Phase.READY, match.phase, "Must pause in Phase.READY after cuohe");
+        for (var seat : match.seats) {
+            assertFalse(seat.hosted, "No player should be auto-hosted after cuohe");
+        }
+
+        // 4. All 4 players click ready -> resumes the same round cleanly
+        for (var seat : match.seats) {
+            match.action(seat.id, SalasasaProtocol.action("GB", match.id, "ready", 0, 0, null, null, match.tick, null));
+        }
+        assertEquals(LocalMatch.Phase.HAND, match.phase, "Should resume into Phase.HAND after ready");
+
+        // 5. While in peida, p0 CANNOT declare angang, jiagang, or hu_self!
+        match.clearWindow();
+        events.clear();
+        p0.hand.clear();
+        p0.hand.addAll(List.of(11, 11, 11, 11, 12, 13, 14, 15, 16, 22, 22, 23, 24, 25));
+        p0.drawn = true;
+        match.turn = 0;
+        match.handWindow();
+        var p0Ask = match.asks.get(p0);
+        assertNotNull(p0Ask);
+        var p0Actions = LocalMatch.choices(p0Ask);
+        assertTrue(p0Actions.contains("cut"), "Peida player can still discard");
+        assertFalse(p0Actions.contains("angang"), "Peida player MUST NOT angang");
+        assertFalse(p0Actions.contains("jiagang"), "Peida player MUST NOT jiagang");
+        assertFalse(p0Actions.contains("hu_self"), "Peida player MUST NOT hu_self");
+
+        // 6. When p1 discards 11, p0 (holding 11,11,12,13) MUST NOT be offered chi/peng/gang/hu
+        match.clearWindow();
+        events.clear();
+        p0.hand.clear();
+        p0.hand.addAll(List.of(11, 11, 12, 13, 14, 15, 16, 22, 22, 23, 24, 25, 26));
+        p0.drawn = false;
+        p1.hand.clear();
+        p1.hand.addAll(List.of(11, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 32, 33, 34));
+        p1.drawn = true;
+        match.turn = 1;
+        match.handWindow();
+        match.action(p1.id, SalasasaProtocol.cut("GB", match.id, 11, 0, false, match.tick));
+        assertFalse(match.asks.containsKey(p0), "Peida player MUST NOT receive any claim (chi/peng/gang/hu) window");
+        match.clearWindow();
+    }
+
+    @Test
+    void casualModeHasUnlimitedTimeOpenWorldViewAndSurvivesHumanLeave() {
+        var opts = obj("local_mode", "casual", "round_timer", 0, "step_timer", 0, "use_flowers", false);
+        var match = createMatch("beginner", opts);
+        assertTrue(match.casual, "Casual mode flag should be active");
+        assertTrue(match.deadlines.isEmpty(), "Casual mode humans should not have countdown deadlines armed");
+
+        // World view in casual mode must reveal hands (non-zero tiles)
+        var wv = events.stream()
+                .filter(e -> "worldView".equals(str(e, "event", "")))
+                .reduce((a, b) -> b)
+                .orElseThrow();
+        var players = wv.getAsJsonObject("packet").getAsJsonArray("players_info");
+        for (int i = 0; i < 4; i++) {
+            var hand = players.get(i).getAsJsonObject().getAsJsonArray("hand_tiles");
+            assertTrue(hand.size() >= 13 && hand.get(0).getAsInt() > 0,
+                    "Casual worldView must expose real face-up tiles for seat " + i);
+        }
+
+        // All humans dismount -> casual match MUST stay alive
+        for (var seat : match.seats) match.connection(seat.id, false);
+        assertNotEquals(LocalMatch.Phase.FINISHED, match.phase,
+                "Casual match must not terminate when humans temporarily leave seat");
+        match.clearWindow();
+    }
+
+    @Test
+    void competitiveModeMasksAllHandsAsBlankInWorldViewAndRequiresThreeTimeoutsBeforeHosting() throws Exception {
+        var opts = obj("local_mode", "competitive", "use_flowers", false);
+        var match = createMatch("beginner", opts);
+        assertFalse(match.casual);
+
+        // World view in competitive mode must mask ALL 4 hands as 0 (blank white tiles)
+        var wv = events.stream()
+                .filter(e -> "worldView".equals(str(e, "event", "")))
+                .reduce((a, b) -> b)
+                .orElseThrow();
+        var players = wv.getAsJsonObject("packet").getAsJsonArray("players_info");
+        for (int i = 0; i < 4; i++) {
+            var hand = players.get(i).getAsJsonObject().getAsJsonArray("hand_tiles");
+            assertTrue(hand.size() >= 13);
+            for (var tile : hand) {
+                assertEquals(0, tile.getAsInt(), "Competitive worldView must mask all hand tiles as 0 (blank)");
+            }
+        }
+
+        // 1st timeout via clock advance must NOT permanently enable hosted auto-moqie
+        var p0 = match.seats.get(0);
+        long due = match.deadlines.get(p0);
+        clock.advance(due);
+        assertFalse(p0.hosted, "Single timeout must NOT enable permanent auto-moqie");
+        assertEquals(1, p0.consecutiveTimeouts);
+
+        // Manual action resets consecutiveTimeouts back to 0
+        match.clearWindow();
+        p0.drawn = true;
+        match.turn = 0;
+        match.handWindow();
+        int tileToCut = p0.hand.getLast();
+        match.action(p0.id, SalasasaProtocol.cut("GB", match.id, tileToCut, p0.hand.size() - 1, true, match.tick));
+        assertEquals(0, p0.consecutiveTimeouts, "Manual action must reset consecutive timeout counter");
+        assertFalse(p0.hosted);
+        match.clearWindow();
+    }
+}

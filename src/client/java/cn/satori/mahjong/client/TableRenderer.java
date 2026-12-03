@@ -132,6 +132,13 @@ public final class TableRenderer
             state.rotation=TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
             return;
         }
+        var localWorld = WorldLocalBoards.forTable(table);
+        if (localWorld != null) {
+            state.tiles = localWorld.tiles();
+            state.center = localWorld.center();
+            state.rotation = 0f;
+            return;
+        }
         if (c == null) return;
         if (c.hosted != null && c.hosted.table() != null) {
             var robots = new java.util.ArrayList<Integer>();

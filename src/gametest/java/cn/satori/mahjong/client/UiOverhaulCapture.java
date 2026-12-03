@@ -19,6 +19,10 @@ final class UiOverhaulCapture {
     }
 
     static void run(ClientGameTestContext ctx, CaptureRoomService platform, String tag) {
+        if (tag.startsWith("v3")) {
+            runV3(ctx, platform, tag);
+            return;
+        }
         var c = SalasasaClient.INSTANCE;
         ctx.runOnClient(mc -> {
             c.online = true;
@@ -364,5 +368,149 @@ final class UiOverhaulCapture {
         });
         ctx.waitTicks(6);
         ctx.takeScreenshot(tag + "-14-lobby-friends");
+    }
+
+    private static void runV3(ClientGameTestContext ctx, CaptureRoomService platform, String tag) {
+        var c = SalasasaClient.INSTANCE;
+
+        // v3-01: Relative SEWN pre-room seat lobby (self=东 at bottom, 南 right, 西 top, 北 left)
+        ctx.runOnClient(mc -> {
+            c.online = false;
+            c.seat = JsonParser.parseString("""
+                {
+                  "created":false,"host":true,"myChair":2,"roster_revision":1,
+                  "seats":[
+                    {"name":"对家玩家","isHost":false},
+                    {"name":"右家玩家","isHost":false},
+                    {"name":"房主本人","isHost":true,"platformId":1234,"profileName":"房主本人"},
+                    {"name":"左家玩家","isHost":false}
+                  ]
+                }""").getAsJsonObject();
+            c.show(SalasasaClient.Page.SEAT);
+        });
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-01-relative-seats");
+
+        // v3-02: Local mode 2 big colored buttons (竞技模式 vs 休闲模式)
+        ctx.runOnClient(mc -> {
+            c.online = false;
+            c.preset = "beginner";
+            c.settings = cn.salasasa.platform.LobbyRules.tableConfig("beginner", new JsonObject());
+            c.choosingLocalMode = true;
+            c.show(SalasasaClient.Page.RULES);
+        });
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-02-local-mode-picker");
+
+        // v3-03: Local casual mode Create Room panel (emerald-teal theme + 休闲模式 badge + 切换模式)
+        ctx.runOnClient(mc -> {
+            c.choosingLocalMode = false;
+            c.settings.addProperty("local_mode", "casual");
+            c.settings.addProperty("roundTimerValue", 0);
+            c.settings.addProperty("stepTimerValue", 0);
+            c.show(SalasasaClient.Page.RULES);
+        });
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-03-local-casual-rules");
+
+        // v3-04: Local competitive mode Create Room panel (sapphire-gold theme + MCRPL + 指针提示 开启)
+        ctx.runOnClient(mc -> {
+            c.preset = "mcrpl";
+            c.settings = cn.salasasa.platform.LobbyRules.tableConfig("mcrpl", new JsonObject());
+            c.settings.addProperty("local_mode", "competitive");
+            c.settings.addProperty("pointer_tips", true);
+            c.choosingLocalMode = false;
+            c.show(SalasasaClient.Page.RULES);
+        });
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-04-local-comp-mcrpl");
+
+        // v3-05: In-game HUD showing [陪打] tag, Sichuan [缺万/筒/索] tags, and single "吃" action button
+        ctx.runOnClient(mc -> {
+            HandViewMode.set(HandViewMode.RACK_FACING);
+            var snap = CurrentWaitCapture.packet("sichuan", new int[]{11, 12, 13, 14, 15, 22, 23, 24, 33, 34, 35, 36, 37}, 13, false, false);
+            var players = snap.getAsJsonObject("game_info").getAsJsonArray("players_info");
+            players.get(0).getAsJsonObject().addProperty("missing_suit", "wan");
+            players.get(1).getAsJsonObject().addProperty("missing_suit", "tong");
+            players.get(2).getAsJsonObject().addProperty("missing_suit", "tiao");
+            players.get(3).getAsJsonObject().addProperty("missing_suit", "wan");
+            players.get(1).getAsJsonObject().add("tag_list", JsonParser.parseString("[\"peida\"]"));
+            players.get(3).getAsJsonObject().add("tag_list", JsonParser.parseString("[\"peida\"]"));
+            c.onGame(snap);
+            var ask = new JsonObject();
+            ask.addProperty("type", "gamestate/GB/ask_other_action");
+            var info = new JsonObject();
+            info.add("action_list", JsonParser.parseString("[\"chi_left\",\"chi_mid\",\"peng\",\"pass\"]"));
+            info.addProperty("cut_tile", 13);
+            info.addProperty("remain_time", 12);
+            ask.add("ask_other_action_info", info);
+            c.onGame(ask);
+            c.update();
+        });
+        ctx.waitTicks(45);
+        ctx.takeScreenshot(tag + "-05-peida-dingque-chi-hud");
+
+        // v3-06: Riichi Hu settlement panel with 宝牌指示 + 里宝牌指示 + 番符点数 + 赤宝牌
+        ctx.runOnClient(mc -> {
+            var snap = CurrentWaitCapture.packet("riichi", new int[]{11, 12, 13, 22, 23, 24, 34, 105, 36, 37, 38, 39, 45}, 45, true, false);
+            var game = snap.getAsJsonObject("game_info");
+            game.add("dora_indicators", JsonParser.parseString("[14, 26]"));
+            game.add("ura_dora_indicators", JsonParser.parseString("[31, 46]"));
+            c.onGame(snap);
+            var win = new JsonObject();
+            win.addProperty("type", "gamestate/riichi/show_result");
+            var res = new JsonObject();
+            res.addProperty("hu_class", "hu_self");
+            res.addProperty("hepai_player_index", 0);
+            res.addProperty("hu_score", 2600);
+            res.addProperty("han", 3);
+            res.addProperty("fu", 40);
+            res.addProperty("win_tile", 45);
+            res.addProperty("is_zimo", true);
+            res.addProperty("action_tick", 54);
+            res.add("dora_indicators", JsonParser.parseString("[14, 26]"));
+            res.add("ura_dora_indicators", JsonParser.parseString("[31, 46]"));
+            res.add("hepai_player_hand", JsonParser.parseString("[11,12,13,22,23,24,34,105,36,37,38,39,45,45]"));
+            res.add("hepai_player_combination_mask", JsonParser.parseString("[]"));
+            res.add("hu_fan", JsonParser.parseString("[\"立直 1番\",\"门前清自摸和 1番\",\"赤宝牌 1番\"]"));
+            res.add("player_to_score", JsonParser.parseString("{\"0\":30200,\"1\":23700,\"2\":22400,\"3\":23700}"));
+            res.add("score_changes", JsonParser.parseString("{\"0\":5200,\"1\":-1300,\"2\":-2600,\"3\":-1300}"));
+            win.add("show_result_info", res);
+            c.onGame(win);
+            c.update();
+        });
+        ctx.waitTicks(8);
+        ctx.takeScreenshot(tag + "-06-riichi-hu-dora");
+
+        // v3-07: Connected lobby Match tab with prominent "? 说明" button + rank-locked "段位不足" cards
+        ctx.runOnClient(mc -> {
+            c.board.clear();
+            c.online = true;
+            c.authenticate(SalasasaProtocol.register("qa@example.invalid", "玩家甲", "qatest12", "qatest12"));
+        });
+        ctx.waitFor(mc -> c.userId > 10);
+        ctx.runOnClient(mc -> {
+            c.ranked.setLoginInfo(JsonParser.parseString("{\"user_id\":1234,\"ratings\":{\"guobiao\":{\"rank_name\":\"三段\"}}}").getAsJsonObject());
+            c.ranked.queues = JsonParser.parseString("""
+                {
+                  "beginner_dongfeng":{"waiting":3,"playing":12},
+                  "beginner_banzhuang":{"waiting":2,"playing":8},
+                  "intermediate_banzhuang":{"waiting":1,"playing":16},
+                  "advanced_quanzhuang":{"waiting":2,"playing":4},
+                  "mcrpl_quanzhuang":{"waiting":1,"playing":8}
+                }""").getAsJsonObject();
+            c.ranked.group = "guobiao";
+            c.ranked.joined.clear();
+            c.ranked.joined.add("beginner_dongfeng");
+            c.lobbyTab = SalasasaClient.LobbyTab.MATCH;
+            c.show(SalasasaClient.Page.ROOMS);
+        });
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-07-match-tab-help-and-rank-lock");
+
+        // v3-08: Opened MatchDescribeScreen ("? 说明" modal)
+        ctx.runOnClient(mc -> mc.setScreen(new MatchDescribeScreen(mc.screen, "guobiao")));
+        ctx.waitTicks(6);
+        ctx.takeScreenshot(tag + "-08-match-describe-modal");
     }
 }

@@ -10,7 +10,7 @@ final class TablePlayer {
     final UUID id;
     final int uid, bot;
     final String name;
-    int original, score, missing, baseScore, bank;
+    int original, score, missing, baseScore, bank, consecutiveTimeouts;
     boolean disconnected,
             hosted,
             drawn,
@@ -67,6 +67,14 @@ final class TablePlayer {
         throw new IllegalStateException("Missing meld tile " + face);
     }
 
+    List<String> tagList() {
+        List<String> tags = new ArrayList<>();
+        if (riichi) tags.add("riichi");
+        if (wrongWin) tags.add("peida");
+        if (disconnected) tags.add("offline");
+        return tags;
+    }
+
     JsonObject view(int index, boolean own) {
         var row =
                 obj(
@@ -107,7 +115,7 @@ final class TablePlayer {
                         "is_hu",
                         won,
                         "tag_list",
-                        riichi ? List.of("riichi") : List.of());
+                        tagList());
         if (own) row.add("hand_tiles", obj("v", hand).get("v"));
         return row;
     }

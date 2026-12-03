@@ -53,6 +53,9 @@ public final class TableSession implements AutoCloseable {
     private int generation;
     private boolean launching;
     private final Map<UUID, LocalSpectatorGrant> watches = new HashMap<>();
+    private final Map<UUID, Long> nearbyViewVersions = new HashMap<>();
+    private JsonObject lastWorldView;
+    private long worldViewVersion;
     private static final long SECOND = 1_000_000_000L;
 
     private boolean canWatch(ServerPlayer p) {
@@ -157,6 +160,10 @@ public final class TableSession implements AutoCloseable {
             }
         }
         return found;
+    }
+
+    public Integer matchSeatOf(UUID id) {
+        return engine != null ? matchSeats.get(id) : null;
     }
 
     public boolean allowsSeat(ServerPlayer p, int seat) {
@@ -438,11 +445,12 @@ public final class TableSession implements AutoCloseable {
 
     public void refresh() {
         maintainWatches();
+        syncNearbyWorldView();
         mixed.tick();
         var live = seated();
         var ids = new TreeMap<Integer, UUID>();
         live.forEach((seat, p) -> ids.put(seat, p.getUUID()));
-        if (last.equals(ids)) {
+        if (last.equals(ids) && (ids.isEmpty() || (host != null && ids.containsValue(host)))) {
             // A world save can retain a visual marker, but active sessions never survive a server
             // restart.
             if (!lobby.hasWatch()
@@ -470,6 +478,7 @@ public final class TableSession implements AutoCloseable {
                 && !launching
                 && !mixed.published()
                 && !mixed.publishing()) {
+            lobby.clear();
             mixed.clear();
             bots.clear();
             options = new JsonObject();
@@ -788,7 +797,7 @@ public final class TableSession implements AutoCloseable {
         reason.addProperty("message", "本地规则服务启动失败：" + error.getMessage());
         for (var p : seated().values()) send(p, "notice", reason, false);
         close();
-        broadcast();
+        refresh();
     }
 
     void retainChunk() {
@@ -848,10 +857,48 @@ public final class TableSession implements AutoCloseable {
         syncBots();
     }
 
+    private void syncNearbyWorldView() {
+        if (lastWorldView == null || engine == null || !(table.getLevel() instanceof ServerLevel level)) return;
+        var seatedPlayers = new HashSet<>(seated().values());
+        var center = table.getBlockPos().getCenter();
+        for (ServerPlayer player : level.players()) {
+            if (seatedPlayers.contains(player)) continue;
+            if (player.distanceToSqr(center) > 64.0 * 64.0) {
+                if (nearbyViewVersions.remove(player.getUUID()) != null) {
+                    send(player, "worldViewClear", JsonNull.INSTANCE, false);
+                }
+                continue;
+            }
+            Long seen = nearbyViewVersions.get(player.getUUID());
+            if (seen == null || seen != worldViewVersion) {
+                nearbyViewVersions.put(player.getUUID(), worldViewVersion);
+                send(player, "worldView", lastWorldView, false);
+            }
+        }
+    }
+
+    private void clearNearbyWorldView() {
+        lastWorldView = null;
+        if (nearbyViewVersions.isEmpty() || !(table.getLevel() instanceof ServerLevel level)) {
+            nearbyViewVersions.clear();
+            return;
+        }
+        for (UUID id : List.copyOf(nearbyViewVersions.keySet())) {
+            var player = level.getServer().getPlayerList().getPlayer(id);
+            if (player != null) send(player, "worldViewClear", JsonNull.INSTANCE, false);
+        }
+        nearbyViewVersions.clear();
+    }
+
     private void event(MinecraftServer server, JsonObject e) {
         switch (e.get("event").getAsString()) {
             case "seating" -> alignPhysicalSeats(e.getAsJsonArray("players"));
             case "started" -> marker("salasasa:local");
+            case "worldView" -> {
+                lastWorldView = e.getAsJsonObject("packet");
+                worldViewVersion++;
+                syncNearbyWorldView();
+            }
             case "relay" -> {
                 UUID id = UUID.fromString(e.get("player").getAsString());
                 var player = server.getPlayerList().getPlayer(id);
@@ -876,7 +923,7 @@ public final class TableSession implements AutoCloseable {
                         send(viewer, "localWatchEnd", new JsonPrimitive("本桌对局已结束"), false);
                 }
                 close();
-                broadcast();
+                refresh();
             }
             case "rejected" -> {
                 if (e.has("player")) {
@@ -901,12 +948,19 @@ public final class TableSession implements AutoCloseable {
         var old = engine;
         engine = null;
         releaseChunk();
+        clearNearbyWorldView();
         watches.clear();
+        lobby.clear();
         mixed.clear();
         table.label("");
+        table.setBotSeats(0);
+        table.setOnlineProtected(false);
         ready.clear();
         bots.clear();
         matchSeats.clear();
+        last = Map.of();
+        arrival.clear();
+        host = null;
         if (!table.gameId().isEmpty()) marker("");
         if (old != null) old.close();
     }

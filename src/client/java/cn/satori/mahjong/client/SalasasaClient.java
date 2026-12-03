@@ -44,7 +44,7 @@ final class SalasasaClient {
     private String rejectedActionMessage = "";
     int userId, epoch, dismountedTicks, watchChair;
     String published = "", challenge = "", watchName = "";
-    boolean supported = true, online, spectator, pending;
+    boolean supported = true, online, spectator, pending, choosingLocalMode;
     Page page = Page.SEAT;
     LobbyTab lobbyTab = LobbyTab.ROOMS;
     SeatLobbyLayout seatLayout = SeatLobbyLayout.UNDER;
@@ -189,8 +189,18 @@ final class SalasasaClient {
 
     void accept(HostedPackets.State packet, JsonObject j) {
         if (mc.level == null || !mc.level.dimension().equals(packet.dimension())) return;
-        boolean changed = !packet.pos().equals(pos);
         String type = j.get("salasasa").getAsString();
+        if (type.equals("worldView")) {
+            if (j.has("body") && j.get("body").isJsonObject()) {
+                WorldLocalBoards.accept(packet.dimension(), packet.pos(), j.getAsJsonObject("body"));
+            }
+            return;
+        }
+        if (type.equals("worldViewClear")) {
+            WorldLocalBoards.clear(packet.dimension(), packet.pos());
+            return;
+        }
+        boolean changed = !packet.pos().equals(pos);
         String grant = str(j, "watchGrant", "");
         if (type.equals("localView") || type.equals("localWatchEnd")
                 || type.equals("localWatch") && !packet.open()) {
@@ -208,6 +218,12 @@ final class SalasasaClient {
                 seatEnvironment=SalasasaEnvironment.fromId(str(seat,"tableEnvironment","")).orElse(null);
                 boolean was = online;
                 online = flag(seat, "remote");
+                // If sitting down at a freshly placed or non-playing local table (even at the same coordinates),
+                // clear any stale board/game state left over from a destroyed table.
+                if (packet.open() && !online && !flag(seat, "playing") && board.active) {
+                    board.clear();
+                    tools.clearGame();
+                }
                 if ((packet.open() || changed) && board.active) show(Page.GAME);
                 else if (packet.open() || changed)
                     show(online ? (userId == 0 && savedAccount()==null ? Page.LOGIN : userId==0?Page.SEAT:Page.ROOMS) : Page.SEAT);
@@ -508,7 +524,8 @@ final class SalasasaClient {
         boolean joinFailure = pendingRoomJoin != null && !flag(j, "success")
                 && (type.equals("error_message") || type.equals("room/join_room") || type.equals("room/join_room_done"));
         String notice = j.has("message") ? PlatformText.notice(str(j, "message", "")).getString() : "";
-        if (j.has("message") && (!joinFailure || mc.screen == pendingRoomJoin.editor
+        boolean isAlert = !flag(j, "success") || type.equals("error_message") || type.equals("tips");
+        if (j.has("message") && isAlert && (!joinFailure || mc.screen == pendingRoomJoin.editor
                 || pendingRoomJoin.editor == null && !(mc.screen instanceof RoomPasswordScreen)))
             message = notice;
         if (joinFailure) finishRoomJoin(pendingRoomJoin, notice);
@@ -527,6 +544,7 @@ final class SalasasaClient {
             var info=j.getAsJsonObject("login_info");
             userId = info.get("user_id").getAsInt();
             sessionName=str(info,"username","");
+            ranked.setLoginInfo(info);
             message = "";
             storageNotice="";
             if(candidate!=null && credentialEndpoint!=null && sessionEnvironment!=null) {
@@ -741,6 +759,7 @@ final class SalasasaClient {
         localWatchGrant = null;
         localWatchEnded = false;
         dismountedTicks = 0;
+        choosingLocalMode = false;
         page = Page.SEAT;
         message = "";
         board.clear();

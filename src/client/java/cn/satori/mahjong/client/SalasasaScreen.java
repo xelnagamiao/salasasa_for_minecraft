@@ -42,7 +42,6 @@ final class SalasasaScreen extends Screen {
     private String draftName, draftPassword = "";
     private String ruleError = "";
     private boolean settingsOpen;
-    private boolean choosingLocalMode;
 
     SalasasaScreen(SalasasaClient state) {
         super(Component.literal("salasasa").withColor(0xffa500)
@@ -319,7 +318,7 @@ final class SalasasaScreen extends Screen {
         c.settings = LobbyRules.tableConfig(c.preset, c.seat.has("options") ? c.seat.getAsJsonObject("options") : new JsonObject());
         int rounds = c.settings.get("gameround").getAsInt();
         c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
-        choosingLocalMode = !c.online && !flag(c.seat, "created");
+        c.choosingLocalMode = !c.online && !flag(c.seat, "created");
         c.show(RULES);
     }
 
@@ -396,7 +395,7 @@ final class SalasasaScreen extends Screen {
     }
 
     private void rules() {
-        if (!c.online && choosingLocalMode) {
+        if (!c.online && c.choosingLocalMode) {
             int bodyH = 186;
             y = Math.max(28, (height - bodyH) / 2);
             panelBottom = y + bodyH;
@@ -414,7 +413,7 @@ final class SalasasaScreen extends Screen {
                             c.settings.addProperty("roundTimerValue", 20);
                             c.settings.addProperty("stepTimerValue", 5);
                         }
-                        choosingLocalMode = false;
+                        c.choosingLocalMode = false;
                         refresh();
                     });
             addModeCardButton(
@@ -426,12 +425,12 @@ final class SalasasaScreen extends Screen {
                         c.settings.addProperty("local_mode", "casual");
                         c.settings.addProperty("roundTimerValue", 0);
                         c.settings.addProperty("stepTimerValue", 0);
-                        choosingLocalMode = false;
+                        c.choosingLocalMode = false;
                         refresh();
                     });
             int qW = w / 4;
             button(tr("salasasa.ui.table"), x + w - qW, panelBottom - 24, qW, () -> {
-                choosingLocalMode = false;
+                c.choosingLocalMode = false;
                 c.show(SEAT);
             });
             return;
@@ -518,12 +517,21 @@ final class SalasasaScreen extends Screen {
                         c.mixed.createFromLobby(c.preset, j);
                     });
         } else {
+            if (!flag(c.seat, "created")) {
+                button("切换模式", x, footer, 72, () -> {
+                    c.choosingLocalMode = true;
+                    refresh();
+                });
+            }
             button(
                     flag(c.seat, "created") ? tr("salasasa.ui.back_to_room") : tr("salasasa.ui.table"),
                     rightStart,
                     footer,
                     qW,
-                    () -> c.show(SEAT));
+                    () -> {
+                        c.choosingLocalMode = false;
+                        c.show(SEAT);
+                    });
             button(
                     flag(c.seat, "created") ? tr("salasasa.ui.save_rules") : tr("salasasa.ui.create_room"),
                     rightStart + qW + gap,
@@ -766,7 +774,7 @@ final class SalasasaScreen extends Screen {
         } else {
             var style = seatStyle();
             int left = x - panelInset, right = x + w + panelInset;
-            if (c.page == RULES && !c.online && !choosingLocalMode) {
+            if (c.page == RULES && !c.online && !c.choosingLocalMode) {
                 boolean casual = isLocalCasual();
                 int panelBg = casual ? 0xee132b25 : 0xee162436;
                 int accent = casual ? 0xff68e0a8 : 0xffffc468;
@@ -782,8 +790,8 @@ final class SalasasaScreen extends Screen {
             int titleX = expandedSeats() ? left + (titleY - panelTop) : x;
             g.drawString(font, title, titleX, titleY, 0xffffffff, false);
             if (c.page == RULES && !c.online) {
-                String badge = choosingLocalMode ? "选择本地对局模式" : (isLocalCasual() ? "休闲模式" : "竞技模式");
-                int badgeCol = choosingLocalMode ? 0xffbecdc8 : (isLocalCasual() ? 0xff70ebb4 : 0xffffc468);
+                String badge = c.choosingLocalMode ? "选择本地对局模式" : (isLocalCasual() ? "休闲模式" : "竞技模式");
+                int badgeCol = c.choosingLocalMode ? 0xffbecdc8 : (isLocalCasual() ? 0xff70ebb4 : 0xffffc468);
                 g.drawString(font, badge, x + w - font.width(badge), titleY, badgeCol, false);
             }
             if (c.page == LOGIN || c.page == REGISTER || c.page == WATCH) {
@@ -791,7 +799,7 @@ final class SalasasaScreen extends Screen {
                 g.drawString(font, endpoint, x + w - font.width(endpoint), y - 15, 0xffbecdc8, false);
             }
             if (c.page == ROOMS) roomBrowser.render(g, font);
-            if (c.page == RULES && !choosingLocalMode) {
+            if (c.page == RULES && !c.choosingLocalMode) {
                 rulePicker.render(g, font);
                 ruleGrid.render(g, font);
             }

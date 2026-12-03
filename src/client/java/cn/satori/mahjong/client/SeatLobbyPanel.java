@@ -34,10 +34,10 @@ final class SeatLobbyPanel {
             var seat = occupant(c.seat, chair);
             var placement = layout.place(chair, own, x, top, width, viewerHost && eligible(seat));
             boolean selectable = layout == SeatLobbyLayout.SELECTION && seat.occupied();
-            var card = screen.widget(new WaitingSeat(style, chair, placement.name(), seat.name(), seat.signedIn(),
+            var card = screen.widget(new WaitingSeat(style, chair, own, placement.name(), seat.name(), seat.signedIn(),
                     seat.occupied(), seat.host(), selectable && selected == chair,
                     selectable ? () -> { selected = seat.chair(); screen.refresh(); } : null));
-            String tip = WaitingSeat.label(chair) + " · " + seat.name()
+            String tip = WaitingSeat.relativeLabel(chair, own) + " · " + seat.name()
                     + (seat.host() ? tr("salasasa.ui.host") : "") + (seat.signedIn() ? tr("salasasa.ui.signed_in_to_salasasa") : "");
             card.setTooltip(Tooltip.create(Component.literal(tip)));
             if (placement.profile() != null) profile(screen, style, seat, placement.profile());
@@ -49,7 +49,7 @@ final class SeatLobbyPanel {
             boolean showTransfer = viewerHost && eligible(target);
             int profileWidth = 44, transferWidth = showTransfer ? 62 : 0;
             int profileX = x + width - profileWidth - (showTransfer ? transferWidth + 3 : 0);
-            caption = WaitingSeat.label(selected) + " · " + target.name();
+            caption = WaitingSeat.relativeLabel(selected, own) + " · " + target.name();
             captionX = x + 4;
             captionY = y;
             captionWidth = profileX - captionX - 4;

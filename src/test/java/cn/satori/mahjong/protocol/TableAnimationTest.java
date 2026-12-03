@@ -446,4 +446,37 @@ class TableAnimationTest {
         assertFalse(scene.animating(100_000_000L));
         assertEquals(TableScene.layout(view(1)), scene.sample(100_000_000L));
     }
+
+    @Test
+    void differentSeatsDiscardAndDrawConcurrentlyWithoutDroppingFirstAnimation() {
+        var scene = new TableScene();
+        UUID game = UUID.randomUUID();
+        var empty = new JsonArray();
+        var wall = ProtocolTest.wall();
+        var hand0 = tile("hand-0-5-1", 0, 5, .5f, 1.3f, false);
+        var river0 = tile("river-0-0", 0, 5, -.35f, .36f, false);
+        var wall54 = tile("wall-54", 1, -1, -1.1f, 0f, false);
+        var drawn1 = tile("hand-1-2-1", 1, 2, .8f, 0f, false);
+
+        scene.updateProjected(game, 1, List.of(hand0, wall54), null, null, wall, empty, 0L, true);
+        // Seat 0 discards at t = 10ms
+        scene.updateProjected(game, 2, List.of(river0, wall54), null, "river-0-0", wall,
+                events("[{\"type\":\"dahai\",\"actor\":0}]"), 10_000_000L, false);
+        // 50ms later, Seat 1 draws from wall while Seat 0's discard is still animating!
+        scene.updateProjected(game, 3, List.of(river0, drawn1), null, "river-0-0", wall,
+                events("[{\"type\":\"tsumo\",\"actor\":1}]"), 60_000_000L, false);
+
+        // At t = 110ms, BOTH Seat 0's discard (river-0-0) AND Seat 1's draw (hand-1-2-1) must be mid-flight
+        var mid = scene.sample(110_000_000L);
+        var r0 = mid.stream().filter(t -> t.key().equals("river-0-0")).findFirst().orElseThrow();
+        var h1 = mid.stream().filter(t -> t.key().equals("hand-1-2-1")).findFirst().orElseThrow();
+        double d0FromStart = Math.hypot(r0.x() - hand0.x(), r0.z() - hand0.z());
+        double d0FromEnd = Math.hypot(r0.x() - river0.x(), r0.z() - river0.z());
+        double d1FromStart = Math.hypot(h1.x() - wall54.x(), h1.z() - wall54.z());
+        double d1FromEnd = Math.hypot(h1.x() - drawn1.x(), h1.z() - drawn1.z());
+        assertTrue(d0FromStart > 0.01 && d0FromEnd > 0.01,
+                "Seat 0 discard should still be mid-flight concurrently, dStart=" + d0FromStart + " dEnd=" + d0FromEnd);
+        assertTrue(d1FromStart > 0.01 && d1FromEnd > 0.01,
+                "Seat 1 draw should simultaneously be mid-flight, dStart=" + d1FromStart + " dEnd=" + d1FromEnd);
+    }
 }

@@ -33,6 +33,11 @@ final class LocalRoomSettings {
         }
         if (room.get("roomname").getAsString().isBlank()) throw new IllegalArgumentException("请输入房间名称");
         room.addProperty("bot_speed", botSpeed(room.get("bot_speed").getAsString()));
+        if (room.has("local_mode")) {
+            String mode = room.get("local_mode").getAsString();
+            if (!mode.equals("competitive") && !mode.equals("casual"))
+                throw new IllegalArgumentException("请选择有效的本地对局模式");
+        }
         integer(room, "gameround", 1, 4);
         integer(room, "roundTimerValue", 0, 1000);
         integer(room, "stepTimerValue", 0, 100);

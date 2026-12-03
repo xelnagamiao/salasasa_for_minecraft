@@ -31,6 +31,14 @@ final class RankedLobbyScreen extends Screen {
   protected void init() {
     span = Math.min(width - 12, 372);
     left = (width - span) / 2;
+    var help = addRenderableWidget(
+        Button.builder(
+                Component.literal("? 说明").withColor(0xffffd479),
+                b -> minecraft.setScreen(new MatchDescribeScreen(this, model.group)))
+            .bounds(left + span - 42, 4, 42, 16)
+            .build());
+    help.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+        Component.literal("查看场次规则、pt 结算与段位准入条件")));
     int tab = (span - 9) / 4;
     var tabs = List.of("guobiao", "riichi", "sichuan", "other");
     for (int i = 0; i < tabs.size(); i++) {
@@ -58,6 +66,8 @@ final class RankedLobbyScreen extends Screen {
       String key = available.get(i);
       var stat = model.queues.getAsJsonObject(key);
       boolean enrolled = model.joined.contains(key);
+      String lockReason = model.lockReason(key, stat);
+      boolean canJoin = lockReason.isEmpty();
       Component name =
           label(
               "row",
@@ -66,13 +76,16 @@ final class RankedLobbyScreen extends Screen {
               TableTools.integer(stat, "playing", 0),
               enrolled
                   ? label("withdraw")
-                  : RankedLobby.playable(key) ? label("join") : label("unsupported"));
+                  : canJoin
+                      ? label("join")
+                      : RankedLobby.playable(key)
+                          ? Component.literal(lockReason)
+                          : label("unsupported"));
       button(name, left, 46 + (i - page * per) * 22, span, () -> model.change(key, !enrolled))
               .active =
           !model.committed
               && model.pending.isEmpty()
-              && RankedLobby.playable(key)
-              && (enrolled || model.joined.size() < 4);
+              && (enrolled || (canJoin && model.joined.size() < 4));
     }
     int half = (span - 3) / 2;
     button(

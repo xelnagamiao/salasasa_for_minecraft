@@ -46,7 +46,7 @@ final class LocalMatch {
     final RiichiTableFlow riichiFlow = new RiichiTableFlow(this);
     final BigInteger seed;
     final int maxRound, stepTime, roundTime, minimum, delay;
-    final boolean gb, riichi, sichuan, exchange;
+    final boolean gb, riichi, sichuan, exchange, casual;
     LocalWall wall;
     int round = 1,
             serial = 1,
@@ -71,6 +71,7 @@ final class LocalMatch {
     final Map<TablePlayer, Long> lastSticker = new HashMap<>();
     final Map<TablePlayer, Long> lastHandSync = new HashMap<>();
     final List<JsonObject> settlements = new ArrayList<>();
+    Runnable pendingCuoheResume;
     Phase phase;
 
     private final LongSupplier nanoTime;
@@ -99,7 +100,7 @@ final class LocalMatch {
         this.preset = preset;
         rule =
                 switch (preset) {
-                    case "beginner", "intermediate", "advanced" -> "guobiao";
+                    case "beginner", "intermediate", "advanced", "mcrpl" -> "guobiao";
                     case "majsoul", "tenhou" -> "riichi";
                     case "sichuan", "sichuan_exchange" -> "sichuan";
                     default -> throw new IllegalArgumentException("未知规则");
@@ -115,6 +116,7 @@ final class LocalMatch {
         maxRound = num(config, "gameround", 1);
         stepTime = num(config, "stepTimerValue", 5);
         roundTime = num(config, "roundTimerValue", 20);
+        casual = "casual".equals(str(config, "local_mode", "")) || (roundTime == 0 && stepTime == 0);
         minimum = num(config, "hepai_limit", gb ? 8 : riichi ? 1 : 0);
         delay =
                 switch (str(config, "bot_speed", "fast")) {
@@ -237,6 +239,48 @@ final class LocalMatch {
 
     void broadcast(JsonObject packet) {
         for (var p : seats) send(p, packet, true);
+        emitWorldView();
+    }
+
+    /** Public bystander projection synced to all nearby players on the server. */
+    JsonObject publicSnapshot() {
+        var rows = new JsonArray();
+        for (int i = 0; i < 4; i++) {
+            var other = seats.get(i);
+            // Casual mode reveals all hands openly to bystanders; competitive mode masks concealed hands as blank tiles (0).
+            var row = other.view(i, casual);
+            if (!casual) {
+                var blanks = new JsonArray();
+                for (int k = 0; k < other.hand.size(); k++) blanks.add(0);
+                row.add("hand_tiles", blanks);
+                if (gb) {
+                    row.add(
+                            "combination_mask",
+                            obj("v", other.melds.stream().map(LocalMatch::publicMask).toList())
+                                    .get("v"));
+                }
+            }
+            if (riichi) riichiFlow.updateSnapshot(row, other, null);
+            rows.add(row);
+        }
+        return obj(
+                "gamestate_id", id,
+                "room_rule", rule,
+                "casual", casual,
+                "current_round", round,
+                "max_round", maxRound,
+                "dealer_index", dealer,
+                "current_player_index", turn,
+                "tile_count", wall == null ? 0 : wall.remaining(),
+                "riichi_sticks", sticks,
+                "honba", honba,
+                "dora_indicators", wall == null ? List.of() : wall.indicators(false),
+                "players_info", rows);
+    }
+
+    void emitWorldView() {
+        if (wall == null || phase == Phase.FINISHED) return;
+        output.accept(obj("event", "worldView", "casual", casual, "packet", publicSnapshot()));
     }
 
     JsonObject snapshot(TablePlayer p) {
@@ -305,6 +349,7 @@ final class LocalMatch {
 
     void sendSnapshot(TablePlayer p) {
         send(p, snapshot(p), true);
+        if (seats.indexOf(p) == 0) emitWorldView();
     }
 
     void watch(UUID observer, UUID target) {
@@ -341,7 +386,8 @@ final class LocalMatch {
         p.disconnected = !online;
         if (!online) {
             relays.remove(uuid);
-            if (seats.stream().allMatch(s -> s.bot >= 0 || s.disconnected)) {
+            // Casual mode allows players to freely leave and rejoin the table without ending the match.
+            if (!casual && seats.stream().allMatch(s -> s.bot >= 0 || s.disconnected)) {
                 end();
                 return;
             }
@@ -430,6 +476,8 @@ final class LocalMatch {
         var old = alarms.remove(p);
         if (old != null) old.cancel(false);
         if (frozen()) return;
+        // Casual mode has no time limit and pauses cleanly when a human leaves their seat.
+        if (p.bot < 0 && casual) return;
         boolean recheck = asks.get(p) != null && flag(asks.get(p), "is_tactical_recheck", false);
         long ms = p.bot >= 0 ? delay : Math.max(300, (p.bank + stepTime) * 1000L);
         if (recheck) ms = p.bot >= 0 ? Math.min(delay, tacticalClaims.graceSeconds() * 1000L)
@@ -458,9 +506,13 @@ final class LocalMatch {
                                 if (p.bot < 0
                                         && !p.disconnected
                                         && !p.hosted
+                                        && !graceTimedOut
                                         && phase == Phase.HAND) {
-                                    p.hosted = true;
-                                    hosting(p);
+                                    p.consecutiveTimeouts++;
+                                    if (p.consecutiveTimeouts >= 3) {
+                                        p.hosted = true;
+                                        hosting(p);
+                                    }
                                 }
                                 var move = graceTimedOut ? obj("action", "pass") : automatic(p);
                                 accept(p, move);
@@ -490,6 +542,7 @@ final class LocalMatch {
         var p = human(uuid);
         if (!id.equals(str(msg, "gamestate_id", "")) || phase == Phase.FINISHED || p.disconnected)
             throw new IllegalArgumentException("对局已失效");
+        p.consecutiveTimeouts = 0;
         String type = str(msg, "type", "");
         if (type.equals("salasasa/resync_hand")) {
             long now = nanoTime.getAsLong();
@@ -703,7 +756,7 @@ final class LocalMatch {
         if (gb && p.hand.stream().anyMatch(t -> t >= 51 && t <= 58)) actions.add("buhua");
         var concealed = new ArrayList<Integer>();
         var added = new ArrayList<Integer>();
-        if (!afterClaim && wall.remaining() > 0 && (!riichi || kongs < 4)) {
+        if (!p.wrongWin && !afterClaim && wall.remaining() > 0 && (!riichi || kongs < 4)) {
             for (int tile : p.hand.stream().map(Wire::normal).distinct().toList()) {
                 if (sichuan && tile / 10 == p.missing || tile > 47) continue;
                 if (p.count(tile) == 4 && (!p.riichi || Riichi.canAnkan(handContext(p), tile)))
@@ -714,7 +767,7 @@ final class LocalMatch {
         if (!concealed.isEmpty()) actions.add("angang");
         if (!added.isEmpty()) actions.add("jiagang");
         extra.add("kong_candidates", obj("angang", concealed, "jiagang", added));
-        if (riichi && !p.riichi && !afterClaim) {
+        if (riichi && !p.riichi && !p.wrongWin && !afterClaim) {
             var candidates = Riichi.candidateWaits(handContext(p));
             if (!candidates.isEmpty()) {
                 actions.add("riichi_cut");
@@ -1274,7 +1327,8 @@ final class LocalMatch {
         for (int distance = 1; distance < 4; distance++) {
             int i = (source + distance) % 4;
             var p = seats.get(i);
-            if (p.won) continue;
+            // OMU GuobiaoGameState parity: peida (错和陪打) players cannot claim chi/peng/gang/hu.
+            if (p.won || p.wrongWin) continue;
             List<String> actions = new ArrayList<>();
             JsonObject pairs = new JsonObject();
             if (offeredWin(p, lastTile, false)) {
@@ -1599,18 +1653,41 @@ final class LocalMatch {
                     var penalty = Guobiao.wrongWin(i, num(config, "cuohe_type", 0));
                     adjust(penalty);
                     p.wrongWin = true;
+                    // OMU GuobiaoGameState parity: broadcast peida tag, show cuohe settlement, wait for ready, then resume.
+                    var tagMap = new JsonObject();
+                    for (int sIdx = 0; sIdx < 4; sIdx++)
+                        tagMap.add("" + sIdx, obj("v", seats.get(sIdx).tagList()).get("v"));
+                    broadcast(packet("refresh_player_tag_list", "refresh_player_tag_list_info",
+                            obj("player_to_tag_list", tagMap)));
+                    var displayHand = new ArrayList<>(p.hand);
+                    if (!self) displayHand.add(tile);
                     result(
                             obj(
                                     "hu_class",
                                     "cuohe",
                                     "hepai_player_index",
                                     i,
+                                    "hepai_tile",
+                                    tile,
+                                    "hepai_player_hand",
+                                    displayHand,
+                                    "hu_fan",
+                                    List.of("错和"),
                                     "score_changes",
                                     deltaMap(penalty)),
                             null);
-                    if (self) handWindow();
-                    else if (rob) ownKong();
-                    else draw(nextActive(from), "deal_tile");
+                    boolean resumeSelf = self;
+                    boolean resumeRob = rob;
+                    int resumeFrom = from;
+                    pendingCuoheResume = () -> {
+                        if (resumeSelf) handWindow();
+                        else if (resumeRob) ownKong();
+                        else draw(nextActive(resumeFrom), "deal_tile");
+                    };
+                    window(Phase.READY);
+                    resultId = UUID.randomUUID().toString();
+                    for (var seatPlayer : seats) ask(seatPlayer, List.of("ready"), new JsonObject());
+                    readyStatus();
                     return;
                 }
                 throw new IllegalArgumentException("未达到起和条件");
@@ -1872,6 +1949,12 @@ final class LocalMatch {
     }
 
     void nextRound() {
+        if (pendingCuoheResume != null) {
+            var resume = pendingCuoheResume;
+            pendingCuoheResume = null;
+            resume.run();
+            return;
+        }
         if (riichi) {
             if (riichiFlow.continueWin()) return;
             var initial = seats.stream().sorted(Comparator.comparingInt(p -> p.original)).toList();

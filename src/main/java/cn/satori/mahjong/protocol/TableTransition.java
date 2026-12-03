@@ -273,6 +273,64 @@ final class TableTransition {
         return sample(now, UnaryOperator.identity());
     }
 
+    long startsAt() {
+        return start;
+    }
+
+    boolean isNormalTurn() {
+        if (opening || exchange != null || cues.isEmpty()) return false;
+        for (Cue c : cues) {
+            if (!c.type.equals("tsumo") && !c.type.equals("dahai")) return false;
+        }
+        return true;
+    }
+
+    int primaryActor() {
+        return cues.isEmpty() ? -1 : cues.getFirst().actor;
+    }
+
+    /** Returns only tiles actively in motion at {@code now}, for compositing concurrent multi-seat turns. */
+    Map<String, Tile> activeMovingTiles(long now, UnaryOperator<Tile> viewTransform) {
+        float time = elapsed(now);
+        if (time <= 0 || time >= duration || opening || exchange != null) return Map.of();
+        Map<String, Tile> moving = new LinkedHashMap<>();
+        for (Path path : paths) {
+            if (path.from.equals(path.to)) continue;
+            if (time < path.start || time >= path.start + path.duration) continue;
+            float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
+            float t = path.direct ? raw : path.tidy ? tidyEase(raw) : ease(raw);
+            Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);
+            float travel = path.overHand ? ease((raw - .2f) / .6f) : t;
+            float y = a.y() + (b.y() - a.y()) * t + (float) Math.sin(raw * Math.PI) * path.arc;
+            if (path.overHand) {
+                float clearance = Math.max(1.34f, Math.max(a.y(), b.y()) + .20f);
+                y =
+                        raw < .2f
+                                ? a.y() + (clearance - a.y()) * ease(raw / .2f)
+                                : raw <= .8f
+                                        ? clearance
+                                        : clearance + (b.y() - clearance) * ease((raw - .8f) / .2f);
+            }
+            float yaw = a.yaw() + shortest(b.yaw() - a.yaw()) * t;
+            int face = raw < .45f && a.face() != b.face() ? a.face() : b.face();
+            if (b.faceDownMeld()) face = 37;
+            else if (b.key().startsWith("meld-") && b.face() == 37 && a.face() < 37) face = a.face();
+            moving.put(
+                    b.key(),
+                    b.pose(
+                                    a.x() + (b.x() - a.x()) * travel,
+                                    y,
+                                    a.z() + (b.z() - a.z()) * travel,
+                                    yaw,
+                                    a.pitch() + shortest(b.pitch() - a.pitch()) * t,
+                                    face)
+                            .scaled(a.scale() + (b.scale() - a.scale()) * t)
+                            .rolled(a.roll() + shortest(b.roll() - a.roll()) * t)
+                            .projected(TileViewTransform.blend(a.viewTransform(), b.viewTransform(), t)));
+        }
+        return moving;
+    }
+
     List<Tile> sample(long now, UnaryOperator<Tile> viewTransform) {
         float time = elapsed(now);
         if (time >= duration) return target.stream().map(viewTransform).toList();

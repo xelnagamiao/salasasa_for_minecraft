@@ -103,26 +103,30 @@ public final class TableSeating {
             return false;
         }
         var table = (TableBlockEntity) level.getBlockEntity(center);
-        if (!table.isSatoriTable() && !table.session.allowsSeat(player, seat))
-            return false;
+        if (!table.isSatoriTable()) {
+            Integer existingMatchSeat = table.session.matchSeatOf(player.getUUID());
+            if (existingMatchSeat != null) seat = existingMatchSeat;
+            if (!table.session.allowsSeat(player, seat)) return false;
+        }
+        final int targetSeat = seat;
         if (!furnish(level, center)) {
             player.displayClientMessage(Component.translatable("satori.seat.space"), true);
             return false;
         }
         if (player.getVehicle() instanceof TableSeatEntity existing
                 && existing.center().equals(center)
-                && existing.direction() == seat) {
+                && existing.direction() == targetSeat) {
             open(player, center);
             return true;
         }
-        BlockPos pos = chair(center, seat);
+        BlockPos pos = chair(center, targetSeat);
         var occupied =
                 level.getEntitiesOfClass(
                         TableSeatEntity.class,
                         new AABB(pos).inflate(.1),
                         entity ->
                                 entity.center().equals(center)
-                                        && entity.direction() == seat
+                                        && entity.direction() == targetSeat
                                         && entity.isVehicle());
         if (!occupied.isEmpty()) {
             player.displayClientMessage(Component.translatable("satori.seat.occupied"), true);
@@ -130,13 +134,13 @@ public final class TableSeating {
         }
         if (player.isPassenger()) player.stopRiding();
         TableSeatEntity entity = new TableSeatEntity(SatoriMahjong.seatEntityType(), level);
-        entity.configure(center, seat);
+        entity.configure(center, targetSeat);
         level.addFreshEntity(entity);
         if (!player.startRiding(entity)) {
             entity.discard();
             return false;
         }
-        player.setYRot(180 + seat * 90);
+        player.setYRot(180 + targetSeat * 90);
         player.setYHeadRot(player.getYRot());
         player.setYBodyRot(player.getYRot());
         open(player, center);

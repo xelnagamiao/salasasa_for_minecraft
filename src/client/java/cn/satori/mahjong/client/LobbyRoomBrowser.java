@@ -48,7 +48,7 @@ final class LobbyRoomBrowser {
 
     private record RoomCard(int x, int y, int w, int h, JsonObject room, boolean supported) {}
     private record WatchCard(int x, int y, int w, int h, JsonObject row, boolean supported) {}
-    private record MatchCard(int x, int y, int w, int h, String key, JsonObject stat, boolean enrolled, boolean playable) {}
+    private record MatchCard(int x, int y, int w, int h, String key, JsonObject stat, boolean enrolled, boolean playable, String lockReason) {}
 
     private SalasasaScreen screen;
     private RuleFilter roomFilter = RuleFilter.SUPPORTED;
@@ -298,12 +298,13 @@ final class LobbyRoomBrowser {
         String groupName = RankedLobbyScreen.label(model.group).getString();
         matchSummaryText = groupName + "排位匹配  ·  已选 " + model.joined.size() + "/4 队列";
 
-        // Top-right compact ?, Refresh & Cancel All buttons in match header
-        int helpW = 18;
-        var helpBtn = screen.button("?", innerLeft + innerW - helpW, matchHeaderY, helpW,
+        // Top-right prominent "? 说明", Refresh & Cancel All buttons in match header
+        int helpW = 42;
+        var helpBtn = screen.button("? 说明", innerLeft + innerW - helpW, matchHeaderY, helpW,
                 () -> client.mc.setScreen(new MatchDescribeScreen(screen, model.group)));
         helpBtn.setHeight(16);
-        helpBtn.setTooltip(Tooltip.create(Component.literal("查看场次规则与段位准入条件")));
+        helpBtn.setMessage(Component.literal("? 说明").withColor(0xffffd479));
+        helpBtn.setTooltip(Tooltip.create(Component.literal("查看场次规则、pt 结算与段位准入条件")));
         int refW = 38;
         int refX = innerLeft + innerW - helpW - refW - 3;
         var refBtn = screen.button(tr("salasasa.social.refresh"), refX, matchHeaderY, refW, model::poll);
@@ -341,9 +342,11 @@ final class LobbyRoomBrowser {
                 var stat = model.queues.getAsJsonObject(key);
                 boolean enrolled = model.joined.contains(key);
                 boolean playable = RankedLobby.playable(key);
+                String lockReason = model.lockReason(key, stat);
+                boolean eligible = lockReason.isEmpty();
                 int cx = innerLeft + col * (cardW + colGap);
                 int cy = gridTop + row * rowStep;
-                visibleMatches.add(new MatchCard(cx, cy, cardW, cardH, key, stat, enrolled, playable));
+                visibleMatches.add(new MatchCard(cx, cy, cardW, cardH, key, stat, enrolled, playable, lockReason));
 
                 // Transparent full-card hit button so clicking the card toggles queue enrollment
                 var cardBtn = screen.widget(new Button(cx, cy, cardW, cardH,
@@ -354,8 +357,11 @@ final class LobbyRoomBrowser {
                         }
                     }
                 });
-                cardBtn.active = !model.committed && model.pending.isEmpty() && playable
-                        && (enrolled || model.joined.size() < 4);
+                cardBtn.active = !model.committed && model.pending.isEmpty()
+                        && (enrolled || (eligible && model.joined.size() < 4));
+                if (!eligible && !enrolled) {
+                    cardBtn.setTooltip(Tooltip.create(Component.literal(lockReason + " · 点击右上角「? 说明」查看准入条件")));
+                }
             }
         }
         if (available.isEmpty()) {
@@ -743,27 +749,32 @@ final class LobbyRoomBrowser {
             g.drawString(font, headerLine, listX + 6, matchHeaderY + 4, 0xffffd479, false);
             for (var card : visibleMatches) {
                 int x = card.x, y = card.y, w = card.w, h = card.h;
-                int bg = !card.playable ? 0xff18262f : card.enrolled ? 0xff284658 : 0xff213643;
-                int border = !card.playable ? 0xff2b3e4a : card.enrolled ? 0xffffb65c : 0xff3b5867;
+                boolean unlocked = card.playable && card.lockReason.isEmpty();
+                int bg = !unlocked ? 0xff18262f : card.enrolled ? 0xff284658 : 0xff213643;
+                int border = !unlocked ? 0xff2b3e4a : card.enrolled ? 0xffffb65c : 0xff3b5867;
                 g.fill(x, y, x + w, y + h, bg);
                 g.fill(x, y, x + w, y + 1, border);
                 g.fill(x, y + h - 1, x + w, y + h, border);
-                g.fill(x, y, x + 3, y + h, card.playable ? tierAccentColor(card.key) : 0xff4a5c66);
+                g.fill(x, y, x + 3, y + h, unlocked ? tierAccentColor(card.key) : 0xff4a5c66);
                 g.fill(x + w - 1, y, x + w, y + h, border);
 
                 String name = RankedLobbyScreen.name(card.key).getString();
-                String badge = card.enrolled ? "已加入" : card.playable ? "加入" : "暂未开放";
+                String badge = card.enrolled ? "已加入" : unlocked ? "加入" : card.lockReason;
                 int bw = font.width(badge);
-                int titleColor = !card.playable ? 0xff7b8f99 : card.enrolled ? 0xffffd479 : 0xfff3f0e8;
+                int titleColor = !unlocked ? 0xff7b8f99 : card.enrolled ? 0xffffd479 : 0xfff3f0e8;
                 g.drawString(font, font.plainSubstrByWidth(name, Math.max(24, w - bw - 14)),
                         x + 7, y + 6, titleColor, false);
                 g.drawString(font, badge, x + w - bw - 5, y + 6,
-                        card.enrolled ? 0xffffb65c : card.playable ? 0xff8bd5dd : 0xff6e828c, false);
+                        card.enrolled ? 0xffffb65c : unlocked ? 0xff8bd5dd : 0xffd08878, false);
 
                 int waiting = integer(card.stat, "waiting", 0);
                 int playing = integer(card.stat, "playing", 0);
-                String counts = card.playable ? ("等待 " + waiting + "  ·  对局 " + playing) : "当前模组暂不支持此场次";
-                g.drawString(font, counts, x + 7, y + 20, card.playable ? 0xffa7bfc9 : 0xff6a7d87, false);
+                String counts = !card.playable
+                        ? "当前模组暂不支持此场次"
+                        : !unlocked
+                            ? ("等待 " + waiting + "  ·  " + card.lockReason)
+                            : ("等待 " + waiting + "  ·  对局 " + playing);
+                g.drawString(font, counts, x + 7, y + 20, unlocked ? 0xffa7bfc9 : 0xff6a7d87, false);
             }
             if (model.joined.isEmpty()) {
                 String hint = model.status != null && !model.status.getString().isBlank()

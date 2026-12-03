@@ -14,6 +14,7 @@ final class WaitingSeat extends Button {
     static final int EAST_COLOR = SeatLobbyStyle.CURRENT.lettering.east();
     private static final int CROWN_WIDTH = 9;
     private final int chair;
+    private final int own;
     private final String name;
     private final boolean signedIn, occupied, host, selected;
     private final SeatLobbyStyle style;
@@ -28,20 +29,31 @@ final class WaitingSeat extends Button {
         };
     }
 
-    private static int windColor(int chair, SeatLobbyStyle style) {
-        return TableSeating.outward(chair) == net.minecraft.core.Direction.EAST
+    /** Wind label relative to the seated player's facing direction (self=东, right=南, opposite=西, left=北). */
+    static String relativeLabel(int chair, int own) {
+        return switch (Math.floorMod(chair - own, 4)) {
+            case 0 -> tr("salasasa.ui.east");
+            case 3 -> tr("salasasa.ui.south");
+            case 2 -> tr("salasasa.ui.west");
+            default -> tr("salasasa.ui.north");
+        };
+    }
+
+    private static int windColor(int chair, int own, SeatLobbyStyle style) {
+        return Math.floorMod(chair - own, 4) == 0
                 ? style.lettering.east() : style.lettering.secondary();
     }
 
-    WaitingSeat(SeatLobbyStyle style, int chair, SeatLobbyLayout.Slot area, String name, boolean signedIn,
+    WaitingSeat(SeatLobbyStyle style, int chair, int own, SeatLobbyLayout.Slot area, String name, boolean signedIn,
                 boolean occupied, boolean host, boolean selected, Runnable choose) {
-        super(area.x(), area.y(), area.width(), area.height(), Component.literal(label(chair)).withColor(windColor(chair, style) & 0xffffff)
+        super(area.x(), area.y(), area.width(), area.height(), Component.literal(relativeLabel(chair, own)).withColor(windColor(chair, own, style) & 0xffffff)
                         .append(Component.literal(" " + name).withColor((signedIn ? style.lettering.signedName() : style.lettering.text()) & 0xffffff))
                         .append(host ? Component.literal(tr("salasasa.ui.host_suffix")).withColor(0xf5c153) : Component.empty())
                         .append(style != SeatLobbyStyle.CURRENT && occupied ? Component.literal(signedIn ? tr("salasasa.ui.signed_in") : tr("salasasa.ui.signed_out")) : Component.empty()),
                 button -> { if (choose != null) choose.run(); }, DEFAULT_NARRATION);
         this.style = style;
         this.chair = chair;
+        this.own = own;
         this.name = name;
         this.signedIn = signedIn;
         this.occupied = occupied;
@@ -61,8 +73,8 @@ final class WaitingSeat extends Button {
         g.fill(x, y, getRight(), getBottom(), active && isHoveredOrFocused() ? surface.hover() : surface.card());
         if (style != SeatLobbyStyle.CURRENT) g.renderOutline(x, y, getWidth(), h, surface.border());
         if (selected || isFocused()) g.renderOutline(x, y, getWidth(), h, selected ? 0xffe2bd73 : 0xffa7bfc3);
-        String wind = label(chair);
-        int directionInk = windColor(chair, style), windWidth = font.width(wind);
+        String wind = relativeLabel(chair, own);
+        int directionInk = windColor(chair, own, style), windWidth = font.width(wind);
         int gap = 4;
         int badges = (host ? CROWN_WIDTH + 2 : 0) + (signedIn ? 6 : 0);
         int reserve = 3 + Math.max(windWidth + gap, badges);

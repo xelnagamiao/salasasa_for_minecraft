@@ -81,7 +81,7 @@ final class PlayBoard {
         String displayName() { return PlatformText.playerName(uid, name); }
         int score, missingSuit;
         int sortedPrefix;
-        boolean draw, stick, revealed, won;
+        boolean draw, stick, revealed, won, peida;
         List<Integer> hand = new ArrayList<>(),
                 river = new ArrayList<>(),
                 flowers = new ArrayList<>();
@@ -406,6 +406,9 @@ final class PlayBoard {
             if (j.has("han")) result += " · " + tr("salasasa.score.riichi", number(j, "han", 0), number(j, "fu", 0));
             else if (j.has("hu_score")) result += " · " + tr("salasasa.score.guobiao", text(j, "hu_score"));
             if (winner < 0 && !text(j, "hu_class").isEmpty()) result = title(text(j, "hu_class"));
+            if (winner >= 0 && winner < 4 && "cuohe".equals(text(j, "hu_class"))) {
+                seats[winner].peida = true;
+            }
             roundResult = RoundResultPanel.fromPacket(this, j, false, prevScores);
             if (!options.contains("ready")) options = List.of();
         }
@@ -458,17 +461,29 @@ final class PlayBoard {
         if (packet.has("timeout_auto_moqie") && !client.spectator && client.online) {
             timeoutHosted = bool(packet, "timeout_auto_moqie");
         }
-        if (type.endsWith("/riichi_accepted") && packet.has("refresh_player_tag_list_info")) {
+        if (packet.has("refresh_player_tag_list_info") && packet.get("refresh_player_tag_list_info").isJsonObject()) {
             JsonObject tags = packet.getAsJsonObject("refresh_player_tag_list_info");
-            int riichi = number(tags, "riichi_accepted_player_index", -1);
-            if (riichi >= 0 && riichi < 4) {
-                seats[riichi].stick = true;
-                cue(events, "reach_accepted", riichi, -1);
+            if (tags.has("player_to_tag_list") && tags.get("player_to_tag_list").isJsonObject()) {
+                JsonObject map = tags.getAsJsonObject("player_to_tag_list");
+                for (int i = 0; i < 4; i++) {
+                    if (map.has("" + i) && map.get("" + i).isJsonArray()) {
+                        var list = strings(map, "" + i);
+                        seats[i].peida = list.contains("peida");
+                        if (list.contains("riichi")) seats[i].stick = true;
+                    }
+                }
             }
-            sticks = number(tags, "riichi_sticks", sticks);
-            var scores = tags.getAsJsonObject("player_to_score");
-            if (scores != null)
-                for (int i = 0; i < 4; i++) seats[i].score = number(scores, "" + i, seats[i].score);
+            if (type.endsWith("/riichi_accepted")) {
+                int riichi = number(tags, "riichi_accepted_player_index", -1);
+                if (riichi >= 0 && riichi < 4) {
+                    seats[riichi].stick = true;
+                    cue(events, "reach_accepted", riichi, -1);
+                }
+                sticks = number(tags, "riichi_sticks", sticks);
+                var scores = tags.getAsJsonObject("player_to_score");
+                if (scores != null)
+                    for (int i = 0; i < 4; i++) seats[i].score = number(scores, "" + i, seats[i].score);
+            }
         }
         if (snapshot
                 || !events.isEmpty()
@@ -684,6 +699,7 @@ final class PlayBoard {
             s.river = ints(p, "discard_tiles");
             s.flowers = ints(p, "huapai_list");
             s.stick = bool(p, "riichi_accepted");
+            s.peida = strings(p, "tag_list").contains("peida");
             s.missingSuit = Math.clamp(number(p, "dingque_suit", 0), 0, 3);
             s.won = bool(p, "is_hu");
             if (p.has("sbr_received_tiles"))
@@ -1155,7 +1171,7 @@ final class PlayBoard {
                         for (JsonElement v : raw.getAsJsonArray()) pair.add(v.getAsInt());
                         int combo = ci++;
                         String pairStr = String.join("", pair.stream().map(PlayBoard::label).toList());
-                        chiChoices.add(new Choice(tr("salasasa.action.chi") + " " + pairStr, () -> {
+                        chiChoices.add(new Choice(tr("salasasa.library.cl") + " " + pairStr, () -> {
                             choosingChi = false;
                             respond(opt, target, combo, pair);
                         }));
@@ -1185,7 +1201,7 @@ final class PlayBoard {
                     if (chiChoices.size() == 1) {
                         out.add(chiChoices.getFirst());
                     } else {
-                        out.add(new Choice(tr("salasasa.action.chi"), () -> {
+                        out.add(new Choice(tr("salasasa.library.cl"), () -> {
                             choosingChi = true;
                             client.update();
                         }));
@@ -1608,6 +1624,12 @@ final class PlayBoard {
             if (!seat.flowers.isEmpty()) {
                 String count = channel.equals("sichuan") ? "salasasa.hud.wins" : "salasasa.ui.flowers";
                 value += tr(count) + seat.flowers.size();
+            }
+            if (seat.peida) {
+                value += " [陪打]";
+            }
+            if (channel.equals("sichuan") && seat.missingSuit > 0) {
+                value += " [缺" + SichuanBoard.suit(seat.missingSuit - 1) + "]";
             }
             var slot = scoreSlot(i, width, height);
             SeatCompass.score(g, font, slot, name, value, i == turn, i == viewer);

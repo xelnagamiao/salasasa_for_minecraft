@@ -155,6 +155,7 @@ public final class LobbyRules {
                                 ? createGuobiao("Minecraft", preset, "dongfeng")
                                 : createRiichi("Minecraft", preset);
         room.addProperty("bot_speed", "fast");
+        room.addProperty("local_mode", "competitive");
         for (var entry : options.entrySet()) {
             String key =
                     switch (entry.getKey()) {

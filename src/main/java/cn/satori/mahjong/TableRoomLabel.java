@@ -16,6 +16,8 @@ final class TableRoomLabel {
                     "国标中级",
                     "advanced",
                     "国标高级",
+                    "mcrpl",
+                    "国标 · MCRPL",
                     "majsoul",
                     "立直 · 雀魂规",
                     "tenhou",
