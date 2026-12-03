@@ -7,6 +7,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.ItemInteractionResult;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -23,7 +24,7 @@ import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.shapes.*;
 
-import org.jspecify.annotations.Nullable;
+import org.jetbrains.annotations.Nullable;
 
 public final class TableBlock extends BaseEntityBlock {
     public static final BooleanProperty LIT = BooleanProperty.create("lit");
@@ -64,10 +65,17 @@ public final class TableBlock extends BaseEntityBlock {
     }
 
     @Override
-    protected void affectNeighborsAfterRemoval(
-            BlockState state, ServerLevel level, BlockPos pos, boolean moving) {
-        super.affectNeighborsAfterRemoval(state, level, pos, moving);
-        TableAssembly.removed(level, center(pos, state), state.getValue(PART) == 4);
+    protected void onRemove(
+            BlockState state, Level level, BlockPos pos, BlockState newState, boolean moving) {
+        if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
+            if (state.getValue(PART) == 4 && level.getBlockEntity(pos) instanceof TableBlockEntity table) {
+                table.session.close();
+            }
+            super.onRemove(state, level, pos, newState, moving);
+            TableAssembly.removed(serverLevel, center(pos, state), state.getValue(PART) == 4);
+        } else {
+            super.onRemove(state, level, pos, newState, moving);
+        }
     }
 
     @Override
@@ -148,7 +156,7 @@ public final class TableBlock extends BaseEntityBlock {
     @Override
     protected void onExplosionHit(
             BlockState state,
-            ServerLevel level,
+            Level level,
             BlockPos pos,
             Explosion explosion,
             java.util.function.BiConsumer<ItemStack, BlockPos> dropConsumer) {
@@ -170,7 +178,7 @@ public final class TableBlock extends BaseEntityBlock {
     }
 
     @Override
-    protected InteractionResult useItemOn(
+    protected ItemInteractionResult useItemOn(
             ItemStack stack,
             BlockState state,
             Level level,
@@ -186,7 +194,7 @@ public final class TableBlock extends BaseEntityBlock {
                 level.playSound(null, pos, net.minecraft.sounds.SoundEvents.DYE_USE,
                         net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
             }
-            return InteractionResult.SUCCESS;
+            return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
         if (stack.is(net.minecraft.world.item.Items.WET_SPONGE)) {
             if (!level.isClientSide() && level.getBlockEntity(center) instanceof TableBlockEntity table) {
@@ -194,9 +202,9 @@ public final class TableBlock extends BaseEntityBlock {
                 level.playSound(null, pos, net.minecraft.sounds.SoundEvents.GENERIC_SPLASH,
                         net.minecraft.sounds.SoundSource.BLOCKS, 0.8f, 1.1f);
             }
-            return InteractionResult.SUCCESS;
+            return ItemInteractionResult.sidedSuccess(level.isClientSide());
         }
-        return InteractionResult.TRY_WITH_EMPTY_HAND;
+        return ItemInteractionResult.PASS_TO_DEFAULT_BLOCK_INTERACTION;
     }
 
     @Override

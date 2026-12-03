@@ -38,7 +38,7 @@ final class TileActionButton extends Button {
     public void playDownSound(net.minecraft.client.sounds.SoundManager sounds) {}
 
     @Override
-    protected void renderContents(GuiGraphics g, int x, int y, float delta) {
+    protected void renderWidget(GuiGraphics g, int x, int y, float delta) {
         boolean hover = active && isHoveredOrFocused();
         g.fill(getX(), getY(), getRight(), getBottom(), hover ? 0xC0234B40 : 0xA0101F1C);
         g.renderOutline(getX(), getY(), getWidth(), getHeight(), hover ? 0xFFE3C692 : 0x8864786B);

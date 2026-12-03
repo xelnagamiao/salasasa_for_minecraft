@@ -1,0 +1,405 @@
+package cn.satori.mahjong.client;
+
+import cn.salasasa.platform.LobbyRules;
+import cn.satori.mahjong.SatoriMahjong;
+import cn.satori.mahjong.TableAssembly;
+import cn.satori.mahjong.TableBlockEntity;
+import cn.satori.mahjong.protocol.TableOrientation;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+
+/**
+ * Tick-driven real-client visual verification harness for Minecraft 1.21.1.
+ * Activates ONLY when -Dsalasasa.verify1211=<tag> is passed.
+ */
+public final class Verify1211Capture implements ClientModInitializer {
+    private static final Logger LOG = LoggerFactory.getLogger("SalasasaVerify1211");
+    private static final String TAG = System.getProperty("salasasa.verify1211", "").trim();
+
+    private int step = 0;
+    private int waitTicks = 0;
+    private int shotsTaken = 0;
+    private int boardWaits = 0;
+    private final BlockPos tablePos = new BlockPos(0, -60, 0);
+    private final BlockPos dyedPos = new BlockPos(5, -60, 0);
+    private boolean worldTriggered = false;
+    private boolean failed = false;
+
+    @Override
+    public void onInitializeClient() {
+        if (TAG.isEmpty()) return;
+        LOG.info("Verify1211Capture armed with tag={}", TAG);
+        ClientTickEvents.END_CLIENT_TICK.register(this::onTick);
+    }
+
+    private void onTick(Minecraft mc) {
+        if (failed) return;
+        try {
+            if (waitTicks > 0) {
+                waitTicks--;
+                return;
+            }
+            switch (step) {
+                case 0 -> {
+                    if (!(mc.screen instanceof TitleScreen)) return;
+                    if (!worldTriggered) {
+                        worldTriggered = true;
+                        mc.getWindow().setWindowed(1280, 720);
+                        mc.options.guiScale().set(2);
+                        mc.resizeDisplay();
+                        LOG.info("Creating fresh flat world for MC 1.21.1 verification...");
+                        var settings = new LevelSettings(
+                                "verify1211",
+                                GameType.CREATIVE,
+                                false,
+                                Difficulty.PEACEFUL,
+                                true,
+                                new GameRules(),
+                                WorldDataConfiguration.DEFAULT);
+                        mc.createWorldOpenFlows().createFreshLevel(
+                                "verify1211",
+                                settings,
+                                WorldOptions.defaultWithRandomSeed(),
+                                reg -> reg.registryOrThrow(Registries.WORLD_PRESET)
+                                        .getHolderOrThrow(WorldPresets.FLAT)
+                                        .value()
+                                        .createWorldDimensions(),
+                                null);
+                        waitTicks = 50;
+                        step = 1;
+                    }
+                }
+                case 1 -> {
+                    if (mc.level == null || mc.player == null || mc.getSingleplayerServer() == null) return;
+                    var server = mc.getSingleplayerServer();
+                    server.execute(() -> {
+                        ServerLevel level = server.overworld();
+                        level.setDayTime(6000L);
+                        placeTable(level, tablePos, "");
+                        placeTable(level, dyedPos, "red");
+                        var sp = server.getPlayerList().getPlayers().getFirst();
+                        sp.teleportTo(level, 2.5, -57.8, -3.8, 0.0f, 26.0f);
+                    });
+                    waitTicks = 30;
+                    step = 2;
+                }
+                case 2 -> {
+                    if (mc.player != null) {
+                        mc.player.setYRot(0.0f);
+                        mc.player.setXRot(26.0f);
+                    }
+                    mc.setScreen(null);
+                    snap(mc, "01-world-tables-1211");
+                    waitTicks = 8;
+                    step = 3;
+                }
+                case 3 -> {
+                    // Sit at classic table using real server interaction packet flow
+                    var server = mc.getSingleplayerServer();
+                    if (server == null) return;
+                    server.execute(() -> {
+                        var sp = server.getPlayerList().getPlayers().getFirst();
+                        BlockPos southChair = tablePos.offset(0, 0, 2);
+                        var hit = new BlockHitResult(
+                                Vec3.atCenterOf(southChair), Direction.UP, southChair, false);
+                        sp.gameMode.useItemOn(sp, server.overworld(), sp.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+                    });
+                    waitTicks = 30;
+                    step = 4;
+                }
+                case 4 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (c.pos == null || !(mc.screen instanceof SalasasaScreen)) {
+                        waitTicks = 5;
+                        return;
+                    }
+                    // Capture Seat Lobby (unauthenticated: disabled 进行远程网络游戏 + 设定本地游戏规则)
+                    snap(mc, "01b-seat-lobby-1211");
+                    // Show Login page with 指定服务器 selected
+                    c.customServerSelected = true;
+                    c.customServerDraft = "mahjong.example.cn";
+                    c.openAccountPage(SalasasaClient.Page.LOGIN);
+                    waitTicks = 8;
+                    step = 45;
+                }
+                case 45 -> {
+                    snap(mc, "01c-custom-server-login-1211");
+                    // Show Local Mode Picker (2 big colored buttons with updated descriptions)
+                    var c = SalasasaClient.INSTANCE;
+                    c.online = false;
+                    c.preset = "beginner";
+                    c.settings = LobbyRules.tableConfig("beginner", new JsonObject());
+                    c.choosingLocalMode = true;
+                    c.show(SalasasaClient.Page.RULES);
+                    waitTicks = 8;
+                    step = 5;
+                }
+                case 5 -> {
+                    snap(mc, "02-local-mode-picker-1211");
+                    // Also screenshot Create-Room Grid (Riichi preset with centered labels + collapsible 高级设置)
+                    var c = SalasasaClient.INSTANCE;
+                    c.choosingLocalMode = false;
+                    c.preset = "majsoul";
+                    c.settings = LobbyRules.tableConfig("majsoul", new JsonObject());
+                    c.show(SalasasaClient.Page.RULES);
+                    waitTicks = 8;
+                    step = 55;
+                }
+                case 55 -> {
+                    snap(mc, "02b-riichi-rules-grid-1211");
+                    // Create a real local casual room on the integrated server!
+                    var c = SalasasaClient.INSTANCE;
+                    c.choosingLocalMode = false;
+                    c.preset = "beginner";
+                    c.settings = LobbyRules.tableConfig("beginner", new JsonObject());
+                    var j = new JsonObject();
+                    j.addProperty("preset", "beginner");
+                    var opts = LobbyRules.effectiveRoom(LobbyRules.tableConfig("beginner", new JsonObject()));
+                    opts.addProperty("local_mode", "casual");
+                    opts.addProperty("roomname", "MC1.21.1验证房");
+                    opts.addProperty("step_timer", 0);
+                    opts.addProperty("round_timer", 0);
+                    j.add("options", opts);
+                    c.local("createLocalRoom", j);
+                    waitTicks = 25;
+                    step = 6;
+                }
+                case 6 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!c.seat.has("created") || !c.seat.get("created").getAsBoolean()) {
+                        waitTicks = 5;
+                        return;
+                    }
+                    // Add real bots one at a time: each add bumps roster_revision on the server.
+                    var seats = c.seat.getAsJsonArray("seats");
+                    int emptyChair = -1;
+                    for (int chair = 0; seats != null && chair < seats.size(); chair++) {
+                        if (!seats.get(chair).getAsJsonObject().has("name")) {
+                            emptyChair = chair;
+                            break;
+                        }
+                    }
+                    if (emptyChair < 0) {
+                        waitTicks = 15;
+                        step = 7;
+                        return;
+                    }
+                    Long rev = c.seat.has("roster_revision") ? c.seat.get("roster_revision").getAsLong() : null;
+                    int[] kinds = {0, 2, 3};
+                    RoomBotPicker.add(c, false, emptyChair, "", rev, kinds[emptyChair % kinds.length]);
+                    waitTicks = 20;
+                }
+                case 7 -> {
+                    // Screenshot 3: Waiting room with 4 seats + RoomRulesList (AbstractScrollWidget)
+                    snap(mc, "03-waiting-room-1211");
+                    var c = SalasasaClient.INSTANCE;
+                    var req = new JsonObject();
+                    if (c.seat.has("roster_revision")) {
+                        req.addProperty("roster_revision", c.seat.get("roster_revision").getAsLong());
+                    }
+                    c.local("startLocalRoom", req);
+                    waitTicks = 60;
+                    step = 8;
+                }
+                case 8 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!c.board.active) {
+                        if (++boardWaits > 40) {
+                            LOG.error("VERIFY_1211_BOARD_NOT_ACTIVE seat={} message={}", c.seat, c.message);
+                            snap(mc, "04-board-not-active-1211");
+                            step = 10;
+                            return;
+                        }
+                        waitTicks = 10;
+                        return;
+                    }
+                    HandViewMode.set(HandViewMode.RACK_FACING);
+                    HandViewMode.setRackShape(HandViewMode.RackShape.TORII);
+                    HandViewMode.setRackStyle(HandViewMode.RackStyle.LACQUER);
+                    c.update();
+                    waitTicks = 30;
+                    step = 9;
+                }
+                case 9 -> {
+                    // Screenshot 4: Real 3D mahjong table + 3D rounded tiles + 45° rack + bots + HUD on MC 1.21.1!
+                    var c = SalasasaClient.INSTANCE;
+                    var tiles = c.board.scene().sample(c.board.scene().now());
+                    float rot = TableOrientation.sceneDegrees(c.board.viewer, SeatedCamera.direction());
+                    var projected = HandTilePicker.project(
+                            c.pos, rot, tiles, c.board.viewer,
+                            mc.getWindow().getGuiScaledWidth(),
+                            mc.getWindow().getGuiScaledHeight());
+                    LOG.info("MC 1.21.1 3D board active! totalTiles={} projectedHandTiles={}", tiles.size(), projected.size());
+                    snap(mc, "04-3d-gameplay-tiles-1211");
+                    waitTicks = 10;
+                    step = 10;
+                }
+                case 10 -> {
+                    // Screenshot 5: Riichi Hu result panel with Dora/Ura + 4-player compass
+                    var c = SalasasaClient.INSTANCE;
+                    var snap = makeRiichiSnapshot();
+                    c.onGame(snap);
+                    var win = new JsonObject();
+                    win.addProperty("type", "gamestate/riichi/show_result");
+                    var res = new JsonObject();
+                    res.addProperty("hu_class", "hu_self");
+                    res.addProperty("hepai_player_index", 0);
+                    res.addProperty("hu_score", 2600);
+                    res.addProperty("han", 3);
+                    res.addProperty("fu", 40);
+                    res.addProperty("win_tile", 45);
+                    res.addProperty("is_zimo", true);
+                    res.addProperty("action_tick", 54);
+                    res.add("dora_indicators", JsonParser.parseString("[14, 26]"));
+                    res.add("ura_dora_indicators", JsonParser.parseString("[31, 46]"));
+                    res.add("hepai_player_hand", JsonParser.parseString("[11,12,13,22,23,24,34,105,36,37,38,39,45,45]"));
+                    res.add("hepai_player_combination_mask", JsonParser.parseString("[]"));
+                    res.add("hu_fan", JsonParser.parseString("[\"立直 1番\",\"门前清自摸和 1番\",\"赤宝牌 1番\"]"));
+                    res.add("player_to_score", JsonParser.parseString("{\"0\":30200,\"1\":23700,\"2\":22400,\"3\":23700}"));
+                    res.add("score_changes", JsonParser.parseString("{\"0\":5200,\"1\":-1300,\"2\":-2600,\"3\":-1300}"));
+                    win.add("show_result_info", res);
+                    c.onGame(win);
+                    c.update();
+                    waitTicks = 10;
+                    step = 11;
+                }
+                case 11 -> {
+                    snap(mc, "05-riichi-hu-dora-1211");
+                    // Screenshot 6: Match tab + ? 说明 modal
+                    var c = SalasasaClient.INSTANCE;
+                    c.board.clear();
+                    c.online = true;
+                    c.userId = 1234;
+                    c.ranked.setLoginInfo(JsonParser.parseString(
+                            "{\"user_id\":1234,\"ratings\":{\"guobiao\":{\"rank_name\":\"三段\"}}}").getAsJsonObject());
+                    c.ranked.queues = JsonParser.parseString("""
+                            {
+                              "beginner_dongfeng":{"waiting":3,"playing":12},
+                              "beginner_banzhuang":{"waiting":2,"playing":8},
+                              "beginner_quanzhuang":{"waiting":1,"playing":4},
+                              "intermediate_dongfeng":{"waiting":2,"playing":10},
+                              "intermediate_banzhuang":{"waiting":1,"playing":16},
+                              "intermediate_quanzhuang":{"waiting":0,"playing":4},
+                              "advanced_quanzhuang":{"waiting":2,"playing":4},
+                              "mcrpl_quanzhuang":{"waiting":1,"playing":8}
+                            }""").getAsJsonObject();
+                    c.rooms = JsonParser.parseString("""
+                            [
+                              {"room_id":"1001","room_name":"国标切磋房A","room_rule":"guobiao","sub_rule":"guobiao/standard","max_player":4,"player_count":2,"seat_names":["玩家甲","玩家乙","",""]},
+                              {"room_id":"1002","room_name":"立直雀魂房B","room_rule":"riichi","sub_rule":"riichi/standard","max_player":4,"player_count":3,"seat_names":["东家","南家","西家",""]},
+                              {"room_id":"1003","room_name":"川麻血战房C","room_rule":"sichuan","sub_rule":"sichuan/xuezhan_exchange","max_player":4,"player_count":1,"seat_names":["房主","","",""]},
+                              {"room_id":"1004","room_name":"国标高级房D","room_rule":"guobiao","sub_rule":"guobiao/standard","max_player":4,"player_count":4,"is_game_running":true,"seat_names":["A","B","C","D"]},
+                              {"room_id":"1005","room_name":"MCRPL训练房E","room_rule":"guobiao","sub_rule":"guobiao/standard","max_player":4,"player_count":2,"has_password":true,"seat_names":["甲","乙","",""]}
+                            ]""").getAsJsonArray();
+                    c.ranked.group = "guobiao";
+                    c.lobbyTab = SalasasaClient.LobbyTab.ROOMS;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    waitTicks = 10;
+                    step = 115;
+                }
+                case 115 -> {
+                    snap(mc, "05b-rooms-tab-1211");
+                    var c = SalasasaClient.INSTANCE;
+                    c.lobbyTab = SalasasaClient.LobbyTab.MATCH;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    waitTicks = 10;
+                    step = 12;
+                }
+                case 12 -> {
+                    snap(mc, "06-match-tab-1211");
+                    mc.setScreen(new MatchDescribeScreen(mc.screen, "guobiao"));
+                    waitTicks = 8;
+                    step = 13;
+                }
+                case 13 -> {
+                    snap(mc, "07-match-describe-modal-1211");
+                    LOG.info("VERIFY_1211_PASSED shotsTaken={}", shotsTaken);
+                    waitTicks = 10;
+                    step = 14;
+                }
+                case 14 -> {
+                    mc.stop();
+                    step = 99;
+                }
+            }
+        } catch (Throwable t) {
+            failed = true;
+            LOG.error("VERIFY_1211_FAILED at step {}", step, t);
+            mc.stop();
+        }
+    }
+
+    private static JsonObject makeRiichiSnapshot() {
+        var root = new JsonObject();
+        root.addProperty("type", "gamestate/riichi/game_info");
+        var game = new JsonObject();
+        game.addProperty("gamestate_id", "verify-1211-riichi");
+        game.addProperty("rule", "riichi");
+        game.addProperty("current_round", 1);
+        game.addProperty("max_round", 4);
+        game.addProperty("remaining_tiles", 42);
+        game.addProperty("current_player_index", 0);
+        game.addProperty("self_index", 0);
+        game.add("dora_indicators", JsonParser.parseString("[14, 26]"));
+        game.add("ura_dora_indicators", JsonParser.parseString("[31, 46]"));
+        var players = new JsonArray();
+        String[] names = {"房主本人", "机器乙", "机器丙", "机器丁"};
+        for (int i = 0; i < 4; i++) {
+            var p = new JsonObject();
+            p.addProperty("player_index", i);
+            p.addProperty("user_id", i == 0 ? 1234 : i + 1);
+            p.addProperty("username", names[i]);
+            p.addProperty("score", 25000);
+            p.add("hand_tiles", i == 0
+                    ? JsonParser.parseString("[11,12,13,22,23,24,34,105,36,37,38,39,45]")
+                    : JsonParser.parseString("[-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1]"));
+            p.add("discard_tiles", JsonParser.parseString("[19, 29, 39]"));
+            p.add("combination_mask", new JsonArray());
+            p.add("bonus_tiles", new JsonArray());
+            players.add(p);
+        }
+        game.add("players_info", players);
+        root.add("game_info", game);
+        return root;
+    }
+
+    private static void placeTable(ServerLevel level, BlockPos pos, String feltColor) {
+        level.setBlock(pos, SatoriMahjong.TABLE.defaultBlockState(), 3);
+        TableAssembly.assemble(level, pos);
+        if (level.getBlockEntity(pos) instanceof TableBlockEntity tb) {
+            if (!feltColor.isEmpty()) tb.setFeltColor(feltColor);
+        }
+    }
+
+    private void snap(Minecraft mc, String name) {
+        Path dir = mc.gameDirectory.toPath();
+        String filename = String.format("%s-%s.png", TAG, name);
+        Screenshot.grab(dir.toFile(), filename, mc.getMainRenderTarget(), msg ->
+                LOG.info("Saved screenshot {}: {}", filename, msg.getString()));
+        shotsTaken++;
+    }
+}

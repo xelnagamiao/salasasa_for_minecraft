@@ -19,11 +19,10 @@ class SeatLobbyButton extends Button {
         this.role = role;
     }
 
-    @Override protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
+    @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
         if (style == SeatLobbyStyle.CURRENT) {
             if (active || role != Role.TRANSFER) {
-                renderDefaultSprite(g);
-                renderDefaultLabel(g.textRendererForWidget(this, GuiGraphics.HoveredTextEffects.NONE));
+                super.renderWidget(g, mx, my, dt);
                 return;
             }
             g.fill(getX(), getY(), getRight(), getBottom(), 0xff12191c);

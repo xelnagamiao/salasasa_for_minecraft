@@ -165,8 +165,8 @@ final class TableRackModel {
                         / 2;
         float tileCenterY = 1.003f + HandViewMode.RACK_LIFT + halfHeight;
 
-        int light = TileLighting.packedLight(lamp, up);
-        int overlay = TileLighting.packedOverlay(lamp);
+        int light = net.minecraft.client.renderer.LightTexture.FULL_BRIGHT;
+        int overlay = net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY;
         var bodyBuf = buffers.getBuffer(TableTileMaterial.furniture(style.bodyMat));
         var trimBuf = buffers.getBuffer(TableTileMaterial.furniture(style.trimMat));
         var gemBuf = mesh.minimalNoGem ? trimBuf : buffers.getBuffer(TableTileMaterial.furniture(style.gemMat));

@@ -353,11 +353,11 @@ final class SeatedTableScreen extends Screen implements TablePage {
                 int half = font.width(label) + 14;
                 g.fill(cx - half, cy - 7, cx + half, cy + 25, 0xB0122332);
                 g.renderOutline(cx - half, cy - 7, half * 2, 32, 0xCCD7B97C);
-                g.pose().pushMatrix();
-                g.pose().translate(cx, cy);
-                g.pose().scale(2f, 2f);
+                g.pose().pushPose();
+                g.pose().translate(cx, cy, 0);
+                g.pose().scale(2f, 2f, 1f);
                 g.drawCenteredString(font, label, 0, 0, 0xFFFFD7A0);
-                g.pose().popMatrix();
+                g.pose().popPose();
             }
         }
         if (!client.statusMessage().isBlank())
@@ -379,7 +379,7 @@ final class SeatedTableScreen extends Screen implements TablePage {
                                 client.view.viewerSeat, SeatedCamera.direction()));
         var center = SeatedCamera.center();
         var projected =
-                minecraft.gameRenderer.projectPointToScreen(
+                HandTilePicker.projectWorldPoint(
                         new net.minecraft.world.phys.Vec3(
                                 center.getX() + anchor.x,
                                 center.getY() + anchor.y,
@@ -456,7 +456,7 @@ final class SeatedTableScreen extends Screen implements TablePage {
         }
 
         @Override
-        protected void renderContents(GuiGraphics g, int x, int y, float delta) {
+        protected void renderWidget(GuiGraphics g, int x, int y, float delta) {
             boolean hover = isHoveredOrFocused() && active;
             g.fill(getX(), getY(), getRight(), getBottom(), hover ? 0xB3234B40 : 0x8C101F1C);
             g.renderOutline(
@@ -465,7 +465,7 @@ final class SeatedTableScreen extends Screen implements TablePage {
                     getWidth(),
                     getHeight(),
                     !active ? 0x50414B48 : hover ? 0xCFE3C692 : 0x8864786B);
-            renderDefaultLabel(g.textRendererForWidget(this, GuiGraphics.HoveredTextEffects.NONE));
+            renderString(g, net.minecraft.client.Minecraft.getInstance().font, active ? 0xFFF0E9D8 : 0xFF85918C);
         }
     }
 }

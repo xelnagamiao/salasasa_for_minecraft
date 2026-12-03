@@ -65,7 +65,7 @@ final class WaitingSeat extends Button {
     int chair() { return chair; }
     boolean host() { return host; }
 
-    @Override protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
+    @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
         var font = Minecraft.getInstance().font;
         int x = getX(), y = getY(), h = getHeight(), baseline = y + (h - (font.lineHeight - 1)) / 2;
         var surface = style.surface;

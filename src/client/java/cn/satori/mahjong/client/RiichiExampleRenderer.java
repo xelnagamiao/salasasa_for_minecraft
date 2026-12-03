@@ -49,9 +49,9 @@ final class RiichiExampleRenderer {
                 g.fill(tx - 2, ty - 2, tx + tile.width() + 2, ty + tile.height() + 2, 0xFF77E0C8);
             }
             if (tile.turned()) {
-                g.pose().pushMatrix();
-                g.pose().translate(tx + tile.width(), ty);
-                g.pose().rotate((float) (Math.PI / 2));
+                g.pose().pushPose();
+                g.pose().translate(tx + tile.width(), ty, 0);
+                g.pose().mulPose(com.mojang.math.Axis.ZP.rotation((float) (Math.PI / 2)));
                 GuiTile.draw(
                         g,
                         tile.id(),
@@ -59,7 +59,7 @@ final class RiichiExampleRenderer {
                         0,
                         RiichiExampleLayout.TILE_WIDTH,
                         RiichiExampleLayout.TILE_HEIGHT);
-                g.pose().popMatrix();
+                g.pose().popPose();
             } else GuiTile.draw(g, tile.id(), tx, ty, tile.width(), tile.height());
         }
         for (var label : example.layout.labels())

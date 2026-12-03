@@ -25,7 +25,7 @@ final class TableHelpButton extends Button {
     }
 
     @Override
-    protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float delta) {
+    protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
         int ink = isHoveredOrFocused() ? 0xFF75E6D0 : 0xFFF3EBDC;
         int cx = getX() + 12, cy = getY() + 12;
         for (int y = -11; y <= 11; y++) {

@@ -1,15 +1,14 @@
 {
-  "type": "minecraft:crafting_shaped",
+  "type": "minecraft:crafting_shapeless",
   "category": "misc",
-  "pattern": [
-    " S ",
-    "SLS",
-    " S "
+  "ingredients": [
+    {
+      "item": "satori_mahjong:table"
+    },
+    {
+      "item": "minecraft:redstone"
+    }
   ],
-  "key": {
-    "S": "#salasasa_for_minecraft:table_stairs",
-    "L": "#minecraft:logs"
-  },
   "result": {
     "id": "satori_mahjong:satori_table",
     "count": 1

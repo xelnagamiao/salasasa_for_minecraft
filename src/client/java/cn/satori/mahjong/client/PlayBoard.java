@@ -228,10 +228,11 @@ final class PlayBoard {
                         && round == number(j, "current_round", 0);
                 boolean opening = type.endsWith("/game_start") && !client.spectator && !exchanged;
                 boolean same = active && id.equals(text(j, "gamestate_id"));
-                int view = BoardPerspective.resolve(packet, client.online && !client.spectator ? client.userId : 0,
+                int view = BoardPerspective.resolve(packet,
+                        client.online && !client.spectator && client.library.table == null ? client.userId : 0,
                         same ? seats[viewer].original : -1, same ? viewer : 0);
                 String dealKey = text(j, "gamestate_id") + "#" + number(j, "current_round", 0);
-                boolean sameRound = same && round == number(j, "current_round", 0);
+                boolean sameRound = same && round == number(j, "current_round", 0) && client.library.table == null;
                 snapshot(j, continuing || sameRound, view);
                 if (continuing || sameRound) snapshot = false;
                 // Reconnect / ESC-reopen snapshots for the same round must NOT replay the opening deal animation.
@@ -370,7 +371,8 @@ final class PlayBoard {
                             ask,
                             "step_remaining_ms",
                             number(ask, "step_remaining", stepTime) * 1000);
-            actionDeadline = actionClockNow() + Math.max(0, main + extra) * 1_000_000L;
+            long totalMs = Math.max(0, main + extra);
+            actionDeadline = totalMs > 0 ? actionClockNow() + totalMs * 1_000_000L : 0L;
             tick = number(ask, "action_tick", tick);
             target = number(ask, "cut_tile", 0);
             choosingRiichi = false;
@@ -485,7 +487,8 @@ final class PlayBoard {
                     for (int i = 0; i < 4; i++) seats[i].score = number(scores, "" + i, seats[i].score);
             }
         }
-        if (snapshot
+        if (packet.has("game_info")
+                || snapshot
                 || !events.isEmpty()
                 || packet.has("do_action_info")
                 || packet.has("show_result_info")

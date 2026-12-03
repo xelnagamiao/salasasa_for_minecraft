@@ -7,7 +7,6 @@ import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -63,8 +62,8 @@ final class LobbyLibraryScreen extends Screen {
       var b =
           addRenderableWidget(new Button(rowsX, y, rowsWidth, 20, Component.literal(name),
               ignored -> library.enter(row), supplier -> supplier.get()) {
-            @Override protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
-              renderDefaultSprite(g);
+            @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+              g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
               g.drawString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 12),
                   getX() + 6, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                   active ? 0xfff3f0e8 : 0xffaeb4b7, false);
@@ -204,33 +203,35 @@ final class LobbyLibraryScreen extends Screen {
     }
     int toolsY = library.client.board.toolsY(width, height);
     boolean compact = PlayBoard.compactHud(width);
-    int step = compact ? 16 : 21;
-    var fold = button(Component.literal(library.toolsCollapsed ? "›" : "‹"), compact && !library.toolsCollapsed ? 47 : 4, toolsY, 16, () -> {
+    int h = compact ? 15 : 18;
+    int step = h + 2;
+    boolean expanded = !library.toolsCollapsed;
+    int expandedW = Math.min(width / 3, Math.max(58, java.util.stream.Stream.of("show_cuts", "open_hands", "hide_names")
+        .mapToInt(k -> font.width(label(k))).max().orElse(0) + 14));
+    int barWidth = expanded ? expandedW : (compact ? 18 : 22);
+    var fold = button(Component.literal(expanded ? "‹" : "›"), 4, toolsY, barWidth, () -> {
       library.toolsCollapsed = !library.toolsCollapsed;
       refresh();
     });
-    if (compact) fold.setHeight(15);
-    fold.setTooltip(Tooltip.create(label(library.toolsCollapsed ? "expand_tools" : "collapse_tools")));
-    if (!library.toolsCollapsed) {
-      replayTool("show_cuts", library.showDrawnDiscards, toolsY, () -> library.showDrawnDiscards = !library.showDrawnDiscards);
-      replayTool("open_hands", library.openHands, toolsY + step, () -> library.openHands = !library.openHands);
-      replayTool("hide_names", library.anonymous, toolsY + 2 * step, () -> library.anonymous = !library.anonymous);
-    }
+    fold.setHeight(h);
+    fold.setTooltip(Tooltip.create(label(expanded ? "collapse_tools" : "expand_tools")));
+    int ty = toolsY + step;
+    replayTool("show_cuts", "切", library.showDrawnDiscards, ty, barWidth, h, expanded, () -> library.showDrawnDiscards = !library.showDrawnDiscards);
+    ty += step;
+    replayTool("open_hands", "明", library.openHands, ty, barWidth, h, expanded, () -> library.openHands = !library.openHands);
+    ty += step;
+    replayTool("hide_names", "匿", library.anonymous, ty, barWidth, h, expanded, () -> library.anonymous = !library.anonymous);
   }
 
-  private void replayTool(String key, boolean enabled, int y, Runnable toggle) {
-    boolean compact = PlayBoard.compactHud(width);
-    int w = compact ? 42 : Math.min(width / 3, Math.max(58, java.util.stream.Stream.of("show_cuts", "open_hands", "hide_names")
-        .mapToInt(k -> font.width(label(k))).max().orElse(0) + 19));
-    var b = button(label(compact ? "short." + key : key), compact ? 4 : 21, y, w, () -> {
+  private void replayTool(String key, String shortGlyph, boolean enabled, int y, int w, int h, boolean expanded, Runnable toggle) {
+    Component caption = expanded ? label(key) : Component.literal(shortGlyph);
+    var b = button(caption, 4, y, w, () -> {
       toggle.run();
       library.renderFrame();
       refresh();
     });
-    if (compact) {
-      b.setHeight(15);
-      b.setTooltip(Tooltip.create(label(key)));
-    }
+    b.setHeight(h);
+    if (!expanded) b.setTooltip(Tooltip.create(label(key)));
     if (enabled) b.setMessage(b.getMessage().copy().withColor(0xffbc72));
   }
 
@@ -240,27 +241,27 @@ final class LobbyLibraryScreen extends Screen {
   }
 
   @Override
-  public boolean keyPressed(KeyEvent event) {
+  public boolean keyPressed(int key, int scanCode, int modifiers) {
     if (library.table != null) {
-      if (viewpointsOpen && event.key() == GLFW.GLFW_KEY_ESCAPE) {
+      if (viewpointsOpen && key == GLFW.GLFW_KEY_ESCAPE) {
         viewpointsOpen = false;
         refresh();
         return true;
       }
       if (!viewpointsOpen) {
-        if (event.key() == GLFW.GLFW_KEY_SPACE) {
+        if (key == GLFW.GLFW_KEY_SPACE) {
           library.togglePlay();
           return true;
         }
-        if (event.key() == GLFW.GLFW_KEY_LEFT || event.key() == GLFW.GLFW_KEY_RIGHT) {
-          int sign = event.key() == GLFW.GLFW_KEY_RIGHT ? 1 : -1;
-          boolean shift = (event.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0;
+        if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) {
+          int sign = key == GLFW.GLFW_KEY_RIGHT ? 1 : -1;
+          boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
           navigate(shift ? sign : 0, shift ? 0 : sign);
           return true;
         }
       }
     }
-    return super.keyPressed(event);
+    return super.keyPressed(key, scanCode, modifiers);
   }
 
   @Override

@@ -79,7 +79,8 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
         String stairTag = '#salasasa_for_minecraft:table_stairs'
         def recipe = parseJson(read('data/satori_mahjong/recipe/table.json'))
         require(recipe.type == 'minecraft:crafting_shaped' && recipe.category == 'misc' &&
-            recipe.pattern == [' S ', 'SPS', ' S '] && recipe.key == [S: stairTag, P: '#minecraft:planks'] &&
+            recipe.pattern == [' S ', 'SPS', ' S '] &&
+            recipe.key == [S: [tag: 'salasasa_for_minecraft:table_stairs'], P: [tag: 'minecraft:planks']] &&
             recipe.result == [id: tableId, count: 1], 'table survival recipe differs from the wooden cross')
         def stairs = parseJson(read('data/salasasa_for_minecraft/tags/item/table_stairs.json'))
         require(stairs.replace != true && stairs.values.toSet() == ['#minecraft:wooden_stairs', 'minecraft:bamboo_mosaic_stairs'].toSet(),

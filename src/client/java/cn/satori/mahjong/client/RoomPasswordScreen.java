@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -69,12 +68,12 @@ final class RoomPasswordScreen extends Screen {
 
     void refreshJoin() { join.active = !parent.c.waitingForRoomJoin() && !field.getValue().isEmpty(); }
 
-    @Override public boolean keyPressed(KeyEvent e) {
-        if (getFocused() == field && (e.key() == GLFW.GLFW_KEY_ENTER || e.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+    @Override public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (getFocused() == field && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
             submit();
             return true;
         }
-        return super.keyPressed(e);
+        return super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override public void onClose() { field.setValue(""); minecraft.setScreen(parent); }

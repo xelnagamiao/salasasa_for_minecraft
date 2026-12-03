@@ -9,8 +9,8 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallba
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.*;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
-import net.minecraft.client.renderer.entity.EntityRenderers;
 import net.minecraft.client.renderer.entity.NoopRenderer;
 
 public final class SatoriClient implements ClientModInitializer {
@@ -65,7 +65,7 @@ public final class SatoriClient implements ClientModInitializer {
                     var json = com.google.gson.JsonParser.parseString(packet.json()).getAsJsonObject();
                     if (json.has("salasasa")) SalasasaClient.INSTANCE.accept(packet, json);
                 });
-        EntityRenderers.register(SatoriMahjong.seatEntityType(), NoopRenderer::new);
+        EntityRendererRegistry.register(SatoriMahjong.seatEntityType(), NoopRenderer::new);
         ClientTickEvents.END_CLIENT_TICK.register(
                 client -> {
                     SalasasaClient.INSTANCE.tick();

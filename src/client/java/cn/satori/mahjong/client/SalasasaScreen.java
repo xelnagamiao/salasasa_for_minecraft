@@ -17,10 +17,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 
 import java.util.*;
 
 final class SalasasaScreen extends Screen {
+    static final WidgetSprites BUTTON_SPRITES = new WidgetSprites(
+            ResourceLocation.withDefaultNamespace("widget/button"),
+            ResourceLocation.withDefaultNamespace("widget/button_disabled"),
+            ResourceLocation.withDefaultNamespace("widget/button_highlighted"));
     private static final List<String> KEYS =
             List.of("beginner", "intermediate", "advanced", "mcrpl", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
     private static final List<String> NAMES =
@@ -42,6 +47,10 @@ final class SalasasaScreen extends Screen {
     private String draftName, draftPassword = "";
     private String ruleError = "";
     private boolean settingsOpen;
+    private boolean riichiAdvancedOpen;
+
+    boolean isRiichiAdvancedOpen() { return riichiAdvancedOpen; }
+    void toggleRiichiAdvanced() { riichiAdvancedOpen = !riichiAdvancedOpen; }
 
     SalasasaScreen(SalasasaClient state) {
         super(Component.literal("salasasa").withColor(0xffa500)
@@ -120,7 +129,8 @@ final class SalasasaScreen extends Screen {
             case SEAT -> seat();
             case LOGIN, REGISTER -> {
                 boolean signedIn = c.page == LOGIN && c.userId > 0;
-                int formHeight = c.page == REGISTER ? (7 * 22 + 16) : (4 * 22 + 16);
+                int extra = !signedIn && c.customServerSelected && !c.accountEnvironmentFixed() ? 22 : 0;
+                int formHeight = (c.page == REGISTER ? (7 * 22 + 16) : (4 * 22 + 16)) + extra;
                 y = Math.max(23, (height - formHeight + 14) / 2);
                 panelBottom = y + formHeight;
                 if (!signedIn) environmentButtons();
@@ -245,10 +255,28 @@ final class SalasasaScreen extends Screen {
         int bodyHeight = Math.min(215, height - header - 18);
         panelTop = (height - bodyHeight - header) / 2;
         int accountY = panelTop + panelInset;
+        // Vertically center "salasasa for minecraft" with the header buttons
         titleY = accountY + (seatButtonHeight - font.lineHeight) / 2 + 1;
         y = panelTop + header;
         panelBottom = y + bodyHeight;
         accountButton(SeatLobbyStyle.CURRENT, accountY);
+        if (!platform) {
+            boolean host = flag(c.seat, "host");
+            boolean locked = flag(c.seat, "playing") || flag(c.seat, "platformPlaying")
+                    || flag(c.seat, "publishing") || flag(c.seat, "publicRoom");
+            String editLabel = "更改本地游戏规则";
+            int editX = x + font.width(title) + 10;
+            int accountW = Math.min(w / 2, Math.max(82, font.width(c.accountLabel()) + 12));
+            int maxEditW = Math.max(60, (x + w - accountW - 6) - editX);
+            int editW = Math.min(maxEditW, font.width(editLabel) + 14);
+            var editBtn = seatButton(SeatLobbyStyle.CURRENT, SeatLobbyButton.Role.NORMAL, editLabel,
+                    editX, accountY, editW, this::editTableRules);
+            editBtn.active = host && !locked;
+            if (!editBtn.active) {
+                editBtn.setTooltip(Tooltip.create(Component.literal(
+                        !host ? tr("salasasa.ui.only_the_host_can_set_the_rules") : "对局或公开中无法修改规则")));
+            }
+        }
         waitingRoom.populate(this, platform, x, y, w, panelBottom);
     }
 
@@ -302,8 +330,10 @@ final class SalasasaScreen extends Screen {
         var configure = seatButton(style, SeatLobbyButton.Role.PRIMARY, tr("salasasa.ui.set_game_rules"), x, row, half, this::editTableRules);
         configure.active = flag(c.seat, "host");
         if (!configure.active) configure.setTooltip(Tooltip.create(Component.literal(tr("salasasa.ui.only_the_host_can_set_the_rules"))));
-        seatButton(style, SeatLobbyButton.Role.NORMAL, PlatformText.label(style.connectionLabel), x + half + 4, row,
+        var remote = seatButton(style, SeatLobbyButton.Role.NORMAL, tr("salasasa.ui.connect_to_server"), x + half + 4, row,
                 w - half - 4, () -> c.command("online"));
+        remote.active = c.userId > 0;
+        if (!remote.active) remote.setTooltip(Tooltip.create(Component.literal("需要登录后才能连接远程服务器")));
     }
 
     void previewLayout(SeatLobbyLayout layout) {
@@ -323,13 +353,20 @@ final class SalasasaScreen extends Screen {
     }
 
     private void environmentButtons() {
-        int half = w / 2;
-        environmentButton(SalasasaEnvironment.OFFICIAL, tr("salasasa.ui.remote_service"), 0, half - 2);
-        environmentButton(SalasasaEnvironment.LOCAL, tr("salasasa.ui.local_service"), half + 2, w - half - 2);
+        int gap = 4;
+        int third = (w - gap * 2) / 3;
+        environmentButton(SalasasaEnvironment.OFFICIAL, tr("salasasa.ui.remote_service"), 0, third);
+        boolean customSel = c.customServerSelected && !c.accountEnvironmentFixed()
+                || (c.accountEnvironmentFixed() && c.environment().isCustom());
+        var customBtn = row("指定服务器", third + gap, 0, third, c::selectCustomMode);
+        customBtn.active = !customSel && !c.accountEnvironmentFixed();
+        if (customSel) customBtn.setMessage(Component.literal("指定服务器").withColor(0xffffb65c));
+        environmentButton(SalasasaEnvironment.LOCAL, tr("salasasa.ui.local_service"), (third + gap) * 2, w - (third + gap) * 2);
     }
 
     private void environmentButton(SalasasaEnvironment environment, String label, int left, int width) {
-        boolean selected = c.environment() == environment;
+        boolean selected = !c.customServerSelected && java.util.Objects.equals(c.environment(), environment)
+                || (c.accountEnvironmentFixed() && java.util.Objects.equals(c.environment(), environment));
         var btn = row(label, left, 0, width, () -> c.selectEnvironment(environment));
         btn.active = !selected && !c.accountEnvironmentFixed();
         if (selected) btn.setMessage(Component.literal(label).withColor(0xffffb65c));
@@ -347,7 +384,12 @@ final class SalasasaScreen extends Screen {
             }
         }
         if (c.watchEnvironmentFixed()) return tr("salasasa.ui.spectated_table") + c.environmentLabel();
-        return c.environment() == SalasasaEnvironment.LOCAL ? tr("salasasa.ui.local_localhost_8081") : "salasasa.cn";
+        if (c.customServerSelected && !c.accountEnvironmentFixed()) {
+            return c.customServerDraft.isBlank() ? "指定服务器" : c.customServerDraft.strip();
+        }
+        var env = c.environment();
+        if (env.isLocal()) return tr("salasasa.ui.local_localhost_8081");
+        return env.displayHost();
     }
 
     private void rooms() {
@@ -377,7 +419,7 @@ final class SalasasaScreen extends Screen {
                                    Runnable action) {
         widget(new Button(bx, by, bw, bh, Component.literal(heading), b -> action.run(), n -> n.get()) {
             @Override
-            protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
+            protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
                 boolean hov = isHoveredOrFocused();
                 int gx = getX(), gy = getY(), gw = getWidth(), gh = getHeight();
                 g.fill(gx - 1, gy - 1, gx + gw + 1, gy + gh + 1, hov ? accent : border);
@@ -396,16 +438,16 @@ final class SalasasaScreen extends Screen {
 
     private void rules() {
         if (!c.online && c.choosingLocalMode) {
-            int bodyH = 186;
-            y = Math.max(28, (height - bodyH) / 2);
+            int bodyH = 206;
+            y = Math.max(24, (height - bodyH) / 2);
             panelBottom = y + bodyH;
             int gap = 12;
             int cardW = (w - gap) / 2;
-            int cardH = 136;
+            int cardH = 156;
             addModeCardButton(
                     x, y + 14, cardW, cardH,
                     "竞技模式",
-                    "用于给想要安心打牌的人使用，对局中牌桌将处于无敌状态，其他人看到的玩家手牌都将用白板代替",
+                    "提供给想要安心打牌的玩家使用，对局中牌桌将处于无敌状态，其他人看到的玩家手牌都将用白板代替，在凑够1~4位玩家以后，可以将房间公开到远程，实现不同MC服务器或者与客户端玩家的同台竞技。",
                     0xff1a2b42, 0xff223857, 0xff4678b4, 0xffffc468,
                     () -> {
                         c.settings.addProperty("local_mode", "competitive");
@@ -419,7 +461,7 @@ final class SalasasaScreen extends Screen {
             addModeCardButton(
                     x + cardW + gap, y + 14, w - cardW - gap, cardH,
                     "休闲模式",
-                    "在与服务器的朋友快乐玩耍时使用，没有时间限制，可以随时撤离牌桌和上桌，其他玩家也可也围观到大家的手牌",
+                    "和MC服务器的朋友快乐玩耍时使用，没有时间限制，可以随时撤离牌桌或上桌，其他玩家也可以围观到大家的手牌。",
                     0xff16332c, 0xff1e453b, 0xff3b9b7a, 0xff70ebb4,
                     () -> {
                         c.settings.addProperty("local_mode", "casual");
@@ -439,38 +481,58 @@ final class SalasasaScreen extends Screen {
         panelBottom = Math.min(height - 15, y + 300);
         int half = w / 2;
         rulePicker.populate(this, font, x, y, w);
+        // Initialize Unity-style conditional toggles: 复现牌山 (use_custom_seed) & 修改起和番 (custom_hepai_limit)
+        if (!c.settings.has("use_custom_seed")) {
+            String seedVal = str(c.settings, "random_seed", "0");
+            c.settings.addProperty("use_custom_seed", !seedVal.isBlank() && !seedVal.equals("0"));
+        }
+        boolean hasHepaiLimit = c.settings.has("hepai_limit");
+        if (hasHepaiLimit && !c.settings.has("custom_hepai_limit")) {
+            int defLimit = LobbyRules.isSichuanPreset(c.preset) ? 0 : 8;
+            c.settings.addProperty("custom_hepai_limit", c.settings.get("hepai_limit").getAsInt() != defLimit);
+        }
+        boolean customSeedOn = flag(c.settings, "use_custom_seed");
+        boolean customHepaiOn = hasHepaiLimit && flag(c.settings, "custom_hepai_limit");
+
         var options = new ArrayList<Option>();
+        var excluded = Set.of(
+                "type", "sub_rule", "password", "roomname", "gameround", "local_mode",
+                "show_moqie_hint", "use_custom_seed", "custom_hepai_limit", "random_seed", "hepai_limit");
         c.settings
                 .entrySet()
                 .forEach(
                         e -> {
-                            if (!RoomRuleSummary.showsOption(c.settings, e.getKey())) return;
-                            if (e.getKey().equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
+                            String key = e.getKey();
+                            if (excluded.contains(key)) return;
+                            if (!RoomRuleSummary.showsOption(c.settings, key)) return;
+                            if (key.equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
                             if (LobbyRules.isSichuanPreset(c.preset)
-                                    && Set.of("real_time", "tactical_grace_seconds", "show_moqie_hint").contains(e.getKey()))
+                                    && Set.of("real_time", "tactical_grace_seconds").contains(key))
                                 return;
-                            if (e.getValue().isJsonPrimitive()
-                                    && !Set.of(
-                                                    "type",
-                                                    "sub_rule",
-                                                    "password",
-                                                    "roomname",
-                                                    "gameround",
-                                                    "local_mode")
-                                            .contains(e.getKey()))
-                                options.add(basicOption(e.getKey()));
+                            if (e.getValue().isJsonPrimitive()) options.add(basicOption(key));
                         });
-        if ((c.preset.equals("majsoul") || c.preset.equals("tenhou")) && c.settings.has("detailed_config"))
-            for (var raw : LobbyRules.riichiOptions()) {
-                var o = raw.getAsJsonObject();
-                options.add(
-                        new Option(
-                                c.settings.getAsJsonObject("detailed_config"),
-                                str(o, "key", ""),
-                                PlatformText.label(str(o, "label", "")),
-                                o.getAsJsonArray("values"),
-                                o.getAsJsonArray("choices")));
+        // Unity-aligned conditional rows: 复现牌山 -> 随机种子; 修改起和番 -> 起和门槛
+        options.add(basicOption("use_custom_seed"));
+        if (customSeedOn) options.add(basicOption("random_seed"));
+        if (hasHepaiLimit) {
+            options.add(basicOption("custom_hepai_limit"));
+            if (customHepaiOn) options.add(basicOption("hepai_limit"));
+        }
+        if ((c.preset.equals("majsoul") || c.preset.equals("tenhou")) && c.settings.has("detailed_config")) {
+            options.add(new Option(c.settings, RoomRuleGrid.RIICHI_ADVANCED_KEY, "高级设置", null, null));
+            if (riichiAdvancedOpen) {
+                for (var raw : LobbyRules.riichiOptions()) {
+                    var o = raw.getAsJsonObject();
+                    options.add(
+                            new Option(
+                                    c.settings.getAsJsonObject("detailed_config"),
+                                    str(o, "key", ""),
+                                    PlatformText.label(str(o, "label", "")),
+                                    o.getAsJsonArray("values"),
+                                    o.getAsJsonArray("choices")));
+                }
             }
+        }
         int footer = panelBottom - 24;
         // Room name sits directly below 局制 (length row)
         int rnLabelW = font.width(tr("salasasa.ui.room_name")) + 6;
@@ -512,6 +574,9 @@ final class SalasasaScreen extends Screen {
                     () -> {
                         if (!validSeed()) return;
                         var j = LobbyRules.effectiveRoom(c.settings.deepCopy());
+                        if (!flag(j, "use_custom_seed")) j.addProperty("random_seed", "0");
+                        j.remove("use_custom_seed");
+                        j.remove("custom_hepai_limit");
                         j.addProperty("roomname", roomName.getValue());
                         j.addProperty("password", createPassword.getValue());
                         c.mixed.createFromLobby(c.preset, j);
@@ -542,6 +607,9 @@ final class SalasasaScreen extends Screen {
                         var j = new JsonObject();
                         j.addProperty("preset", c.preset);
                         var opts = LobbyRules.effectiveRoom(c.settings.deepCopy());
+                        if (!flag(opts, "use_custom_seed")) opts.addProperty("random_seed", "0");
+                        opts.remove("use_custom_seed");
+                        opts.remove("custom_hepai_limit");
                         opts.addProperty("roomname", roomName.getValue());
                         for (var pair :
                                 Map.of(
@@ -661,20 +729,19 @@ final class SalasasaScreen extends Screen {
             JsonObject owner, String key, String label, JsonArray values, JsonArray choices) {}
 
     @Override
-    public boolean mouseClicked(
-            net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (c.page == GAME && stickerPicker.click(this, event, doubleClick)) return true;
-        if (choices.click(this, event, doubleClick)) return true;
-        if (c.page == RULES && event.button() == 0 && ruleGrid.press(event.x(), event.y())) return true;
-        if (c.page == GAME && c.board.pointAtCurrentWait(event.x(), event.y(), width, height)) return true;
-        if (super.mouseClicked(event, doubleClick)) {
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (c.page == GAME && stickerPicker.click(this, mx, my, button)) return true;
+        if (choices.click(this, mx, my, button)) return true;
+        if (c.page == RULES && button == 0 && ruleGrid.press(mx, my)) return true;
+        if (c.page == GAME && c.board.pointAtCurrentWait(mx, my, width, height)) return true;
+        if (super.mouseClicked(mx, my, button)) {
             choices.focus(this);
             return true;
         }
         return c.page == GAME
                 && !c.spectator
-                && event.button() == 0
-                && c.board.clickHand(event.x(), event.y(), width, height);
+                && button == 0
+                && c.board.clickHand(mx, my, width, height);
     }
 
     @Override
@@ -686,15 +753,15 @@ final class SalasasaScreen extends Screen {
     }
 
     @Override
-    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
-        if (c.page == RULES && ruleGrid.drag(event.y())) return true;
-        return super.mouseDragged(event, dx, dy);
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (c.page == RULES && ruleGrid.drag(my)) return true;
+        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+    public boolean mouseReleased(double mx, double my, int button) {
         if (c.page == RULES && ruleGrid.release()) return true;
-        return super.mouseReleased(event);
+        return super.mouseReleased(mx, my, button);
     }
 
     EditBox optionField(int left, int top, int width, String label) {
@@ -715,21 +782,21 @@ final class SalasasaScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(net.minecraft.client.input.KeyEvent e) {
-        if (c.page == GAME && stickerPicker.key(this, e)) return true;
-        if (choices.key(this, e)) return true;
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (c.page == GAME && stickerPicker.key(this, key, scanCode, modifiers)) return true;
+        if (choices.key(this, key, scanCode, modifiers)) return true;
         if (c.page == SEAT && !flag(c.seat, "created") && c.seatLayout == SeatLobbyLayout.UNDER
-                && e.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_F7) {
+                && key == org.lwjgl.glfw.GLFW.GLFW_KEY_F7) {
             c.seatStyle = c.seatStyle.next();
             refresh();
             return true;
         }
-        if (c.page == SEAT && !flag(c.seat, "created") && e.key() == org.lwjgl.glfw.GLFW.GLFW_KEY_F6) {
+        if (c.page == SEAT && !flag(c.seat, "created") && key == org.lwjgl.glfw.GLFW.GLFW_KEY_F6) {
             previewLayout(c.seatLayout.next());
             return true;
         }
-        if ((c.page == LOGIN || c.page == REGISTER) && accountForm.key(this, e)) return true;
-        return super.keyPressed(e);
+        if ((c.page == LOGIN || c.page == REGISTER) && accountForm.key(this, key, scanCode, modifiers)) return true;
+        return super.keyPressed(key, scanCode, modifiers);
     }
 
     @Override
@@ -808,14 +875,27 @@ final class SalasasaScreen extends Screen {
             if (c.page == LOGIN && accountForm.isSignedInView()) {
                 g.fill(x, y + 6, x + w, y + 58, 0x55101c22);
                 g.drawString(font, "已登录：" + c.accountLabel() + "  (UID " + c.userId + ")", x + 8, y + 14, 0xffffd479, false);
-                String svc = c.environment() == SalasasaEnvironment.LOCAL ? "本地服务" : "远程服务";
+                var env = c.environment();
+                String svc = env.isLocal() ? "本地服务" : env.isCustom() ? "指定服务器" : "远程服务";
                 g.drawString(font, "当前服务：" + svc + " (" + destination() + ")", x + 8, y + 34, 0xff9ee8ff, false);
             } else if (c.page == LOGIN || c.page == REGISTER) {
-                List<String> fields = c.page == LOGIN ? List.of(tr("salasasa.ui.username"), tr("salasasa.ui.password")) : List.of(tr("salasasa.ui.email"), tr("salasasa.ui.username"), tr("salasasa.ui.password"), tr("salasasa.ui.confirm_password"));
+                boolean customMode = c.customServerSelected && !c.accountEnvironmentFixed();
+                List<String> fields = new ArrayList<>();
+                if (customMode) fields.add("服务器域名");
+                if (c.page == LOGIN) {
+                    fields.add(tr("salasasa.ui.username"));
+                    fields.add(tr("salasasa.ui.password"));
+                } else {
+                    fields.add(tr("salasasa.ui.email"));
+                    fields.add(tr("salasasa.ui.username"));
+                    fields.add(tr("salasasa.ui.password"));
+                    fields.add(tr("salasasa.ui.confirm_password"));
+                }
                 for (int i = 0; i < fields.size(); i++)
                     g.drawString(font, fields.get(i), x + 2, y + (i + 1) * 22 + 5, 0xffc9d5d4, false);
                 if (!accountForm.formError.isEmpty()) {
-                    int errY = c.page == REGISTER ? (y + 22 * 6 - 2) : (y + 22 * 3 - 2);
+                    int extraRow = customMode ? 1 : 0;
+                    int errY = c.page == REGISTER ? (y + 22 * (6 + extraRow) - 2) : (y + 22 * (3 + extraRow) - 2);
                     g.drawString(font, font.plainSubstrByWidth(accountForm.formError, w - 4), x + 2, errY, 0xffff7b7b, false);
                 }
             }
@@ -825,6 +905,7 @@ final class SalasasaScreen extends Screen {
             }
         }
         super.render(g, mx, my, t);
+        choices.render(g, mx, my, t);
         if (c.page == GAME && !stickerPicker.open()) c.board.renderHints(g, font, width, height, mx, my);
         if (!c.message.isBlank())
             g.drawString(

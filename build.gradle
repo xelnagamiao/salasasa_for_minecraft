@@ -3,10 +3,9 @@ plugins {
 }
 version = project.mod_version
 group = project.maven_group
-base { archivesName = 'salasasa-for-minecraft' }
+base { archivesName = 'salasasa_for_minecraft' }
 apply from: 'gradle/tile-assets.gradle'
 apply from: 'gradle/language-assets.gradle'
-apply from: 'gradle/distribution.gradle'
 
 repositories { mavenCentral() }
 loom {
@@ -32,8 +31,22 @@ dependencies {
 }
 processResources {
     inputs.property 'version', project.version
-    filesMatching('fabric.mod.json') { expand version: project.version }
+    inputs.property 'minecraft_version', project.minecraft_version
+    inputs.property 'loader_version', project.loader_version
+    inputs.property 'fabric_api_version', project.fabric_api_version
+    filesMatching('fabric.mod.json') {
+        expand(
+                version: project.version,
+                minecraft_version: project.minecraft_version,
+                loader_version: project.loader_version,
+                fabric_api_version: project.fabric_api_version
+        )
+    }
 }
+tasks.named('remapJar') {
+    archiveFileName = "salasasa_for_minecraft_${project.version}.jar"
+}
+apply from: 'gradle/distribution.gradle'
 java { sourceCompatibility = JavaVersion.VERSION_21; targetCompatibility = JavaVersion.VERSION_21; withSourcesJar() }
 tasks.withType(JavaCompile).configureEach { options.release = 21; options.encoding = 'UTF-8' }
 test { useJUnitPlatform(); systemProperty 'java.io.tmpdir', layout.buildDirectory.dir('tmp/test').get().asFile.absolutePath; doFirst { layout.buildDirectory.dir('tmp/test').get().asFile.mkdirs() } }
@@ -70,7 +83,7 @@ def dedicatedTestApi = configurations.create('dedicatedTestApi') {
     canBeConsumed = false
     transitive = false
 }
-dependencies.add(dedicatedTestApi.name, 'net.fabricmc.fabric-api:fabric-gametest-api-v1:3.1.27+4fc5413f3e')
+dependencies.add(dedicatedTestApi.name, fabricApi.module('fabric-gametest-api-v1', project.fabric_api_version))
 def serverWorldTestJar = tasks.register('serverWorldTestJar', Jar) {
     archiveClassifier = 'server-world-test'
     from(remapClientTestJar.flatMap { it.archiveFile }.map { zipTree(it) }) {
@@ -197,4 +210,22 @@ tasks.register('runDistributionServerPreflight', net.fabricmc.loom.task.prod.Ser
             throw new GradleException("The dedicated-server preflight did not pass. Check ${directory}/logs/latest.log.")
         }
     }
+}
+
+// Lightweight 1.21.1 visual capture mod (excluded from production universal JAR).
+sourceSets {
+    verify1211 {
+        compileClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.compileClasspath
+        runtimeClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.runtimeClasspath
+    }
+}
+def verify1211Jar = tasks.register('verify1211Jar', Jar) {
+    archiveClassifier = 'verify1211-dev'
+    from sourceSets.verify1211.output
+}
+tasks.register('remapVerify1211Jar', net.fabricmc.loom.task.RemapJarTask) {
+    inputFile = verify1211Jar.flatMap { it.archiveFile }
+    addNestedDependencies = false
+    archiveClassifier = 'verify1211'
+    classpath.from sourceSets.verify1211.compileClasspath
 }

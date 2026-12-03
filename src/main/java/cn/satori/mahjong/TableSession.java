@@ -81,7 +81,7 @@ public final class TableSession implements AutoCloseable {
                 && previous.target.equals(player.getUUID())
                 && System.nanoTime() - previous.issuedAt < SECOND) return;
         stopWatching(p.getUUID());
-        var grant = new LocalSpectatorGrant(player.getUUID(), player.getGameProfile().name());
+        var grant = new LocalSpectatorGrant(player.getUUID(), player.getGameProfile().getName());
         watches.put(p.getUUID(), grant);
         send(p, "localWatch", grant.challenge(), true);
     }
@@ -114,7 +114,7 @@ public final class TableSession implements AutoCloseable {
         var ticket = data.get("ticket").getAsString();
         if (!grant.nonce.equals(nonce) || !ticket.matches("[A-Za-z0-9_-]{43}")) return;
         var environment = environmentOf(data);
-        if (environment == null || grant.issuer != null && grant.issuer != environment) return;
+        if (environment == null || grant.issuer != null && !java.util.Objects.equals(grant.issuer, environment)) return;
         grant.checking = true;
         var server = ((ServerLevel) table.getLevel()).getServer();
         grant.verify(ticket, environment)
@@ -218,7 +218,7 @@ public final class TableSession implements AutoCloseable {
             var p = live.get(i);
             var s = new JsonObject();
             if (p != null) {
-                s.addProperty("name", p.getGameProfile().name());
+                s.addProperty("name", p.getGameProfile().getName());
                 s.addProperty("ready", ready.contains(p.getUUID()));
                 if (p == player) j.addProperty("myChair", i);
             } else if (!mixed.published() && bots.containsKey(i)) {
@@ -728,7 +728,7 @@ public final class TableSession implements AutoCloseable {
         for (int chair = 3; chair >= 0; chair--) {
             var p = live.get(chair);
             if (p != null) {
-                names.put(p.getUUID(), p.getGameProfile().name());
+                names.put(p.getUUID(), p.getGameProfile().getName());
                 matchSeats.put(p.getUUID(), chair);
             } else {
                 var bot = bots.get(chair);
@@ -804,7 +804,7 @@ public final class TableSession implements AutoCloseable {
         if (!(table.getLevel() instanceof ServerLevel level)) return;
         var chunk = new net.minecraft.world.level.ChunkPos(table.getBlockPos());
         if (RUNNING.stream().noneMatch(other -> other.sameChunk(level, chunk)))
-            level.getChunkSource().addTicketWithRadius(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2);
+            level.getChunkSource().addRegionTicket(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2, chunk);
         RUNNING.add(this);
     }
 
@@ -818,7 +818,7 @@ public final class TableSession implements AutoCloseable {
         var chunk = new net.minecraft.world.level.ChunkPos(table.getBlockPos());
         if (RUNNING.stream().noneMatch(other -> other.sameChunk(level, chunk)))
             level.getChunkSource()
-                    .removeTicketWithRadius(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2);
+                    .removeRegionTicket(SatoriMahjong.LOCAL_MATCH_TICKET, chunk, 2, chunk);
     }
 
     /**

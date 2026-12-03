@@ -61,6 +61,8 @@ final class SalasasaClient {
             new ClientEnvironmentPreference(FabricLoader.getInstance().getConfigDir());
     private final AccountVault vault = new AccountVault(FabricLoader.getInstance().getConfigDir());
     private SalasasaEnvironment preferredEnvironment = preference.load();
+    boolean customServerSelected = preferredEnvironment.isCustom();
+    String customServerDraft = preferredEnvironment.isCustom() ? preferredEnvironment.displayHost() : "";
     private SalasasaEnvironment sessionEnvironment;
     private SalasasaEnvironment watchEnvironment;
     private String localWatchGrant;
@@ -142,15 +144,35 @@ final class SalasasaClient {
     }
 
     String environmentLabel() {
-        return environment() == SalasasaEnvironment.LOCAL ? tr("salasasa.ui.local_service") : tr("salasasa.ui.official_service");
+        var env = environment();
+        if (env.isLocal()) return tr("salasasa.ui.local_service");
+        if (env.isCustom()) return "指定服务器 (" + env.displayHost() + ")";
+        return tr("salasasa.ui.official_service");
+    }
+
+    void selectCustomMode() {
+        if (accountEnvironmentFixed()) return;
+        if (!customServerSelected) {
+            if (flag(seat, "bound") && !spectator) command("clearSeatAccount");
+            resetConnection();
+            board.clear();
+            customServerSelected = true;
+            message = "";
+            show(page);
+        }
     }
 
     void selectEnvironment(SalasasaEnvironment selected) {
-        if (accountEnvironmentFixed() || preferredEnvironment == selected) return;
+        if (accountEnvironmentFixed()) return;
+        boolean changed = !java.util.Objects.equals(preferredEnvironment, selected)
+                || customServerSelected != selected.isCustom();
+        if (!changed) return;
         if(flag(seat,"bound") && !spectator) command("clearSeatAccount");
         resetConnection();
         board.clear();
         preferredEnvironment = selected;
+        customServerSelected = selected.isCustom();
+        if (selected.isCustom()) customServerDraft = selected.displayHost();
         message = "";
         try {
             preference.save(selected);
@@ -159,6 +181,22 @@ final class SalasasaClient {
         }
         // New widgets discard credentials entered for the previous destination.
         show(page);
+    }
+
+    /** Apply a custom server environment right before authenticating without rebuilding the form. */
+    void applyCustomEnvironmentForAuth(SalasasaEnvironment selected) {
+        if (accountEnvironmentFixed()) return;
+        if (!java.util.Objects.equals(preferredEnvironment, selected)) {
+            if (flag(seat, "bound") && !spectator) command("clearSeatAccount");
+            resetConnection();
+            board.clear();
+            preferredEnvironment = selected;
+            try {
+                preference.save(selected);
+            } catch (java.io.IOException ignored) {}
+        }
+        customServerSelected = true;
+        customServerDraft = selected.displayHost();
     }
 
     void openAccountPage(Page next) {
@@ -293,7 +331,7 @@ final class SalasasaClient {
                 watchName = "";
                 var target = body.getAsString();
                 var issuer = SalasasaEnvironment.fromId(str(j, "environment", "official"));
-                if (socket != null && (sessionEnvironment != issuer.orElse(null)
+                if (socket != null && (!java.util.Objects.equals(sessionEnvironment, issuer.orElse(null))
                         || pending || (!watch.isEmpty() && !watch.equals(target)))) {
                     resetConnection();
                     board.clear();
@@ -369,7 +407,7 @@ final class SalasasaClient {
     void authenticate(JsonObject credentials) {
         if (pending) return;
         String name=str(credentials,"username","");
-        if (userId > 0 && "login".equals(str(credentials,"type","")) && sessionEnvironment == environment()
+        if (userId > 0 && "login".equals(str(credentials,"type","")) && java.util.Objects.equals(sessionEnvironment, environment())
                 && sessionName.equalsIgnoreCase(name)) {
             var saved = savedAccount();
             if (saved != null && saved.name().equalsIgnoreCase(name)
@@ -587,7 +625,8 @@ final class SalasasaClient {
             if (spectator && localWatchGrant == null) {
                 board.clear();
                 watch = "";
-                show(Page.WATCH);
+                spectator = false;
+                show(online ? Page.ROOMS : Page.WATCH);
             }
         } else if (str(j, "message", "").equals("reconnect_ask") && online && !spectator) {
             show(Page.RECONNECT);
@@ -669,7 +708,7 @@ final class SalasasaClient {
     }
 
     void watchRemote() {
-        if (sessionEnvironment != watchEnvironment || userId == 0) return;
+        if (!java.util.Objects.equals(sessionEnvironment, watchEnvironment) || userId == 0) return;
         var target = watch.split("/", 2);
         if (target.length == 2)
             send(SalasasaProtocol.watchSeat(Integer.parseInt(target[0]), target[1]));

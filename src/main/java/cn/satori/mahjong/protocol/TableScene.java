@@ -346,21 +346,30 @@ public final class TableScene {
                 && (firstDiscardPassed || now >= frame.motion().endsAt() - 20_000_000L))
             firstDiscardShownAt = now;
         if (frame != null && !(frame == firstDiscard && firstDiscardPassed)) {
-            // Check if multiple frames are simultaneously active (e.g. Seat A discarding while Seat B draws)
-            List<Frame> concurrent = null;
+            // Collect all frames that have already started (including faster frames that already
+            // finished while an earlier frame at the head of the queue is still tidying its hand).
+            // Using the latest started frame as `base` prevents drawn wall tiles from flashing back
+            // into the wall while a previous player's discard/tidy animation finishes.
+            List<Frame> started = null;
             for (Frame candidate : queue) {
-                if (candidate.motion().startsAt() <= now && candidate.motion().endsAt() > now) {
-                    if (concurrent == null) concurrent = new ArrayList<>(2);
-                    concurrent.add(candidate);
+                if (candidate.motion().startsAt() <= now) {
+                    if (started == null) started = new ArrayList<>(2);
+                    started.add(candidate);
                 }
             }
-            if (concurrent != null && concurrent.size() > 1) {
+            if (started != null && started.size() > 1) {
                 UnaryOperator<Tile> op = transform == null ? UnaryOperator.identity() : transform;
-                Frame latest = concurrent.getLast();
-                List<Tile> base = latest.motion().sample(now, op);
+                Frame latest = started.getLast();
+                List<Tile> base = now >= latest.motion().endsAt()
+                        ? (transform == null ? latest.motion().target()
+                                : latest.motion().target().stream().map(op).toList())
+                        : latest.motion().sample(now, op);
                 Map<String, Tile> overlays = new LinkedHashMap<>();
-                for (int i = 0; i < concurrent.size() - 1; i++) {
-                    overlays.putAll(concurrent.get(i).motion().activeMovingTiles(now, op));
+                for (int i = 0; i < started.size() - 1; i++) {
+                    Frame earlier = started.get(i);
+                    if (earlier.motion().endsAt() > now) {
+                        overlays.putAll(earlier.motion().activeMovingTiles(now, op));
+                    }
                 }
                 if (!overlays.isEmpty()) {
                     List<Tile> merged = new ArrayList<>(base.size());

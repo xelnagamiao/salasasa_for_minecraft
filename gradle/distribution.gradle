@@ -65,7 +65,7 @@ def writeInventory = tasks.register('writeDistributionInventory') {
 
 def stage = tasks.register('assembleDistribution', Sync) {
     group = 'distribution'
-    description = 'Stage and verify the Fabric JAR, portable Modrinth pack and dedicated-server configuration.'
+    description = 'Stage and verify the Fabric universal JAR, portable Modrinth pack and dedicated-server configuration.'
     dependsOn writeInventory
     from(releaseJar)
     from(pack.flatMap { it.archiveFile })

@@ -117,7 +117,7 @@ final class HostedTableBridge {
                 (seat, p) -> {
                     var row = new JsonObject();
                     row.addProperty("player_id", p.getUUID().toString());
-                    row.addProperty("name", p.getGameProfile().name());
+                    row.addProperty("name", p.getGameProfile().getName());
                     row.addProperty("seat", seat);
                     rows.add(row);
                 });

@@ -6,12 +6,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
-/** An anchored choice list inside the current room or rule screen. */
+/**
+ * An anchored choice list inside the current room or rule screen.
+ * Popup items are rendered in a dedicated top-most pass so they always appear above
+ * all underlying buttons, labels, and rule grids.
+ */
 final class RoomChoiceMenu {
     record Choice(String label, Runnable select) {}
 
@@ -19,6 +21,7 @@ final class RoomChoiceMenu {
     private List<Choice> entries = List.of();
     private Button anchor;
     private int highlighted;
+    private int boxX, boxY, boxW, boxH;
 
     boolean open() { return anchor != null; }
 
@@ -29,7 +32,13 @@ final class RoomChoiceMenu {
 
     Button button(SalasasaScreen screen, String label, String compactLabel, int x, int y, int width,
                   List<Choice> choices, int selected) {
-        var button = new Anchor(x, y, width, label, compactLabel, b -> open(screen, b, choices, selected));
+        return button(screen, label, compactLabel, x, y, width, 19, choices, selected, false);
+    }
+
+    Button button(SalasasaScreen screen, String label, String compactLabel, int x, int y, int width, int height,
+                  List<Choice> choices, int selected, boolean upward) {
+        var button = new Anchor(x, y, width, height, label, compactLabel, upward,
+                b -> open(screen, b, choices, selected, upward));
         button.active = !choices.isEmpty();
         button.setTooltip(Tooltip.create(Component.literal(label)));
         return screen.widget(button);
@@ -37,12 +46,18 @@ final class RoomChoiceMenu {
 
     private static final class Anchor extends Button {
         private final String compactLabel;
-        Anchor(int x, int y, int width, String label, String compactLabel, OnPress action) {
-            super(x, y, width, 19, Component.literal(label), action, DEFAULT_NARRATION);
+        private final boolean upward;
+
+        Anchor(int x, int y, int width, int height, String label, String compactLabel, boolean upward, OnPress action) {
+            super(x, y, width, height, Component.literal(label), action, DEFAULT_NARRATION);
             this.compactLabel = compactLabel;
+            this.upward = upward;
         }
-        @Override protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
-            renderDefaultSprite(g);
+
+        @Override
+        protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+            g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()),
+                    getX(), getY(), getWidth(), getHeight());
             var font = Minecraft.getInstance().font;
             int textWidth = Math.max(1, getWidth() - 18);
             String caption = getMessage().getString();
@@ -52,13 +67,19 @@ final class RoomChoiceMenu {
             int color = active ? 0xffffffff : 0xffa0a0a0;
             g.drawString(font, caption, getX() + 5, getY() + (getHeight() - font.lineHeight) / 2 + 1, color);
             int cx = getRight() - 7, cy = getY() + getHeight() / 2;
-            g.fill(cx - 2, cy - 1, cx + 3, cy, color);
-            g.fill(cx - 1, cy, cx + 2, cy + 1, color);
-            g.fill(cx, cy + 1, cx + 1, cy + 2, color);
+            if (upward) {
+                g.fill(cx, cy - 2, cx + 1, cy - 1, color);
+                g.fill(cx - 1, cy - 1, cx + 2, cy, color);
+                g.fill(cx - 2, cy, cx + 3, cy + 1, color);
+            } else {
+                g.fill(cx - 2, cy - 1, cx + 3, cy, color);
+                g.fill(cx - 1, cy, cx + 2, cy + 1, color);
+                g.fill(cx, cy + 1, cx + 1, cy + 2, color);
+            }
         }
     }
 
-    private void open(SalasasaScreen screen, Button source, List<Choice> choices, int selected) {
+    private void open(SalasasaScreen screen, Button source, List<Choice> choices, int selected, boolean preferUpward) {
         close(screen);
         anchor = source;
         entries = choices;
@@ -68,15 +89,37 @@ final class RoomChoiceMenu {
                 .mapToInt(c -> font.width(c.label()) + 14).max().orElse(20)));
         int x = Math.clamp(anchor.getX(), 3, screen.width - width - 3);
         int height = choices.size() * 20;
-        int y = anchor.getBottom() + 1;
-        if (y + height > screen.height - 2) y = Math.max(2, anchor.getY() - height - 1);
+        int y = preferUpward ? anchor.getY() - height - 1 : anchor.getBottom() + 1;
+        if (!preferUpward && y + height > screen.height - 2) y = Math.max(2, anchor.getY() - height - 1);
+        if (preferUpward && y < 2) y = Math.min(screen.height - height - 2, anchor.getBottom() + 1);
+        boxX = x;
+        boxY = y;
+        boxW = width;
+        boxH = height;
         for (Choice choice : choices) {
-            var b = screen.button(choice.label(), x, y, width, () -> select(screen, choice));
+            var b = Button.builder(Component.literal(choice.label()), ignored -> select(screen, choice))
+                    .bounds(x, y, width, 19)
+                    .build();
             if (items.size() == selected) b.setMessage(Component.literal(choice.label()).withColor(0xffb65c));
             items.add(b);
             y += 20;
         }
         focus(screen);
+    }
+
+    /** Render the open popup above every other screen widget and label. */
+    void render(GuiGraphics g, int mx, int my, float dt) {
+        if (!open()) return;
+        g.pose().pushPose();
+        g.pose().translate(0, 0, 200);
+        g.fill(boxX - 2, boxY - 2, boxX + boxW + 2, boxY + boxH + 1, 0xf2111d24);
+        g.renderOutline(boxX - 2, boxY - 2, boxW + 4, boxH + 3, 0xffd9a75a);
+        for (int i = 0; i < items.size(); i++) {
+            var item = items.get(i);
+            item.setFocused(i == highlighted);
+            item.render(g, mx, my, dt);
+        }
+        g.pose().popPose();
     }
 
     void focus(SalasasaScreen screen) {
@@ -90,31 +133,29 @@ final class RoomChoiceMenu {
 
     void close(SalasasaScreen screen) {
         if (!open()) return;
-        for (var item : items) screen.removeChoice(item);
         items.clear();
         entries = List.of();
         if (screen.children().contains(anchor)) screen.setFocused(anchor);
         anchor = null;
     }
 
-    boolean click(SalasasaScreen screen, MouseButtonEvent event, boolean doubleClick) {
+    boolean click(SalasasaScreen screen, double mx, double my, int button) {
         if (!open()) return false;
         for (Button item : List.copyOf(items)) {
-            if (event.button() == 0 && item.isMouseOver(event.x(), event.y()))
-                return item.mouseClicked(event, doubleClick);
+            if (button == 0 && item.isMouseOver(mx, my))
+                return item.mouseClicked(mx, my, button);
         }
         close(screen);
         return true;
     }
 
-    boolean key(SalasasaScreen screen, KeyEvent event) {
+    boolean key(SalasasaScreen screen, int key, int scanCode, int modifiers) {
         if (!open()) return false;
-        int key = event.key();
         if (key == GLFW.GLFW_KEY_ESCAPE) close(screen);
         else if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER || key == GLFW.GLFW_KEY_SPACE)
             select(screen, entries.get(highlighted));
         else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_TAB) {
-            int step = key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_TAB && (event.modifiers() & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1;
+            int step = key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_TAB && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1;
             highlighted = Math.floorMod(highlighted + step, items.size());
             focus(screen);
         }

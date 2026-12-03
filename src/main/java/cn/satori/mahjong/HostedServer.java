@@ -61,7 +61,7 @@ public final class HostedServer implements AutoCloseable {
                 var dimension =
                         net.minecraft.resources.ResourceKey.create(
                                 net.minecraft.core.registries.Registries.DIMENSION,
-                                net.minecraft.resources.Identifier.parse(entry.dimension()));
+                                net.minecraft.resources.ResourceLocation.parse(entry.dimension()));
                 tables.put(
                         entry.id(),
                         new HostedTableBridge(
@@ -118,7 +118,7 @@ public final class HostedServer implements AutoCloseable {
             directory.put(
                     new HostedTableDirectory.Entry(
                             id,
-                            dimension.identifier().toString(),
+                            dimension.location().toString(),
                             pos.getX(),
                             pos.getY(),
                             pos.getZ()));

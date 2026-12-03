@@ -3,40 +3,19 @@ package cn.satori.mahjong.client;
 import cn.satori.mahjong.SatoriMahjong;
 import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.TileContactShadow;
-import cn.satori.mahjong.protocol.TileLens;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.mojang.blaze3d.vertex.VertexFormat;
 
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.client.renderer.rendertype.RenderSetup;
-import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /** Soft contact darkening on the real tabletop, respecting the world's depth buffer. */
 final class TableTileShadows {
     static final RenderType TYPE =
-            RenderType.create(
-                    "satori_tile_contacts",
-                    RenderSetup.builder(
-                                    RenderPipeline.builder(
-                                                    RenderPipelines.MATRICES_PROJECTION_SNIPPET)
-                                            .withLocation(
-                                                    SatoriMahjong.id("pipeline/tile_contacts"))
-                                            .withVertexShader(SatoriMahjong.id("core/tile_contacts"))
-                                            .withFragmentShader(
-                                                    SatoriMahjong.id("core/tile_contacts"))
-                                            .withVertexFormat(
-                                                    DefaultVertexFormat.NEW_ENTITY,
-                                                    VertexFormat.Mode.QUADS)
-                                            .withBlend(BlendFunction.TRANSLUCENT)
-                                            .withDepthWrite(false)
-                                            .withCull(false)
-                                            .build())
-                            .createRenderSetup());
+            RenderType.entityTranslucent(
+                    SatoriMahjong.id("textures/block/furniture/ivory.png"));
 
     static void render(TableScene.Tile tile, PoseStack pose, MultiBufferSource buffers) {
         var shadow = TileContactShadow.footprint(tile);
@@ -50,10 +29,10 @@ final class TableTileShadows {
         float[] zs = {bounds.minZ(), bounds.maxZ(), bounds.maxZ(), bounds.minZ()};
         for (int i = 0; i < 4; i++) {
             vertices.addVertex(matrix, xs[i], TileContactShadow.SURFACE, zs[i])
-                    .setColor(0, 0, 0, bounds.opacity())
-                    .setUv(i < 2 ? 0 : 1, i == 0 || i == 3 ? 0 : 1)
-                    .setOverlay(0)
-                    .setLight(TileLens.of(tile).packed())
+                    .setColor(0, 0, 0, bounds.opacity() * 0.65f)
+                    .setUv(.5f, .5f)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
         }
         pose.popPose();

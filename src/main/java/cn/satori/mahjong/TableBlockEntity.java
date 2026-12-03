@@ -83,10 +83,10 @@ public final class TableBlockEntity extends BlockEntity {
     }
 
     @Override
-    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-        if (level instanceof net.minecraft.server.level.ServerLevel serverLevel)
+    public void setRemoved() {
+        if (level instanceof net.minecraft.server.level.ServerLevel)
             session.close();
-        super.preRemoveSideEffects(pos, state);
+        super.setRemoved();
     }
 
     public void setBuilder(UUID id) {
@@ -106,8 +106,8 @@ public final class TableBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void saveAdditional(ValueOutput output) {
-        super.saveAdditional(output);
+    protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
+        super.saveAdditional(output, registries);
         output.putString("game_id", gameId);
         output.putString("builder", builder);
         output.putString("cloud_table_id", cloudTable.toString());
@@ -115,15 +115,20 @@ public final class TableBlockEntity extends BlockEntity {
     }
 
     @Override
-    protected void loadAdditional(ValueInput input) {
-        super.loadAdditional(input);
-        roomLabel = input.getStringOr("room_label", "");
-        gameId = input.getStringOr("game_id", "");
-        builder = input.getStringOr("builder", "");
-        cloudTable = UUID.fromString(input.getStringOr("cloud_table_id", cloudTable.toString()));
-        onlineProtected = input.getBooleanOr("online_protected", false);
-        feltColor = input.getStringOr("felt_color", "");
-        botSeats = input.getIntOr("bot_seats", 0);
+    protected void loadAdditional(CompoundTag input, HolderLookup.Provider registries) {
+        super.loadAdditional(input, registries);
+        roomLabel = input.contains("room_label") ? input.getString("room_label") : "";
+        gameId = input.contains("game_id") ? input.getString("game_id") : "";
+        builder = input.contains("builder") ? input.getString("builder") : "";
+        String savedCloud = input.contains("cloud_table_id") ? input.getString("cloud_table_id") : "";
+        if (!savedCloud.isEmpty()) {
+            try {
+                cloudTable = UUID.fromString(savedCloud);
+            } catch (IllegalArgumentException ignored) {}
+        }
+        onlineProtected = input.getBoolean("online_protected");
+        feltColor = input.contains("felt_color") ? input.getString("felt_color") : "";
+        botSeats = input.getInt("bot_seats");
     }
 
     @Override

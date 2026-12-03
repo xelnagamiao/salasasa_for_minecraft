@@ -9,7 +9,7 @@ import net.minecraft.util.FormattedCharSequence;
 final class SecretEditBox extends EditBox {
     SecretEditBox(Font font, int x, int y, int width, Component label) {
         super(font, x, y, width, 20, label);
-        addFormatter(
+        setFormatter(
                 (text, offset) ->
                         FormattedCharSequence.forward("*".repeat(text.length()), Style.EMPTY));
     }

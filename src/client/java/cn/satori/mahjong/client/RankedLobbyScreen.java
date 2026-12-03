@@ -184,7 +184,8 @@ final class RankedLobbyScreen extends Screen {
         && mx < left + span
         && my >= height - 64
         && my < height - 49)
-      g.setTooltipForNextFrame(
+      g.renderTooltip(
+          font,
           cn.salasasa.platform.PlatformText.notice(model.serverDetail), mx, my);
     super.render(g, mx, my, dt);
   }

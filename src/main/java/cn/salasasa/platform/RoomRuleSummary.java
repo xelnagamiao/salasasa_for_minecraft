@@ -15,13 +15,17 @@ public final class RoomRuleSummary {
             "joker_multi_wait", "no_joker_bonus", "black_flower_progressive",
             "blood_battle", "open_cuohe", "cuohe_type", "tactical_call", "tactical_grace_seconds", "real_time",
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
-            "open_tobi", "hepai_way", "count_tips", "pointer_tips", "show_moqie_hint", "dora_tips",
+            "open_tobi", "hepai_way", "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
 
     private RoomRuleSummary() {}
 
     public static boolean showsOption(JsonObject config, String key) {
-        return !"jinluo_weather".equals(key) || Boolean.parseBoolean(text(config, "jinluo_mode"));
+        if ("show_moqie_hint".equals(key)) return false;
+        if ("jinluo_weather".equals(key)) return Boolean.parseBoolean(text(config, "jinluo_mode"));
+        if ("cuohe_type".equals(key)) return Boolean.parseBoolean(text(config, "open_cuohe"));
+        if ("tactical_grace_seconds".equals(key)) return Boolean.parseBoolean(text(config, "tactical_call"));
+        return true;
     }
 
     public static List<Row> rows(JsonObject config, String rule) {
@@ -106,12 +110,13 @@ public final class RoomRuleSummary {
             case "has_password" -> "房间密码";
             case "tourist_limit" -> "限制游客";
             case "allow_spectator" -> "允许观战";
-            case "count_tips" -> "听张剩余枚数";
-            case "show_moqie_hint" -> "摸切灰显";
+            case "count_tips" -> "枚数提示";
             case "pointer_tips" -> "指针提示";
-            case "tips" -> "听牌番数提示";
-            case "open_cuohe" -> "允许错和";
+            case "tips" -> "番数提示";
+            case "open_cuohe" -> "错和";
             case "cuohe_type" -> "错和形式";
+            case "use_custom_seed" -> "复现牌山";
+            case "custom_hepai_limit" -> "修改起和番";
             case "tactical_call" -> "战术鸣牌";
             case "claim_protection" -> "鸣牌保护";
             case "hepai_limit" -> "起和门槛";

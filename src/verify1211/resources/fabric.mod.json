@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "salasasa_verify_1211",
+  "version": "0.0.4.0",
+  "name": "Salasasa 1.21.1 Visual Verifier",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "cn.satori.mahjong.client.Verify1211Capture"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.1",
+    "salasasa_for_minecraft": "*"
+  }
+}

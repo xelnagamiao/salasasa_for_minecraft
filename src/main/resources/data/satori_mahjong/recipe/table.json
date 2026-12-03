@@ -7,8 +7,12 @@
     " S "
   ],
   "key": {
-    "S": "#salasasa_for_minecraft:table_stairs",
-    "P": "#minecraft:planks"
+    "S": {
+      "tag": "salasasa_for_minecraft:table_stairs"
+    },
+    "P": {
+      "tag": "minecraft:planks"
+    }
   },
   "result": {
     "id": "satori_mahjong:table",

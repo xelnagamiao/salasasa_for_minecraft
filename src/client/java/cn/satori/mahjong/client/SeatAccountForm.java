@@ -2,14 +2,15 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 
+import cn.salasasa.platform.SalasasaEnvironment;
 import cn.salasasa.platform.SalasasaProtocol;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -44,33 +45,55 @@ final class SeatAccountForm {
             return;
         }
         signedInView = false;
+        boolean customMode = c.customServerSelected && !c.accountEnvironmentFixed();
         var draft = fields.stream().map(EditBox::getValue).toList();
         int focused = 0;
         for (int i = 0; i < fields.size(); i++) if (fields.get(i).isFocused()) focused = i;
         var stored = register || !draft.isEmpty() ? null : c.savedAccount();
 
+        int expectedCount = (register ? 4 : 2) + (customMode ? 1 : 0);
+        boolean reuseDraft = draft.size() == expectedCount;
+        int rowIdx = 1;
+        int dIdx = 0;
+
+        EditBox domainBox = null;
+        if (customMode) {
+            String initDomain = reuseDraft ? draft.get(dIdx++) : c.customServerDraft;
+            domainBox = screen.field("服务器域名", rowIdx++, false, initDomain);
+            domainBox.setHint(Component.literal("如 mahjong.example.com"));
+            domainBox.setResponder(v -> c.customServerDraft = v);
+        }
+
         EditBox email;
         EditBox user;
         EditBox password;
         EditBox confirm;
+        var builtFields = new ArrayList<EditBox>();
+        if (domainBox != null) builtFields.add(domainBox);
         if (register) {
-            // Order: 电子邮箱 - 用户名 - 密码 - 确认密码
-            email = screen.field(tr("salasasa.ui.email"), 1, false, draft.size() == 4 ? draft.get(0) : "");
-            user = screen.field(tr("salasasa.ui.username"), 2, false, draft.size() == 4 ? draft.get(1) : "");
-            password = screen.field(tr("salasasa.ui.password"), 3, true, draft.size() == 4 ? draft.get(2) : "");
-            confirm = screen.field(tr("salasasa.ui.confirm_password"), 4, true, draft.size() == 4 ? draft.get(3) : "");
-            fields = List.of(email, user, password, confirm);
+            // Order: [服务器域名] - 电子邮箱 - 用户名 - 密码 - 确认密码
+            email = screen.field(tr("salasasa.ui.email"), rowIdx++, false, reuseDraft ? draft.get(dIdx++) : "");
+            user = screen.field(tr("salasasa.ui.username"), rowIdx++, false, reuseDraft ? draft.get(dIdx++) : "");
+            password = screen.field(tr("salasasa.ui.password"), rowIdx++, true, reuseDraft ? draft.get(dIdx++) : "");
+            confirm = screen.field(tr("salasasa.ui.confirm_password"), rowIdx++, true, reuseDraft ? draft.get(dIdx++) : "");
+            builtFields.add(email);
+            builtFields.add(user);
+            builtFields.add(password);
+            builtFields.add(confirm);
         } else {
             email = null;
-            user = screen.field(tr("salasasa.ui.username"), 1, false, draft.size() == 2 ? draft.get(0) : (stored == null ? "" : stored.name()));
-            password = screen.field(tr("salasasa.ui.password"), 2, true, draft.size() == 2 ? draft.get(1) : (stored == null ? "" : stored.password()));
+            user = screen.field(tr("salasasa.ui.username"), rowIdx++, false, reuseDraft ? draft.get(dIdx++) : (stored == null ? "" : stored.name()));
+            password = screen.field(tr("salasasa.ui.password"), rowIdx++, true, reuseDraft ? draft.get(dIdx++) : (stored == null ? "" : stored.password()));
             confirm = null;
-            fields = List.of(user, password);
+            builtFields.add(user);
+            builtFields.add(password);
         }
+        fields = List.copyOf(builtFields);
         screen.setFocused(fields.get(Math.min(focused, fields.size() - 1)));
 
+        int extraRow = customMode ? 1 : 0;
         if (register) {
-            int termsY = y + 22 * 5;
+            int termsY = y + 22 * (5 + extraRow);
             var font = Minecraft.getInstance().font;
             var check = Checkbox.builder(Component.literal("我同意萨拉飒飒用户规约"), font)
                     .pos(x, termsY + 1)
@@ -84,7 +107,7 @@ final class SeatAccountForm {
                     b -> Minecraft.getInstance().setScreen(new RegulationsScreen(screen, () -> agreedTerms = true)),
                     n -> n.get()) {
                 @Override
-                protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
+                protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
                     int col = isHoveredOrFocused() ? 0xffffcc70 : 0xff8ed6b8;
                     int tx = getX() + (getWidth() - font.width(linkText)) / 2;
                     int ty = getY() + (getHeight() - font.lineHeight) / 2;
@@ -94,8 +117,17 @@ final class SeatAccountForm {
             });
         }
 
+        final EditBox finalDomainBox = domainBox;
         submit = () -> {
             if (c.pending) return;
+            if (finalDomainBox != null) {
+                var parsed = SalasasaEnvironment.custom(finalDomainBox.getValue());
+                if (parsed.isEmpty()) {
+                    formError = "请输入有效的服务器域名（如 mahjong.example.com）";
+                    return;
+                }
+                c.applyCustomEnvironmentForAuth(parsed.get());
+            }
             String name = user.getValue().strip(), secret = password.getValue();
             if (register && email.getValue().isBlank()) { formError = tr("salasasa.ui.enter_your_email"); return; }
             if (name.isEmpty() || secret.isEmpty()) { formError = tr("salasasa.ui.enter_your_username_and_password"); return; }
@@ -107,7 +139,7 @@ final class SeatAccountForm {
         };
         if (register) {
             // Single bottom row: 返回牌桌 - 返回登录 - 注册并登录 (leaving space above for validation error below terms)
-            int btnY = y + 22 * 6 + 10;
+            int btnY = y + 22 * (6 + extraRow) + 10;
             int gap = 4;
             int third = (width - gap * 2) / 3;
             screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
@@ -120,7 +152,7 @@ final class SeatAccountForm {
                     x + 2 * (third + gap), btnY, width - 2 * (third + gap), submit);
         } else {
             // Single bottom row: 返回牌桌 - 登录 - 注册账号
-            int btnY = y + 22 * 3 + 10;
+            int btnY = y + 22 * (3 + extraRow) + 10;
             int gap = 4;
             int third = (width - gap * 2) / 3;
             screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
@@ -133,8 +165,8 @@ final class SeatAccountForm {
         }
     }
 
-    boolean key(SalasasaScreen screen, KeyEvent event) {
-        if (event.key() != GLFW.GLFW_KEY_ENTER && event.key() != GLFW.GLFW_KEY_KP_ENTER) return false;
+    boolean key(SalasasaScreen screen, int keyCode, int scanCode, int modifiers) {
+        if (keyCode != GLFW.GLFW_KEY_ENTER && keyCode != GLFW.GLFW_KEY_KP_ENTER) return false;
         if (screen.getFocused() == null) return false;
         int index = fields.indexOf(screen.getFocused());
         if (index < 0) return false;

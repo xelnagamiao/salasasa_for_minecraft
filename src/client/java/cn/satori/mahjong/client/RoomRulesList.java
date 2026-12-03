@@ -9,17 +9,15 @@ import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractScrollArea;
+import net.minecraft.client.gui.components.AbstractScrollWidget;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.narration.NarratedElementType;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import org.lwjgl.glfw.GLFW;
 
 /** Read-only two-column rules list. Values wrap inside the viewport, including detailed riichi options. */
-final class RoomRulesList extends AbstractScrollArea {
+final class RoomRulesList extends AbstractScrollWidget {
     private record Line(List<FormattedCharSequence> label, List<FormattedCharSequence> value, int height, String narration) {}
 
     private final Font font;
@@ -41,59 +39,44 @@ final class RoomRulesList extends AbstractScrollArea {
         }
     }
 
-    @Override protected int contentHeight() { return content; }
+    @Override protected int getInnerHeight() { return content; }
     @Override protected double scrollRate() { return font.lineHeight + 8; }
-    @Override protected int scrollBarX() { return getRight() - 6; }
+    @Override protected int innerPadding() { return 0; }
+    double currentScroll() { return scrollAmount(); }
+    void scrollTo(double value) { setScrollAmount(value); }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean repeat) {
-        if (event.button() != GLFW.GLFW_MOUSE_BUTTON_LEFT || !isMouseOver(event.x(), event.y())) return false;
-        if (scrollbarVisible() && isOverScrollbar(event.x(), event.y())
-                && (event.y() < scrollBarY() || event.y() >= scrollBarY() + scrollerHeight())) {
-            double track = Math.max(1, getHeight() - scrollerHeight());
-            setScrollAmount((event.y() - getY() - scrollerHeight() / 2.0) * maxScrollAmount() / track);
-        }
-        updateScrolling(event);
-        return true;
+    protected void renderBackground(GuiGraphics g) {
+        g.fill(getX(), getY(), getRight(), getBottom(), 0xff1d3038);
+        if (isFocused()) g.renderOutline(getX(), getY(), getWidth(), getHeight(), 0xff97abac);
     }
 
     @Override
-    public boolean keyPressed(KeyEvent key) {
-        double next = switch (key.key()) {
+    protected void renderContents(GuiGraphics g, int mx, int my, float delta) {
+        int x = getX(), right = getRight();
+        int y = getY();
+        for (var line : lines) {
+            drawLines(g, line.label(), x + 4, y + 4, 0xffb5c6c9);
+            drawLines(g, line.value(), x + 6 + labelWidth, y + 4, 0xfff2ece1);
+            g.fill(x + 3, y + line.height() - 1, right - 9, y + line.height(), 0xff344750);
+            y += line.height();
+        }
+    }
+
+    @Override
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        double next = switch (key) {
             case GLFW.GLFW_KEY_UP -> scrollAmount() - scrollRate();
             case GLFW.GLFW_KEY_DOWN -> scrollAmount() + scrollRate();
             case GLFW.GLFW_KEY_PAGE_UP -> scrollAmount() - getHeight();
             case GLFW.GLFW_KEY_PAGE_DOWN -> scrollAmount() + getHeight();
             case GLFW.GLFW_KEY_HOME -> 0;
-            case GLFW.GLFW_KEY_END -> maxScrollAmount();
+            case GLFW.GLFW_KEY_END -> getMaxScrollAmount();
             default -> Double.NaN;
         };
-        if (Double.isNaN(next)) return super.keyPressed(key);
+        if (Double.isNaN(next)) return super.keyPressed(key, scanCode, modifiers);
         setScrollAmount(next);
         return true;
-    }
-
-    @Override
-    protected void renderWidget(GuiGraphics g, int mx, int my, float delta) {
-        int x = getX(), top = getY(), right = getRight(), bottom = getBottom();
-        g.fill(x, top, right, bottom, 0xff1d3038);
-        g.enableScissor(x, top, right - 7, bottom);
-        int y = top - (int) scrollAmount();
-        for (var line : lines) {
-            if (y >= bottom) break;
-            if (y + line.height() > top) {
-                drawLines(g, line.label(), x + 4, y + 4, 0xffb5c6c9);
-                drawLines(g, line.value(), x + 6 + labelWidth, y + 4, 0xfff2ece1);
-                g.fill(x + 3, y + line.height() - 1, right - 9, y + line.height(), 0xff344750);
-            }
-            y += line.height();
-        }
-        g.disableScissor();
-        if (scrollbarVisible()) {
-            g.fill(scrollBarX(), top, right, bottom, 0xff344750);
-            renderScrollbar(g, mx, my);
-        }
-        if (isFocused()) g.renderOutline(x, top, getWidth(), getHeight(), 0xff97abac);
     }
 
     private void drawLines(GuiGraphics g, List<FormattedCharSequence> text, int x, int y, int color) {

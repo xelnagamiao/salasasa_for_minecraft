@@ -143,11 +143,11 @@ abstract class SatoriScreen extends Screen implements TablePage {
     protected void fittedLabel(
             GuiGraphics graphics, String text, int x, int y, int maxWidth, int color) {
         float scale = Math.min(1f, (float) maxWidth / Math.max(1, font.width(text)));
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(left + x, top + y);
-        graphics.pose().scale(scale, scale);
+        graphics.pose().pushPose();
+        graphics.pose().translate(left + x, top + y, 0);
+        graphics.pose().scale(scale, scale, 1f);
         graphics.drawString(font, text, 0, 0, color, false);
-        graphics.pose().popMatrix();
+        graphics.pose().popPose();
     }
 
     @Override

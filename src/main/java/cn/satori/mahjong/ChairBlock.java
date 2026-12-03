@@ -46,13 +46,16 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected void affectNeighborsAfterRemoval(
+    protected void onRemove(
             BlockState state,
-            net.minecraft.server.level.ServerLevel level,
+            Level level,
             BlockPos pos,
+            BlockState newState,
             boolean moving) {
-        super.affectNeighborsAfterRemoval(state, level, pos, moving);
-        TableAssembly.removed(level, pos.relative(state.getValue(FACING), 2), false);
+        super.onRemove(state, level, pos, newState, moving);
+        if (!state.is(newState.getBlock()) && level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+            TableAssembly.removed(serverLevel, pos.relative(state.getValue(FACING), 2), false);
+        }
     }
 
     @Override
@@ -68,7 +71,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     @Override
     protected void onExplosionHit(
             BlockState state,
-            net.minecraft.server.level.ServerLevel level,
+            Level level,
             BlockPos pos,
             Explosion explosion,
             java.util.function.BiConsumer<net.minecraft.world.item.ItemStack, BlockPos> dropConsumer) {

@@ -185,7 +185,7 @@ final class RoundResultPanel {
         int left = (screen.width - w) / 2;
         int top = Math.max(26, (screen.height - h) / 2 - 4);
         String toggleLabel = tr(hidden ? "salasasa.ui.show_panel" : "salasasa.ui.hide_panel");
-        int toggleW = Math.max(56, screen.getFont().width(toggleLabel) + 12);
+        int toggleW = Math.max(56, net.minecraft.client.Minecraft.getInstance().font.width(toggleLabel) + 12);
         int toggleX = hidden ? (screen.width - toggleW) / 2 : (left + w - toggleW - 6);
         int toggleY = hidden ? 28 : (top + 5);
         screen.button(toggleLabel, toggleX, toggleY, toggleW, () -> {

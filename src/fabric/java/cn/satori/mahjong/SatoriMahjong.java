@@ -17,10 +17,10 @@ import net.minecraft.world.level.material.PushReaction;
 
 public final class SatoriMahjong implements ModInitializer {
     public static final String ID = "satori_mahjong";
-    static final net.minecraft.server.level.TicketType LOCAL_MATCH_TICKET = Registry.register(
-            BuiltInRegistries.TICKET_TYPE, id("local_match"),
-            new net.minecraft.server.level.TicketType(0L,
-                    net.minecraft.server.level.TicketType.FLAG_LOADING | net.minecraft.server.level.TicketType.FLAG_SIMULATION));
+    static final net.minecraft.server.level.TicketType<net.minecraft.world.level.ChunkPos> LOCAL_MATCH_TICKET =
+            net.minecraft.server.level.TicketType.create(
+                    "satori_mahjong:local_match",
+                    java.util.Comparator.comparingLong(net.minecraft.world.level.ChunkPos::toLong));
     public static final TableBlock TABLE = register("table", false);
     public static final TableBlock SATORI_TABLE = register("satori_table", true);
     public static final ChairBlock CHAIR =
@@ -29,7 +29,6 @@ public final class SatoriMahjong implements ModInitializer {
                     id("chair"),
                     new ChairBlock(
                             BlockBehaviour.Properties.of()
-                                    .setId(ResourceKey.create(Registries.BLOCK, id("chair")))
                                     .strength(4.5f, 1.5f)
                                     .noOcclusion()
                                     .sound(SoundType.WOOD)
@@ -43,15 +42,15 @@ public final class SatoriMahjong implements ModInitializer {
                             .noSummon()
                             .clientTrackingRange(8)
                             .updateInterval(1)
-                            .build(ResourceKey.create(Registries.ENTITY_TYPE, id("seat"))));
+                            .build("seat"));
     public static final BlockEntityType<TableBlockEntity> TABLE_ENTITY =
             Registry.register(
                     BuiltInRegistries.BLOCK_ENTITY_TYPE,
                     id("table"),
                     FabricBlockEntityTypeBuilder.create(TableBlockEntity::new, TABLE, SATORI_TABLE).build());
 
-    public static Identifier id(String path) {
-        return Identifier.fromNamespaceAndPath(ID, path);
+    public static ResourceLocation id(String path) {
+        return ResourceLocation.fromNamespaceAndPath(ID, path);
     }
 
     private static TableBlock register(String name, boolean satori) {
@@ -59,7 +58,6 @@ public final class SatoriMahjong implements ModInitializer {
         TableBlock block =
                 new TableBlock(
                         BlockBehaviour.Properties.of()
-                                .setId(key)
                                 .strength(4.5f, 1.5f)
                                 .sound(SoundType.WOOD)
                                 .noOcclusion()
@@ -69,11 +67,7 @@ public final class SatoriMahjong implements ModInitializer {
         Registry.register(
                 BuiltInRegistries.ITEM,
                 id(name),
-                new BlockItem(
-                        block,
-                        new Item.Properties()
-                                .setId(ResourceKey.create(Registries.ITEM, id(name)))
-                                .useBlockDescriptionPrefix()));
+                new BlockItem(block, new Item.Properties()));
         return block;
     }
 

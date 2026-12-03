@@ -171,9 +171,9 @@ final class SettlementScreen extends Screen implements TablePage {
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {
         renderBackground(g, x, y, delta);
-        g.pose().pushMatrix();
-        g.pose().translate(left, top);
-        g.pose().scale(scale, scale);
+        g.pose().pushPose();
+        g.pose().translate(left, top, 0);
+        g.pose().scale(scale, scale, 1f);
         int panelWidth = SettlementLayout.WIDTH, panelHeight = SettlementLayout.HEIGHT;
         g.fill(0, 0, panelWidth, panelHeight, 0xFF161616);
         g.fill(2, 2, panelWidth - 2, panelHeight - 2, 0xFFC6C6C6);
@@ -216,15 +216,15 @@ final class SettlementScreen extends Screen implements TablePage {
         g.fill(14, 62, 320, 258, 0xFF444B45);
         g.fill(15, 63, 319, 257, 0xFF242F2B);
         g.enableScissor(16, 64, 318, 256);
-        g.pose().pushMatrix();
-        g.pose().translate(0, -scroll);
+        g.pose().pushPose();
+        g.pose().translate(0, -scroll, 0);
         if (hora) drawWin(g, detail);
         else drawDraw(g, detail);
-        g.pose().popMatrix();
+        g.pose().popPose();
         g.disableScissor();
         drawScores(g);
         if (contentBottom(detail) > 252) text(g, tr("scroll"), 20, 260, 0xFF4F4F4F);
-        g.pose().popMatrix();
+        g.pose().popPose();
         super.render(g, x, y, delta);
     }
 
@@ -264,9 +264,9 @@ final class SettlementScreen extends Screen implements TablePage {
         var sizes = new java.util.ArrayList<Integer>();
         for (var raw : melds) sizes.add(raw.getAsJsonObject().getAsJsonArray("tiles").size());
         var row = SettlementLayout.handRow(hand.size(), sizes, win);
-        g.pose().pushMatrix();
-        g.pose().translate(25, top);
-        g.pose().scale(row.scale(), row.scale());
+        g.pose().pushPose();
+        g.pose().translate(25, top, 0);
+        g.pose().scale(row.scale(), row.scale(), 1f);
         for (int i = 0; i < hand.size(); i++)
             GuiTile.draw(
                     g,
@@ -288,7 +288,7 @@ final class SettlementScreen extends Screen implements TablePage {
                 x += SettlementLayout.MELD_TILE_WIDTH;
             }
         }
-        g.pose().popMatrix();
+        g.pose().popPose();
     }
 
     private int winScoreTop() {

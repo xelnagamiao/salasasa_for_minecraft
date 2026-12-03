@@ -6,13 +6,12 @@ import cn.satori.mahjong.protocol.RiichiHelpExamples;
 import cn.satori.mahjong.protocol.SichuanHelp;
 
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractTextAreaWidget;
+import net.minecraft.client.gui.components.AbstractScrollWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.narration.NarratedElementType;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 
@@ -54,7 +53,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
 
     @Override
     protected void init() {
-        double scroll = content == null ? 0 : content.scrollAmount();
+        double scroll = content == null ? 0 : content.currentScroll();
         panelWidth = Math.min(760, width - 24);
         panelHeight = Math.min(560, height - 20);
         left = (width - panelWidth) / 2;
@@ -120,7 +119,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
                 addRenderableWidget(
                         new HelpText(left + 12, top + 62, panelWidth - 30, panelHeight - 90));
         layoutContent();
-        content.setScrollAmount(scroll);
+        content.scrollTo(scroll);
         setInitialFocus(content);
     }
 
@@ -187,13 +186,7 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        public boolean shouldTakeFocusAfterInteraction() {
-            // Page selection explicitly gives the text area the reading focus.
-            return false;
-        }
-
-        @Override
-        protected void renderContents(GuiGraphics g, int mouseX, int mouseY, float delta) {
+        protected void renderWidget(GuiGraphics g, int mouseX, int mouseY, float delta) {
             g.fill(
                     getX(),
                     getY(),
@@ -215,13 +208,29 @@ final class MahjongHelpScreen extends Screen implements TablePage {
             int y,
             int height) {}
 
-    private final class HelpText extends AbstractTextAreaWidget {
+    private final class HelpText extends AbstractScrollWidget {
         private List<Card> cards = List.of();
         private int innerHeight;
 
         HelpText(int x, int y, int w, int h) {
-            super(x, y, w, h, Component.translatable(pageTitle(page)), false, false);
+            super(x, y, w, h, Component.translatable(pageTitle(page)));
         }
+
+        double currentScroll() {
+            return scrollAmount();
+        }
+
+        void scrollTo(double value) {
+            setScrollAmount(value);
+        }
+
+        @Override
+        protected int innerPadding() {
+            return 0;
+        }
+
+        @Override
+        protected void renderBackground(GuiGraphics g) {}
 
         void rebuild() {
             var next = new ArrayList<Card>();
@@ -318,14 +327,14 @@ final class MahjongHelpScreen extends Screen implements TablePage {
         }
 
         @Override
-        public boolean keyPressed(KeyEvent event) {
-            switch (event.key()) {
+        public boolean keyPressed(int key, int scanCode, int modifiers) {
+            switch (key) {
                 case 266 -> setScrollAmount(scrollAmount() - height + 24);
                 case 267 -> setScrollAmount(scrollAmount() + height - 24);
                 case 268 -> setScrollAmount(0);
-                case 269 -> setScrollAmount(maxScrollAmount());
+                case 269 -> setScrollAmount(getMaxScrollAmount());
                 default -> {
-                    return super.keyPressed(event);
+                    return super.keyPressed(key, scanCode, modifiers);
                 }
             }
             return true;

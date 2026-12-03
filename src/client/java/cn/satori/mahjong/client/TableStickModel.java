@@ -34,13 +34,13 @@ final class TableStickModel {
         stick.render(
                 pose,
                 buffers.getBuffer(TableTileMaterial.furniture("ivory")),
-                TileLighting.packedLight(lamp, up),
-                TileLighting.packedOverlay(lamp));
+                LightTexture.FULL_BRIGHT,
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
         dot.render(
                 pose,
                 buffers.getBuffer(TableTileMaterial.furniture("red")),
-                TileLighting.packedLight(lamp, up),
-                TileLighting.packedOverlay(lamp));
+                LightTexture.FULL_BRIGHT,
+                net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY);
         pose.popPose();
     }
 }

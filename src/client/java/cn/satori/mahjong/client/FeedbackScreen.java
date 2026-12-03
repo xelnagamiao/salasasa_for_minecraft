@@ -26,7 +26,7 @@ final class FeedbackScreen extends SatoriScreen {
                 new BugReport(
                         SatoriClient.release(),
                         SatoriClient.loader(),
-                        SharedConstants.getCurrentVersion().name(),
+                        SharedConstants.getCurrentVersion().getName(),
                         client.game == null ? null : client.game.gameId);
     }
 
@@ -44,15 +44,14 @@ final class FeedbackScreen extends SatoriScreen {
         String saved = description == null ? "" : description.getValue();
         description =
                 addRenderableWidget(
-                        MultiLineEditBox.builder()
-                                .setX(left + 12)
-                                .setY(top + 60)
-                                .setPlaceholder(tr("feedback.description"))
-                                .build(
-                                        font,
-                                        panelWidth - 24,
-                                        Math.max(32, panelHeight - 182),
-                                        tr("feedback.description")));
+                        new MultiLineEditBox(
+                                font,
+                                left + 12,
+                                top + 60,
+                                panelWidth - 24,
+                                Math.max(32, panelHeight - 182),
+                                tr("feedback.description"),
+                                tr("feedback.description")));
         description.setCharacterLimit(3500);
         description.setValue(saved);
         int half = (panelWidth - 28) / 2;

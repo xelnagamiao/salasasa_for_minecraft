@@ -1,8 +1,7 @@
 package cn.satori.mahjong.client;
 
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.FontDescription;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /** The standard Minecraft network sprite, usable in both GUI and block-entity text. */
 final class OnlineIndicator {
@@ -11,8 +10,7 @@ final class OnlineIndicator {
           .withStyle(
               style ->
                   style.withFont(
-                      new FontDescription.Resource(
-                          Identifier.fromNamespaceAndPath("salasasa_for_minecraft", "online"))));
+                      ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft", "online")));
 
   static boolean publicRoom(String serverLabel) {
     return serverLabel.startsWith("远程联机房间")

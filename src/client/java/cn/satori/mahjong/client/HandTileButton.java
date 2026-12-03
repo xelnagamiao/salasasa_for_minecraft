@@ -4,7 +4,6 @@ import cn.satori.mahjong.protocol.CloudView;
 
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /** Invisible, keyboard-accessible hit target over the actual 3D tile silhouette. */
@@ -45,13 +44,13 @@ final class HandTileButton extends Button {
     }
 
     @Override
-    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        return isMouseOver(event.x(), event.y()) && super.mouseClicked(event, doubleClick);
+    public boolean mouseClicked(double mx, double my, int button) {
+        return isMouseOver(mx, my) && super.mouseClicked(mx, my, button);
     }
 
     @Override
     public void playDownSound(net.minecraft.client.sounds.SoundManager sounds) {}
 
     @Override
-    protected void renderContents(GuiGraphics g, int x, int y, float delta) {}
+    protected void renderWidget(GuiGraphics g, int x, int y, float delta) {}
 }

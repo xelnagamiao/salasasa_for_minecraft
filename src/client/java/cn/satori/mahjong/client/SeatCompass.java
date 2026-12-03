@@ -31,11 +31,11 @@ final class SeatCompass {
     /** Both the score panel and the replay footer reserve eight pixels for horizontal padding. */
     static void drawFittedLine(GuiGraphics graphics, Font font, String value, int x, int y, int width, int color) {
         float scale = scoreScale(font.width(value), width);
-        graphics.pose().pushMatrix();
-        graphics.pose().translate(x, y + Math.round(font.lineHeight * (1 - scale) / 2));
-        graphics.pose().scale(scale, scale);
+        graphics.pose().pushPose();
+        graphics.pose().translate(x, y + Math.round(font.lineHeight * (1 - scale) / 2), 0);
+        graphics.pose().scale(scale, scale, 1f);
         graphics.drawString(font, value, 0, 0, color, false);
-        graphics.pose().popMatrix();
+        graphics.pose().popPose();
     }
 
     static float scoreScale(int textWidth, int slotWidth) {

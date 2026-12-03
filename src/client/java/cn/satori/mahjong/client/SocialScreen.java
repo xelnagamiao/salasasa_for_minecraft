@@ -12,8 +12,6 @@ import com.google.gson.*;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.Component;
 
 import java.util.*;
@@ -590,9 +588,8 @@ final class SocialScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        double mx = event.x(), my = event.y();
-        if (ruleDropdownOpen && event.button() == 0) {
+    public boolean mouseClicked(double mx, double my, int button) {
+        if (ruleDropdownOpen && button == 0) {
             int vis = dropVisible();
             int dropH = vis * 17 + 4;
             if (mx >= dropX && mx <= dropX + dropW && my >= dropY && my <= dropY + dropH) {
@@ -607,31 +604,31 @@ final class SocialScreen extends Screen {
             refresh();
             return true;
         }
-        if (total > capacity && event.button() == 0 && mx >= left + span - 4 && mx <= left + span + 5
+        if (total > capacity && button == 0 && mx >= left + span - 4 && mx <= left + span + 5
                 && my >= start && my <= bottom - 39) {
             draggingBar = true;
             dragBar(my);
             return true;
         }
-        return super.mouseClicked(event, doubleClick);
+        return super.mouseClicked(mx, my, button);
     }
 
     @Override
-    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
+    public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
         if (draggingBar) {
-            dragBar(event.y());
+            dragBar(my);
             return true;
         }
-        return super.mouseDragged(event, dx, dy);
+        return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override
-    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+    public boolean mouseReleased(double mx, double my, int button) {
         if (draggingBar) {
             draggingBar = false;
             return true;
         }
-        return super.mouseReleased(event);
+        return super.mouseReleased(mx, my, button);
     }
 
     private void dragBar(double my) {
@@ -659,21 +656,21 @@ final class SocialScreen extends Screen {
     }
 
     @Override
-    public boolean keyPressed(KeyEvent event) {
-        if (ruleDropdownOpen && event.key() == 256) {
+    public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (ruleDropdownOpen && key == 256) {
             ruleDropdownOpen = false;
             refresh();
             return true;
         }
-        if (uid != null && uid.isFocused() && (event.key() == 257 || event.key() == 335)) {
+        if (uid != null && uid.isFocused() && (key == 257 || key == 335)) {
             s.submitUid();
             return true;
         }
-        if (event.key() == 266 || event.key() == 267) {
-            scroll(event.key() == 266 ? -capacity : capacity);
+        if (key == 266 || key == 267) {
+            scroll(key == 266 ? -capacity : capacity);
             return true;
         }
-        return super.keyPressed(event);
+        return super.keyPressed(key, scanCode, modifiers);
     }
 
     @Override
@@ -707,14 +704,13 @@ final class SocialScreen extends Screen {
         int tex = image == 1 ? 300 : 512;
         g.fill(x - 1, y - 1, x + size + 1, y + size + 1, frame == 2202 ? 0xff7acde4 : 0xffefc23d);
         g.blit(
-                RenderPipelines.GUI_TEXTURED,
                 SatoriMahjong.id("textures/social/" + image + ".png"),
                 x,
                 y,
-                0,
-                0,
                 size,
                 size,
+                0f,
+                0f,
                 tex,
                 tex,
                 tex,

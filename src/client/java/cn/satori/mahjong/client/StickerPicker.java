@@ -5,8 +5,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import org.lwjgl.glfw.GLFW;
 
@@ -40,8 +38,8 @@ final class StickerPicker {
             var title = Component.translatable("salasasa.sticker.choose", number);
             var button = new Button(x + i % 3 * cell, y + i / 3 * cell, cell, cell,
                     title, b -> choose(screen, number), narration -> narration.get()) {
-                @Override protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
-                    renderDefaultSprite(g);
+                @Override protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+                    g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()), getX(), getY(), getWidth(), getHeight());
                     int cooldown = c.board.stickers.cooldownSeconds();
                     TableStickers.image(g, number, getX() + 2, getY() + 2, cell - 4, cooldown == 0 ? 255 : 130);
                     if (cooldown > 0) g.drawCenteredString(Minecraft.getInstance().font,
@@ -69,19 +67,18 @@ final class StickerPicker {
         close(screen);
     }
 
-    boolean click(SalasasaScreen screen, MouseButtonEvent e, boolean twice) {
+    boolean click(SalasasaScreen screen, double mx, double my, int button) {
         if (!open) return false;
-        for (var b : items) if (e.button() == 0 && b.isMouseOver(e.x(), e.y())) {
-            b.mouseClicked(e, twice);
+        for (var b : items) if (button == 0 && b.isMouseOver(mx, my)) {
+            b.mouseClicked(mx, my, button);
             return true;
         }
         close(screen);
         return true;
     }
 
-    boolean key(SalasasaScreen screen, KeyEvent e) {
+    boolean key(SalasasaScreen screen, int key, int scanCode, int modifiers) {
         if (!open) return false;
-        int key = e.key();
         if (key >= GLFW.GLFW_KEY_1 && key <= GLFW.GLFW_KEY_9)
             choose(screen, key - GLFW.GLFW_KEY_1 + 1);
         else if (key == GLFW.GLFW_KEY_ESCAPE) close(screen);
@@ -93,7 +90,7 @@ final class StickerPicker {
                 case GLFW.GLFW_KEY_DOWN -> 3;
                 case GLFW.GLFW_KEY_LEFT -> -1;
                 case GLFW.GLFW_KEY_RIGHT -> 1;
-                case GLFW.GLFW_KEY_TAB -> (e.modifiers() & GLFW.GLFW_MOD_SHIFT) == 0 ? 1 : -1;
+                case GLFW.GLFW_KEY_TAB -> (modifiers & GLFW.GLFW_MOD_SHIFT) == 0 ? 1 : -1;
                 default -> 0;
             };
             selected = Math.floorMod(selected + step, items.length);

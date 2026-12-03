@@ -9,7 +9,6 @@ import com.mojang.math.Axis;
 import net.minecraft.client.model.geom.*;
 import net.minecraft.client.model.geom.builders.*;
 import net.minecraft.client.renderer.*;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 import java.util.*;
@@ -98,24 +97,23 @@ final class ElectricTableModel {
     }
 
     static void draw(
-            ModelPart part, String texture, PoseStack pose, SubmitNodeCollector queue, int light) {
-        queue.submitModelPart(
-                part,
+            ModelPart part, String texture, PoseStack pose, MultiBufferSource buffers, int light) {
+        part.render(
                 pose,
-                RenderTypes.entitySolid(
-                        SatoriMahjong.id("textures/block/furniture/" + texture + ".png")),
+                buffers.getBuffer(
+                        RenderType.entitySolid(
+                                SatoriMahjong.id("textures/block/furniture/" + texture + ".png"))),
                 light,
-                OverlayTexture.NO_OVERLAY,
-                null);
+                OverlayTexture.NO_OVERLAY);
     }
 
-    void submit(PoseStack pose, SubmitNodeCollector queue, int light, float opening, boolean lit) {
-        submit(pose, queue, light, opening, lit, "felt", "leather", "walnut", "brass");
+    void submit(PoseStack pose, MultiBufferSource buffers, int light, float opening, boolean lit) {
+        submit(pose, buffers, light, opening, lit, "felt", "leather", "walnut", "brass");
     }
 
     void submit(
             PoseStack pose,
-            SubmitNodeCollector queue,
+            MultiBufferSource buffers,
             int light,
             float opening,
             boolean lit,
@@ -136,7 +134,7 @@ final class ElectricTableModel {
                             part,
                             resolved,
                             pose,
-                            queue,
+                            buffers,
                             material.equals("light") && lit
                                     ? LightTexture.FULL_BRIGHT
                                     : light);
@@ -145,8 +143,45 @@ final class ElectricTableModel {
             pose.pushPose();
             pose.mulPose(Axis.YP.rotationDegrees(side * 90));
             pose.translate(0, -.018 * opening, .19 * opening);
-            draw(shutter, feltTexture, pose, queue, light);
+            draw(shutter, feltTexture, pose, buffers, light);
             pose.popPose();
         }
+    }
+
+    /** Render vanilla block-breaking crack overlay across the table top & rim while mining any table part. */
+    void submitCracks(PoseStack pose, MultiBufferSource buffers, int stage) {
+        var consumer = buffers.getBuffer(net.minecraft.client.resources.model.ModelBakery.DESTROY_TYPES.get(stage));
+        var mat = pose.last();
+        // Top felt + rim surface (y = 1.045f so cracks appear crisply above table surface)
+        float y = 1.046f;
+        float h = 1.48f;
+        // Tile 3x3 crack repeats across the 3-block-wide tabletop
+        for (int ix = -1; ix <= 1; ix++) {
+            for (int iz = -1; iz <= 1; iz++) {
+                float x0 = ix * 0.986f - 0.493f, x1 = ix * 0.986f + 0.493f;
+                float z0 = iz * 0.986f - 0.493f, z1 = iz * 0.986f + 0.493f;
+                crackQuad(consumer, mat, x0, y, z0, x0, y, z1, x1, y, z1, x1, y, z0, 0, 1, 0);
+            }
+        }
+        // Four outer cabinet sides (y = 0.71..1.04)
+        float y0 = 0.71f, y1 = 1.04f;
+        for (int i = -1; i <= 1; i++) {
+            float a = i * 0.986f - 0.493f, b = i * 0.986f + 0.493f;
+            crackQuad(consumer, mat, a, y1, h + 0.005f, a, y0, h + 0.005f, b, y0, h + 0.005f, b, y1, h + 0.005f, 0, 0, 1);
+            crackQuad(consumer, mat, b, y1, -h - 0.005f, b, y0, -h - 0.005f, a, y0, -h - 0.005f, a, y1, -h - 0.005f, 0, 0, -1);
+            crackQuad(consumer, mat, h + 0.005f, y1, b, h + 0.005f, y0, b, h + 0.005f, y0, a, h + 0.005f, y1, a, 1, 0, 0);
+            crackQuad(consumer, mat, -h - 0.005f, y1, a, -h - 0.005f, y0, a, -h - 0.005f, y0, b, -h - 0.005f, y1, b, -1, 0, 0);
+        }
+    }
+
+    private static void crackQuad(
+            com.mojang.blaze3d.vertex.VertexConsumer c, PoseStack.Pose mat,
+            float x0, float y0, float z0, float x1, float y1, float z1,
+            float x2, float y2, float z2, float x3, float y3, float z3,
+            float nx, float ny, float nz) {
+        c.addVertex(mat, x0, y0, z0).setColor(255, 255, 255, 255).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x1, y1, z1).setColor(255, 255, 255, 255).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x2, y2, z2).setColor(255, 255, 255, 255).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        c.addVertex(mat, x3, y3, z3).setColor(255, 255, 255, 255).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(LightTexture.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
     }
 }

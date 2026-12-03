@@ -215,79 +215,83 @@
     },
     "B": {
       "index": 52,
-      "advance": 0.6632505
+      "advance": 0.807
     },
     "D": {
       "index": 53,
-      "advance": 0.6922505
+      "advance": 0.909
     },
     "E": {
       "index": 54,
-      "advance": 0.59325045
+      "advance": 0.705
     },
     "F": {
       "index": 55,
-      "advance": 0.54925036
+      "advance": 0.693
     },
     "G": {
       "index": 56,
-      "advance": 0.6922505
+      "advance": 0.886
     },
     "J": {
       "index": 57,
-      "advance": 0.53425026
+      "advance": 0.62
     },
     "K": {
       "index": 58,
-      "advance": 0.63825035
+      "advance": 0.83
     },
     "L": {
       "index": 59,
-      "advance": 0.5392503
+      "advance": 0.682
     },
     "M": {
       "index": 60,
-      "advance": 0.80125046
+      "advance": 1.02
     },
     "N": {
       "index": 61,
-      "advance": 0.7272505
+      "advance": 0.966
     },
     "P": {
       "index": 62,
-      "advance": 0.62925047
+      "advance": 0.784
     },
     "Q": {
       "index": 63,
-      "advance": 0.7452505
+      "advance": 0.977
     },
     "U": {
       "index": 64,
-      "advance": 0.7252504
+      "advance": 0.898
     },
     "V": {
       "index": 65,
-      "advance": 0.5632503
+      "advance": 0.841
     },
     "W": {
       "index": 66,
-      "advance": 0.8732506
+      "advance": 1.02
     },
     "X": {
       "index": 67,
-      "advance": 0.5502503
+      "advance": 0.83
     },
     "Y": {
       "index": 68,
-      "advance": 0.51325035
+      "advance": 0.784
     },
     "Z": {
       "index": 69,
-      "advance": 0.6232504
+      "advance": 0.784
     },
     "风": {
       "index": 70,
-      "advance": 1.0312507
+      "advance": 1.02
+    },
+    "副": {
+      "index": 71,
+      "advance": 1.02
     }
   }
 }

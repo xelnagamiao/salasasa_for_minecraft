@@ -6,7 +6,7 @@ import com.mojang.math.Axis;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
 import net.minecraft.client.renderer.LightTexture;
-import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.MultiBufferSource;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -44,7 +44,7 @@ final class TableRobotModel {
                 .addBox(x * 16, y * 16, z * 16, w * 16, h * 16, d * 16);
     }
 
-    void submit(int seat, float time, PoseStack pose, SubmitNodeCollector queue, int light) {
+    void submit(int seat, float time, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(seat * 90));
         pose.translate(0, .008 * Math.sin(time * 2 + seat), 2);
@@ -54,7 +54,7 @@ final class TableRobotModel {
                                 part,
                                 material,
                                 pose,
-                                queue,
+                                buffers,
                                 material.equals("light") ? LightTexture.FULL_BRIGHT : light));
         pose.popPose();
     }

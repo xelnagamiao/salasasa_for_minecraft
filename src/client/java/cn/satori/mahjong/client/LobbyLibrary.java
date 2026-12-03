@@ -19,7 +19,7 @@ final class LobbyLibrary {
   final List<JsonObject> entries = new ArrayList<>();
   Mode mode;
   boolean supported, listing, more, following, auto;
-  boolean openHands = true, showDrawnDiscards = true, anonymous, toolsCollapsed;
+  boolean openHands = true, showDrawnDiscards = true, anonymous, toolsCollapsed = true;
   String id = "";
   Component status = Component.empty();
   RecordedTable table;
@@ -122,7 +122,8 @@ final class LobbyLibrary {
     if (!id.isEmpty()) {
       clearGame(true);
       status = Component.empty();
-      screen();
+      if (client.online) client.show(SalasasaClient.Page.ROOMS);
+      else screen();
     } else {
       reset();
       client.show(SalasasaClient.Page.ROOMS);

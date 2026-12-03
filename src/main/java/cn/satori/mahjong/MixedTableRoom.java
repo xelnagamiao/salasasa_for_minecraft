@@ -208,7 +208,7 @@ final class MixedTableRoom {
         }
         SalasasaEnvironment issuer =
                 SalasasaEnvironment.fromId(text(data, "environment")).orElse(null);
-        if (issuer == null || environment != null && issuer != environment) {
+        if (issuer == null || environment != null && !Objects.equals(issuer, environment)) {
             session.error(p, "请连接同桌使用的平台环境");
             return;
         }
@@ -255,9 +255,10 @@ final class MixedTableRoom {
                         .anyMatch(
                                 v ->
                                         accounts.get(v.getUUID()) == null
-                                                || accounts.get(v.getUUID()).environment
-                                                        != owner.environment)) {
-            session.error(p, "请所有在座真人登录同一个 Salasasa 服务后再公开");
+                                                || !Objects.equals(
+                                                        accounts.get(v.getUUID()).environment,
+                                                        owner.environment))) {
+            session.error(p, "请所有在座真人登录同一个服务（含同一指定服务器）后再公开");
             return;
         }
         busy = true;
@@ -477,10 +478,15 @@ final class MixedTableRoom {
         }
         if (!accounts.isEmpty() && now >= nextCheck) {
             nextCheck = now + 25_000_000_000L;
-            for (SalasasaEnvironment issuer : SalasasaEnvironment.values()) {
+            var activeEnvs =
+                    accounts.values().stream()
+                            .map(Account::environment)
+                            .distinct()
+                            .toList();
+            for (SalasasaEnvironment issuer : activeEnvs) {
                 var entries =
                         accounts.entrySet().stream()
-                                .filter(e -> e.getValue().environment == issuer)
+                                .filter(e -> Objects.equals(e.getValue().environment, issuer))
                                 .map(e -> Map.entry(e.getKey(), e.getValue()))
                                 .limit(4)
                                 .toList();

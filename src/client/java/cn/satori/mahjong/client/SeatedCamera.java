@@ -68,9 +68,9 @@ public final class SeatedCamera {
 
     private static void transition(long duration) {
         var current = Minecraft.getInstance().gameRenderer.getMainCamera();
-        from = current.position();
-        fromYaw = current.yRot();
-        fromPitch = current.xRot();
+        from = current.getPosition();
+        fromYaw = current.getYRot();
+        fromPitch = current.getXRot();
         started = System.nanoTime();
         transitionNanos = duration;
     }

@@ -66,7 +66,7 @@ public final class TableLobby {
                         physical.put(
                                 direction,
                                 new LobbyRoster.Player(
-                                        player.getUUID(), player.getGameProfile().name())));
+                                        player.getUUID(), player.getGameProfile().getName())));
         roster.update(physical);
         var occupants = new ArrayList<TablePackets.Occupant>();
         for (var seat : roster.seats()) {

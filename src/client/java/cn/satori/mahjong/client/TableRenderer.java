@@ -9,34 +9,32 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.renderer.*;
 import net.minecraft.client.renderer.blockentity.*;
-import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
-import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
-import net.minecraft.client.renderer.state.CameraRenderState;
 import net.minecraft.world.phys.Vec3;
 
+import org.joml.Quaternionf;
 import org.joml.Vector3f;
-import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 
-/** Snapshot-based submit renderer; the same geometry and animation on both native loaders. */
-public final class TableRenderer
-        implements BlockEntityRenderer<TableBlockEntity, TableRenderer.State> {
-    public static final class State extends BlockEntityRenderState {
+/** MC 1.21.1 BlockEntityRenderer for the electric mahjong table, bots, center console, dice, and tiles. */
+public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity> {
+    private static final class State {
         List<TableScene.Tile> tiles = List.of();
         List<TableDice.Die> dice = List.of();
-        boolean complete, lit;
+        boolean complete, lit, satoriTable;
         float shutter, rotation, time;
         boolean blink;
         List<Integer> robots = List.of();
         int botSeats;
+        int lightCoords;
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
         String brassTexture = "brass";
-        String networkLabel;
+        String networkLabel = "";
         boolean publicRoom;
         TableCenter center;
         TableScene.Tile selected;
@@ -50,35 +48,28 @@ public final class TableRenderer
     private final TableVillagerModel villager = new TableVillagerModel();
     private final ElectricTableModel furniture = new ElectricTableModel();
     private final TableDiceModel diceModel = new TableDiceModel();
+    private final State state = new State();
 
     public TableRenderer(BlockEntityRendererProvider.Context context) {
         center = new TableCenterRenderer();
     }
 
-    @Override
-    public State createRenderState() {
-        return new State();
-    }
-
-    @Override
-    public void extractRenderState(
-            TableBlockEntity table,
-            State state,
-            float delta,
-            Vec3 camera,
-            ModelFeatureRenderer.@Nullable CrumblingOverlay overlay) {
-        BlockEntityRenderer.super.extractRenderState(table, state, delta, camera, overlay);
+    private void extractState(TableBlockEntity table, Vec3 camera) {
         ClientController c = SatoriClient.TABLES.forTable(table);
         state.publicRoom = OnlineIndicator.publicRoom(table.roomLabel());
-        state.networkLabel = table.roomLabel().isEmpty() ? switch(table.gameId()){
-            case "salasasa:watch", "salasasa:local" -> tr("salasasa.ui.spectate_live");
-            default -> "";
-        } : roomLabel(table);
+        state.networkLabel =
+                table.roomLabel().isEmpty()
+                        ? switch (table.gameId()) {
+                            case "salasasa:watch", "salasasa:local" -> tr("salasasa.ui.spectate_live");
+                            default -> "";
+                        }
+                        : roomLabel(table);
         state.tiles = List.of();
         state.dice = List.of();
         state.robots = List.of();
         state.botSeats = table.botSeats();
         boolean isSatori = table.isSatoriTable();
+        state.satoriTable = isSatori;
         String dye = table.feltColor();
         state.feltTexture = !dye.isEmpty() ? ("felt_" + dye) : (isSatori ? "felt_satori" : "felt");
         state.leatherTexture = isSatori ? "leather_satori" : "leather";
@@ -103,8 +94,7 @@ public final class TableRenderer
         var observer = SatoriClient.TABLES.worldTables.forTable(table);
         boolean physicallySeated =
                 Minecraft.getInstance().player != null
-                        && Minecraft.getInstance().player.getVehicle()
-                                instanceof TableSeatEntity chair
+                        && Minecraft.getInstance().player.getVehicle() instanceof TableSeatEntity chair
                         && chair.center().equals(table.getBlockPos());
         if (observer != null && (!physicallySeated || !observer.view.tableObserver())) {
             long now = observer.scene.now();
@@ -116,20 +106,25 @@ public final class TableRenderer
             state.robots = observer.view.aiSeats();
             reaction(table, state, observer.scene, now, camera);
         }
-        var salasasa=SalasasaClient.INSTANCE;
+        var salasasa = SalasasaClient.INSTANCE;
         if (table.getBlockPos().equals(salasasa.pos) && Minecraft.getInstance().screen != null)
-            state.networkLabel="";
+            state.networkLabel = "";
         if (salasasa.board.active && table.getBlockPos().equals(salasasa.pos)) {
-            state.networkLabel="";
-            var scene=salasasa.board.scene();
-            long now=scene.now();
-            state.tiles=salasasa.board.presentation.peek(scene.sampleForRender(now),
-                    salasasa.board.canPeekMeld(salasasa.board.viewer) ? salasasa.board.viewer : -1);
-            state.center=scene.center(now);
-            state.shutter=scene.shutter(now);
-            state.blink=scene.indicatorLit(now);
-            state.dice=salasasa.board.dice(now);
-            state.rotation=TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
+            state.networkLabel = "";
+            var scene = salasasa.board.scene();
+            long now = scene.now();
+            state.tiles =
+                    salasasa.board.presentation.peek(
+                            scene.sampleForRender(now),
+                            salasasa.board.canPeekMeld(salasasa.board.viewer)
+                                    ? salasasa.board.viewer
+                                    : -1);
+            state.center = scene.center(now);
+            state.shutter = scene.shutter(now);
+            state.blink = scene.indicatorLit(now);
+            state.dice = salasasa.board.dice(now);
+            state.rotation =
+                    TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
             return;
         }
         var localWorld = WorldLocalBoards.forTable(table);
@@ -141,13 +136,13 @@ public final class TableRenderer
         }
         if (c == null) return;
         if (c.hosted != null && c.hosted.table() != null) {
-            var robots = new java.util.ArrayList<Integer>();
+            var robots = new ArrayList<Integer>();
             for (var raw : c.hosted.table().getAsJsonArray("seats")) {
                 var row = raw.getAsJsonObject();
                 if (row.get("kind").getAsString().equals("ai"))
                     robots.add(row.get("seat").getAsInt());
             }
-            state.robots = java.util.List.copyOf(robots);
+            state.robots = List.copyOf(robots);
         }
         if (c.view != null
                 && c.view.gameId.toString().equals(table.gameId())
@@ -194,17 +189,22 @@ public final class TableRenderer
     }
 
     private static String roomLabel(TableBlockEntity table) {
-        String[] lines=table.roomLabel().split("\n");
+        String[] lines = table.roomLabel().split("\n");
         String heading = cn.salasasa.platform.PlatformText.tableLine(lines[0], 0);
         if (lines.length < 2) return heading;
-        var mc=Minecraft.getInstance();
-        boolean focused=mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
-                && hit.getBlockPos().distSqr(table.getBlockPos())<=4;
-        if (!focused || lines.length<=2) return heading + "\n" + cn.salasasa.platform.PlatformText.tableLine(lines[1], 1);
-        int offset=(int)((table.getLevel().getGameTime()/60) % (lines.length-1));
+        var mc = Minecraft.getInstance();
+        boolean focused =
+                mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                        && hit.getBlockPos().distSqr(table.getBlockPos()) <= 4;
+        if (!focused || lines.length <= 2)
+            return heading + "\n" + cn.salasasa.platform.PlatformText.tableLine(lines[1], 1);
+        int offset = (int) ((table.getLevel().getGameTime() / 60) % (lines.length - 1));
         int row = 1 + offset, next = 1 + (offset + 1) % (lines.length - 1);
-        return heading + "\n" + cn.salasasa.platform.PlatformText.tableLine(lines[row], row)
-                + "\n" + cn.salasasa.platform.PlatformText.tableLine(lines[next], next);
+        return heading
+                + "\n"
+                + cn.salasasa.platform.PlatformText.tableLine(lines[row], row)
+                + "\n"
+                + cn.salasasa.platform.PlatformText.tableLine(lines[next], next);
     }
 
     private static void reaction(
@@ -229,7 +229,7 @@ public final class TableRenderer
     }
 
     @Override
-    public boolean shouldRenderOffScreen() {
+    public boolean shouldRenderOffScreen(TableBlockEntity table) {
         return true;
     }
 
@@ -245,29 +245,47 @@ public final class TableRenderer
     }
 
     @Override
-    public void submit(
-            State state, PoseStack pose, SubmitNodeCollector queue, CameraRenderState camera) {
+    public void render(
+            TableBlockEntity table,
+            float delta,
+            PoseStack pose,
+            MultiBufferSource buffers,
+            int packedLight,
+            int packedOverlay) {
+        var mc = Minecraft.getInstance();
+        var mainCamera = mc.gameRenderer.getMainCamera();
+        extractState(table, mainCamera.getPosition());
         if (!state.complete) return;
+        Quaternionf camOrientation = mainCamera.rotation();
         pose.pushPose();
         pose.translate(.5, 0, .5);
         if (!state.networkLabel.isEmpty()) {
             pose.pushPose();
             pose.translate(0, 1.92, 0);
-            pose.mulPose(camera.orientation);
-            pose.scale(.016f,-.016f,.016f);
-            var font=Minecraft.getInstance().font;
-            int lineY=0;
-            for (String line:state.networkLabel.split("\n")) {
-                var label=OnlineIndicator.tableLine(line, lineY==0 && state.publicRoom);
-                queue.submitText(pose,-font.width(label)/2f,lineY,label.getVisualOrderText(),false,
-                        net.minecraft.client.gui.Font.DisplayMode.NORMAL,15728880,0xffa4f7ea,0x990a1821,0);
-                lineY+=11;
+            pose.mulPose(camOrientation);
+            pose.scale(-0.016f, -0.016f, 0.016f);
+            Font font = mc.font;
+            int lineY = 0;
+            for (String line : state.networkLabel.split("\n")) {
+                var label = OnlineIndicator.tableLine(line, lineY == 0 && state.publicRoom);
+                font.drawInBatch(
+                        label,
+                        -font.width(label) / 2f,
+                        lineY,
+                        0xffa4f7ea,
+                        false,
+                        pose.last().pose(),
+                        buffers,
+                        Font.DisplayMode.NORMAL,
+                        0x990a1821,
+                        15728880);
+                lineY += 11;
             }
             pose.popPose();
         }
         furniture.submit(
                 pose,
-                queue,
+                buffers,
                 state.lightCoords,
                 state.shutter,
                 state.lit,
@@ -275,24 +293,39 @@ public final class TableRenderer
                 state.leatherTexture,
                 state.walnutTexture,
                 state.brassTexture);
-        // Physical-chair bot stand-ins render in world space (before logical tile rotation) so seat swaps always align!
+        int destroyStage = destroyStageForTable(mc, table);
+        if (destroyStage >= 0) {
+            furniture.submitCracks(pose, buffers, destroyStage);
+        }
         if (state.botSeats != 0) {
             for (int chair = 0; chair < 4; chair++) {
                 int tier = (state.botSeats >>> (chair * 4)) & 0xF;
-                if (tier > 0) villager.submit(chair, tier, state.time, pose, queue, camera, state.lightCoords);
+                if (tier > 0)
+                    villager.submit(
+                            chair, tier, state.time, pose, buffers, camOrientation, state.lightCoords);
             }
         }
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
-        TableTilePass.collect(state.blockPos, state.tiles, state.rotation, state.center);
-        for (var die : state.dice) diceModel.submit(die, pose, queue, state.lightCoords);
-        center.submit(state.center, pose, queue, state.blink);
+        TableTilePass.collect(table.getBlockPos(), state.tiles, state.rotation, state.center);
+        for (var die : state.dice) diceModel.submit(die, pose, buffers, state.lightCoords);
+        center.submit(state.center, pose, buffers, state.blink, state.satoriTable);
         for (int seat : state.robots)
-            robot.submit(seat, state.time, pose, queue, state.lightCoords);
+            robot.submit(seat, state.time, pose, buffers, state.lightCoords);
         if (state.selected != null)
-            HandTileOutline.submit(state.selected, state.selectedEdges, pose, queue);
+            HandTileOutline.submit(state.selected, state.selectedEdges, pose, buffers);
         if (state.reaction != null)
             HandTileOutline.submit(
-                    state.reaction, state.reactionEdges, pose, queue, 0xFFFFDF00, 3.5f);
+                    state.reaction, state.reactionEdges, pose, buffers, 0xFFFFDF00, 3.5f);
         pose.popPose();
+    }
+
+    private static int destroyStageForTable(Minecraft mc, TableBlockEntity table) {
+        if (mc.gameMode == null || !mc.gameMode.isDestroying() || mc.level == null) return -1;
+        if (!(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit)) return -1;
+        var hitPos = hit.getBlockPos();
+        var hitState = mc.level.getBlockState(hitPos);
+        if (!(hitState.getBlock() instanceof TableBlock)) return -1;
+        if (!TableBlock.center(hitPos, hitState).equals(table.getBlockPos())) return -1;
+        return Math.clamp(mc.gameMode.getDestroyStage(), 0, 9);
     }
 }

@@ -8,8 +8,8 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.geom.builders.CubeListBuilder;
-import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 /** Six individually engraved faces. Opposite faces sum to seven; one is red. */
@@ -18,13 +18,13 @@ final class TableDiceModel {
             ElectricTableModel.bake(
                     CubeListBuilder.create().addBox(-.8f, -.8f, -.8f, 1.6f, 1.6f, 1.6f));
 
-    void submit(TableDice.Die die, PoseStack pose, SubmitNodeCollector queue, int light) {
+    void submit(TableDice.Die die, PoseStack pose, MultiBufferSource buffers, int light) {
         pose.pushPose();
         pose.translate(die.x(), die.y(), die.z());
         pose.mulPose(Axis.YP.rotationDegrees(die.yaw()));
         pose.mulPose(Axis.XP.rotationDegrees(die.pitch()));
         pose.mulPose(Axis.ZP.rotationDegrees(die.roll()));
-        ElectricTableModel.draw(body, "ivory", pose, queue, light);
+        ElectricTableModel.draw(body, "ivory", pose, buffers, light);
         for (int value = 1; value <= 6; value++) {
             pose.pushPose();
             switch (value) {
@@ -34,14 +34,13 @@ final class TableDiceModel {
                 case 5 -> pose.mulPose(Axis.XP.rotationDegrees(-90));
                 case 6 -> pose.mulPose(Axis.XP.rotationDegrees(180));
             }
-            face(value, pose, queue, light);
+            face(value, pose, buffers, light);
             pose.popPose();
         }
         pose.popPose();
     }
 
-    private static void face(int value, PoseStack pose, SubmitNodeCollector queue, int light) {
-        // Explicit pip positions avoid text, textures and view-dependent face labels.
+    private static void face(int value, PoseStack pose, MultiBufferSource buffers, int light) {
         int[][] pips =
                 switch (value) {
                     case 1 -> new int[][] {{0, 0}};
@@ -53,38 +52,31 @@ final class TableDiceModel {
                     default -> throw new IllegalArgumentException();
                 };
         int color = value == 1 ? 0xFFCE2020 : 0xFF101217;
-        queue.submitCustomGeometry(
-                pose,
-                RenderTypes.entityCutoutNoCull(
-                        SatoriMahjong.id("textures/block/furniture/ivory.png")),
-                (matrix, vertices) -> {
-                    for (int[] pip : pips) {
-                        float x = pip[0] * .024f, z = pip[1] * .024f;
-                        float radius = value == 1 ? .012f : .008f;
-                        for (int n = 0; n < 16; n++) {
-                            float a = (float) (n * Math.PI / 8),
-                                    b = (float) ((n + 1) * Math.PI / 8);
-                            float[][] quad = {
-                                {x, z},
-                                {
-                                    x + radius * (float) Math.cos(b),
-                                    z + radius * (float) Math.sin(b)
-                                },
-                                {
-                                    x + radius * (float) Math.cos(a),
-                                    z + radius * (float) Math.sin(a)
-                                },
-                                {x, z}
-                            };
-                            for (var p : quad)
-                                vertices.addVertex(matrix, p[0], .0502f, p[1])
-                                        .setColor(color)
-                                        .setUv(.5f, .5f)
-                                        .setOverlay(OverlayTexture.NO_OVERLAY)
-                                        .setLight(light)
-                                        .setNormal(matrix, 0, 1, 0);
-                        }
-                    }
-                });
+        var matrix = pose.last();
+        var vertices =
+                buffers.getBuffer(
+                        RenderType.entityCutoutNoCull(
+                                SatoriMahjong.id("textures/block/furniture/ivory.png")));
+        for (int[] pip : pips) {
+            float x = pip[0] * .024f, z = pip[1] * .024f;
+            float radius = value == 1 ? .012f : .008f;
+            for (int n = 0; n < 16; n++) {
+                float a = (float) (n * Math.PI / 8),
+                        b = (float) ((n + 1) * Math.PI / 8);
+                float[][] quad = {
+                    {x, z},
+                    {x + radius * (float) Math.cos(b), z + radius * (float) Math.sin(b)},
+                    {x + radius * (float) Math.cos(a), z + radius * (float) Math.sin(a)},
+                    {x, z}
+                };
+                for (var p : quad)
+                    vertices.addVertex(matrix, p[0], .0502f, p[1])
+                            .setColor(color)
+                            .setUv(.5f, .5f)
+                            .setOverlay(OverlayTexture.NO_OVERLAY)
+                            .setLight(light)
+                            .setNormal(matrix, 0, 1, 0);
+            }
+        }
     }
 }

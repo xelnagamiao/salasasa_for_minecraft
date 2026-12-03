@@ -230,9 +230,13 @@ final class SocialPages {
     }
 
     void tick() {
-        if (!(c.mc.screen instanceof SocialScreen)) return;
+        boolean inFriendsLobby =
+                c.mc.screen instanceof SalasasaScreen
+                        && c.page == SalasasaClient.Page.ROOMS
+                        && c.lobbyTab == SalasasaClient.LobbyTab.FRIENDS;
+        if (!(c.mc.screen instanceof SocialScreen) && !inFriendsLobby) return;
         long now = System.nanoTime();
-        if (page == Page.FRIENDS && now >= nextPoll) fetchFriends();
+        if ((page == Page.FRIENDS || inFriendsLobby) && now >= nextPoll) fetchFriends();
         if (!busy.isEmpty() && now >= busyUntil) {
             busy = "";
             notice = tr("timeout");
@@ -274,6 +278,7 @@ final class SocialPages {
 
     void refresh() {
         if (c.mc.screen instanceof SocialScreen s) s.refresh();
+        else if (c.mc.screen instanceof SalasasaScreen s && c.page == SalasasaClient.Page.ROOMS) s.refresh();
     }
 
     void back() {

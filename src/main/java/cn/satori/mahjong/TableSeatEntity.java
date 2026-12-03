@@ -94,7 +94,7 @@ public final class TableSeatEntity extends Entity {
     }
 
     @Override
-    public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
+    public boolean hurt(DamageSource source, float amount) {
         return false;
     }
 
@@ -104,13 +104,13 @@ public final class TableSeatEntity extends Entity {
     }
 
     @Override
-    public boolean saveAsPassenger(ValueOutput output) {
+    public boolean saveAsPassenger(net.minecraft.nbt.CompoundTag output) {
         return false;
     }
 
     @Override
-    protected void readAdditionalSaveData(ValueInput input) {}
+    protected void readAdditionalSaveData(net.minecraft.nbt.CompoundTag input) {}
 
     @Override
-    protected void addAdditionalSaveData(ValueOutput output) {}
+    protected void addAdditionalSaveData(net.minecraft.nbt.CompoundTag output) {}
 }

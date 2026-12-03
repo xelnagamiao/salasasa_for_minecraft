@@ -32,7 +32,7 @@ class RoomRuleSummaryTest {
             legacy.addProperty("open_cuohe", false);
             legacy.addProperty("tian_di_ren_he", false);
             var rows = RoomRuleSummary.rows(legacy, "国标");
-            assertTrue(rows.contains(new RoomRuleSummary.Row("允许错和", "开启")));
+            assertTrue(rows.contains(new RoomRuleSummary.Row("错和", "开启")));
             assertTrue(rows.contains(new RoomRuleSummary.Row("天地人和", "开启")));
             assertTrue(rows.contains(new RoomRuleSummary.Row("起和门槛", "8 番")));
             LobbyRules.toggleRoomOption(room, "jinluo_mode", false);

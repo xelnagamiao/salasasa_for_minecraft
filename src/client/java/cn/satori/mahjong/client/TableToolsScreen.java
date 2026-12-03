@@ -434,7 +434,7 @@ final class TableToolsScreen extends Screen {
         }
         super.render(g, mx, my, delta);
         if (hoveredFullFan != null) {
-            g.setTooltipForNextFrame(font, Component.literal(hoveredFullFan), mx, my);
+            g.renderTooltip(font, Component.literal(hoveredFullFan), mx, my);
         }
     }
 

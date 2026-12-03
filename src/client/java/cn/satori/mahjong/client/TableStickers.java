@@ -1,10 +1,10 @@
 package cn.satori.mahjong.client;
 
 import cn.salasasa.platform.TurtleSticker;
+import com.mojang.blaze3d.systems.RenderSystem;
 import java.util.Arrays;
 import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.renderer.RenderPipelines;
-import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceLocation;
 
 /** Short-lived emotes belong to the player's seat and never enter the replay action stream. */
 final class TableStickers {
@@ -37,11 +37,13 @@ final class TableStickers {
     }
 
     static void image(GuiGraphics g, int sticker, int x, int y, int size, int alpha) {
-        var texture = Identifier.fromNamespaceAndPath("salasasa_for_minecraft",
+        var texture = ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft",
                 "textures/sticker/turtle/" + sticker + ".png");
         int source = sticker <= 2 ? 150 : 534;
-        g.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, size, size,
-                source, source, source, source, alpha << 24 | 0x00ffffff);
+        RenderSystem.enableBlend();
+        g.setColor(1f, 1f, 1f, Math.clamp(alpha / 255f, 0f, 1f));
+        g.blit(texture, x, y, size, size, 0f, 0f, source, source, source, source);
+        g.setColor(1f, 1f, 1f, 1f);
     }
 
     void draw(GuiGraphics g, int seat, int viewer, SeatCompass.Slot slot, int width, int height) {

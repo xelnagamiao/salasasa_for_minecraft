@@ -184,5 +184,9 @@
   "salasasa.library.ryuukyoku": "流局",
   "salasasa.library.end": "本局结束",
   "block.satori_mahjong.satori_table": "Satori 麻将桌",
-  "item.satori_mahjong.satori_table": "Satori 麻将桌"
+  "item.satori_mahjong.satori_table": "Satori 麻将桌",
+  "salasasa.center.hand": "第%s副",
+  "salasasa.center.wind_hand": "%s风%s",
+  "salasasa.ui.set_game_rules": "设定本地游戏规则",
+  "salasasa.ui.connect_to_server": "进行远程网络游戏"
 }

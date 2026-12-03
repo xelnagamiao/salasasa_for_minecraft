@@ -7,7 +7,6 @@ import com.google.gson.*;
 import com.mojang.blaze3d.vertex.PoseStack;
 
 import net.minecraft.client.renderer.*;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
 import java.io.*;
@@ -39,14 +38,15 @@ final class TableCenterGlyphs {
 
     static float width(String text, float size) {
         float width = 0;
-        for (char c : text.toCharArray())
-            width += glyph(c).get("advance").getAsFloat() * size;
+        for (char c : text.toCharArray()) {
+            JsonObject metric = GLYPHS.getAsJsonObject(String.valueOf(c));
+            width += (metric != null ? metric.get("advance").getAsFloat() : 1.0f) * size;
+        }
         return width;
     }
 
-    private static JsonObject glyph(char character) {
-        JsonObject metric = GLYPHS.getAsJsonObject(String.valueOf(character));
-        return metric != null ? metric : GLYPHS.getAsJsonObject("?");
+    private static JsonObject glyphOrNull(char character) {
+        return GLYPHS.getAsJsonObject(String.valueOf(character));
     }
 
     static void submit(
@@ -56,48 +56,73 @@ final class TableCenterGlyphs {
             float size,
             int color,
             PoseStack pose,
-            SubmitNodeCollector queue) {
+            MultiBufferSource buffers) {
         float left = x - width(text, size) / 2;
-        queue.submitCustomGeometry(
-                pose,
-                RenderTypes.entityTranslucent(SatoriMahjong.id("textures/gui/center-glyphs.png")),
-                (matrix, vertices) -> {
-                    float cursor = left;
-                    float half = size * CELL / EM / 2, u = TableCenter.UNIT;
-                    for (char c : text.toCharArray()) {
-                        JsonObject glyph = glyph(c);
-                        int index = glyph.get("index").getAsInt();
-                        float advance = glyph.get("advance").getAsFloat() * size;
-                        float center = cursor + advance / 2;
-                        float u0 = index % COLUMNS * CELL / WIDTH,
-                                v0 = index / COLUMNS * CELL / HEIGHT;
-                        float u1 = u0 + CELL / WIDTH, v1 = v0 + CELL / HEIGHT;
-                        vertices.addVertex(matrix, (center - half) * u, 1.055f, (z + half) * u)
-                                .setColor(color)
-                                .setUv(u0, v1)
-                                .setOverlay(OverlayTexture.NO_OVERLAY)
-                                .setLight(LightTexture.FULL_BRIGHT)
-                                .setNormal(matrix, 0, 1, 0);
-                        vertices.addVertex(matrix, (center + half) * u, 1.055f, (z + half) * u)
-                                .setColor(color)
-                                .setUv(u1, v1)
-                                .setOverlay(OverlayTexture.NO_OVERLAY)
-                                .setLight(LightTexture.FULL_BRIGHT)
-                                .setNormal(matrix, 0, 1, 0);
-                        vertices.addVertex(matrix, (center + half) * u, 1.055f, (z - half) * u)
-                                .setColor(color)
-                                .setUv(u1, v0)
-                                .setOverlay(OverlayTexture.NO_OVERLAY)
-                                .setLight(LightTexture.FULL_BRIGHT)
-                                .setNormal(matrix, 0, 1, 0);
-                        vertices.addVertex(matrix, (center - half) * u, 1.055f, (z - half) * u)
-                                .setColor(color)
-                                .setUv(u0, v0)
-                                .setOverlay(OverlayTexture.NO_OVERLAY)
-                                .setLight(LightTexture.FULL_BRIGHT)
-                                .setNormal(matrix, 0, 1, 0);
-                        cursor += advance;
-                    }
-                });
+        var matrix = pose.last();
+        var vertices =
+                buffers.getBuffer(
+                        RenderType.entityTranslucent(
+                                SatoriMahjong.id("textures/gui/center-glyphs.png")));
+        float cursor = left;
+        float half = size * CELL / EM / 2, u = TableCenter.UNIT;
+        for (char c : text.toCharArray()) {
+            JsonObject glyph = glyphOrNull(c);
+            if (glyph == null) {
+                float advance = size;
+                float center = cursor + advance / 2;
+                var font = net.minecraft.client.Minecraft.getInstance().font;
+                String s = String.valueOf(c);
+                pose.pushPose();
+                pose.translate(center * u, 1.056f, z * u);
+                pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(90f));
+                float scale = size * u / Math.max(1f, font.lineHeight);
+                pose.scale(scale, scale, scale);
+                font.drawInBatch(
+                        s,
+                        -font.width(s) / 2f,
+                        -font.lineHeight / 2f,
+                        color,
+                        false,
+                        pose.last().pose(),
+                        buffers,
+                        net.minecraft.client.gui.Font.DisplayMode.NORMAL,
+                        0,
+                        LightTexture.FULL_BRIGHT);
+                pose.popPose();
+                cursor += advance;
+                continue;
+            }
+            int index = glyph.get("index").getAsInt();
+            float advance = glyph.get("advance").getAsFloat() * size;
+            float center = cursor + advance / 2;
+            float u0 = index % COLUMNS * CELL / WIDTH,
+                    v0 = index / COLUMNS * CELL / HEIGHT;
+            float u1 = u0 + CELL / WIDTH, v1 = v0 + CELL / HEIGHT;
+            vertices.addVertex(matrix, (center - half) * u, 1.055f, (z + half) * u)
+                    .setColor(color)
+                    .setUv(u0, v1)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(matrix, 0, 1, 0);
+            vertices.addVertex(matrix, (center + half) * u, 1.055f, (z + half) * u)
+                    .setColor(color)
+                    .setUv(u1, v1)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(matrix, 0, 1, 0);
+            vertices.addVertex(matrix, (center + half) * u, 1.055f, (z - half) * u)
+                    .setColor(color)
+                    .setUv(u1, v0)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(matrix, 0, 1, 0);
+            vertices.addVertex(matrix, (center - half) * u, 1.055f, (z - half) * u)
+                    .setColor(color)
+                    .setUv(u0, v0)
+                    .setOverlay(OverlayTexture.NO_OVERLAY)
+                    .setLight(LightTexture.FULL_BRIGHT)
+                    .setNormal(matrix, 0, 1, 0);
+            cursor += advance;
+        }
     }
 }

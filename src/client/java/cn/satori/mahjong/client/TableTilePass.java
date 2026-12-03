@@ -12,7 +12,7 @@ import com.mojang.math.Axis;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.MultiBufferSource;
-import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.RenderType;
 import net.minecraft.core.BlockPos;
 
 import org.joml.Matrix4f;
@@ -54,10 +54,11 @@ public final class TableTilePass {
 
     public static void render() {
         var mc = Minecraft.getInstance();
+        HandTilePicker.setProjectionMatrix(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
         if (mc.level == null || TABLES.isEmpty()) return;
         OCCLUSION.keySet().retainAll(TABLES.keySet());
         var camera = mc.gameRenderer.getMainCamera();
-        var eye = camera.position();
+        var eye = camera.getPosition();
         var pose = new PoseStack();
         pose.mulPose(camera.rotation().conjugate(new Quaternionf()));
         try {

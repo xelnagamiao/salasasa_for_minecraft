@@ -14,6 +14,18 @@ import java.util.*;
 
 /** Projects the same tile transforms as TableRenderer into GUI coordinates. */
 final class HandTilePicker {
+    private static volatile Matrix4f lastProjection;
+
+    static void setProjectionMatrix(Matrix4f projection) {
+        if (projection != null) lastProjection = new Matrix4f(projection);
+    }
+
+    private static Matrix4f currentProjection(Minecraft mc) {
+        Matrix4f captured = lastProjection;
+        if (captured != null) return captured;
+        return mc.gameRenderer.getProjectionMatrix(mc.options.fov().get());
+    }
+
     record Point(double x, double y) {}
 
     record Region(
@@ -40,18 +52,34 @@ final class HandTilePicker {
         if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table)
                 || !TableBlock.complete(mc.level, center)
                 || !table.gameId().equals(client.view.gameId.toString())) return List.of();
-        float rotation =
+        var rotation =
                 TableOrientation.sceneDegrees(client.view.viewerSeat, SeatedCamera.direction());
-        var tiles = TableViewTiles.sample(client, center, mc.gameRenderer.getMainCamera().position(), client.scene.now());
+        var tiles = TableViewTiles.sample(client, center, mc.gameRenderer.getMainCamera().getPosition(), client.scene.now());
         return project(center, rotation, tiles, client.view.viewerSeat, width, height);
+    }
+
+    static Vec3 projectWorldPoint(Vec3 worldPos) {
+        Minecraft mc = Minecraft.getInstance();
+        var camera = mc.gameRenderer.getMainCamera();
+        var eye = camera.getPosition();
+        var viewRotation = camera.rotation().conjugate(new Quaternionf());
+        Matrix4f projection = currentProjection(mc);
+        Vector3f viewPos = new Vector3f(
+                (float) (worldPos.x - eye.x),
+                (float) (worldPos.y - eye.y),
+                (float) (worldPos.z - eye.z)).rotate(viewRotation);
+        var clip = new org.joml.Vector4f(viewPos.x, viewPos.y, viewPos.z, 1.0f).mul(projection);
+        if (clip.w <= 1e-5f) return new Vec3(0, 0, 2);
+        return new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
     }
 
     static List<Region> project(net.minecraft.core.BlockPos center, float rotation,
                                 List<TableScene.Tile> tiles, int viewer, int width, int height) {
         Minecraft mc = Minecraft.getInstance();
         var camera = mc.gameRenderer.getMainCamera();
-        var eye = camera.position();
+        var eye = camera.getPosition();
         var viewRotation = camera.rotation().conjugate(new Quaternionf());
+        Matrix4f projection = currentProjection(mc);
         List<Region> regions = new ArrayList<>();
         for (var tile : tiles) {
             if (viewer>=0 && (!tile.key().startsWith("hand-") || tile.seat()!=viewer)) continue;
@@ -68,16 +96,15 @@ final class HandTilePicker {
                                                 x * TileGeometry.WIDTH / 2,
                                                 y * TileGeometry.HEIGHT / 2,
                                                 z * TileGeometry.THICKNESS / 2));
-                        Vec3 projected =
-                                mc.gameRenderer.projectPointToScreen(
-                                        new Vec3(
-                                                center.getX() + world.x(),
-                                                center.getY() + world.y(),
-                                                center.getZ() + world.z()));
-                        float depth = -new Vector3f((float)(center.getX() + world.x() - eye.x),
-                                (float)(center.getY() + world.y() - eye.y),
-                                (float)(center.getZ() + world.z() - eye.z)).rotate(viewRotation).z;
+                        Vector3f viewPos = new Vector3f(
+                                (float) (center.getX() + world.x() - eye.x),
+                                (float) (center.getY() + world.y() - eye.y),
+                                (float) (center.getZ() + world.z() - eye.z)).rotate(viewRotation);
+                        float depth = -viewPos.z;
                         nearDepth = Math.min(nearDepth, depth);
+                        var clip = new org.joml.Vector4f(viewPos.x, viewPos.y, viewPos.z, 1.0f).mul(projection);
+                        if (clip.w <= 1e-5f) continue;
+                        Vec3 projected = new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
                         var optical = TileLens.of(tile).projectNdc(new Vector3f(
                                 (float)projected.x, (float)projected.y, (float)projected.z), depth);
                         projected = new Vec3(optical.x, optical.y, optical.z);
