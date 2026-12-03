@@ -107,7 +107,8 @@ final class SalasasaClient {
             update();
             return;
         }
-        vault.clear(environment(), endpoint());
+        // Keep saved credentials per environment (Remote/Local) so signing out never wipes username/password.
+        triedSeatAccount = true;
         if (flag(seat, "bound") && !spectator) command("clearSeatAccount");
         resetConnection();
         editingAccount = false;

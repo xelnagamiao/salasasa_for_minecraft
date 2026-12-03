@@ -31,7 +31,7 @@ public final class TableRenderer
         float shutter, rotation, time;
         boolean blink;
         List<Integer> robots = List.of();
-        List<Integer> villagers = List.of();
+        int botSeats;
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -77,19 +77,13 @@ public final class TableRenderer
         state.tiles = List.of();
         state.dice = List.of();
         state.robots = List.of();
-        state.villagers = List.of();
+        state.botSeats = table.botSeats();
         boolean isSatori = table.isSatoriTable();
         String dye = table.feltColor();
         state.feltTexture = !dye.isEmpty() ? ("felt_" + dye) : (isSatori ? "felt_satori" : "felt");
         state.leatherTexture = isSatori ? "leather_satori" : "leather";
         state.walnutTexture = isSatori ? "rack_silver" : "walnut";
         state.brassTexture = isSatori ? "rack_sky" : "brass";
-        int mask = table.botMask();
-        if (mask != 0) {
-            var v = new ArrayList<Integer>();
-            for (int seat = 0; seat < 4; seat++) if ((mask & (1 << seat)) != 0) v.add(seat);
-            state.villagers = List.copyOf(v);
-        }
         state.time = (System.nanoTime() % 60_000_000_000L) / 1_000_000_000f;
         state.blink = false;
         state.center = null;
@@ -274,14 +268,19 @@ public final class TableRenderer
                 state.leatherTexture,
                 state.walnutTexture,
                 state.brassTexture);
+        // Physical-chair bot stand-ins render in world space (before logical tile rotation) so seat swaps always align!
+        if (state.botSeats != 0) {
+            for (int chair = 0; chair < 4; chair++) {
+                int tier = (state.botSeats >>> (chair * 4)) & 0xF;
+                if (tier > 0) villager.submit(chair, tier, state.time, pose, queue, camera, state.lightCoords);
+            }
+        }
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
         TableTilePass.collect(state.blockPos, state.tiles, state.rotation, state.center);
         for (var die : state.dice) diceModel.submit(die, pose, queue, state.lightCoords);
         center.submit(state.center, pose, queue, state.blink);
         for (int seat : state.robots)
             robot.submit(seat, state.time, pose, queue, state.lightCoords);
-        for (int seat : state.villagers)
-            villager.submit(seat, state.time, pose, queue, state.lightCoords);
         if (state.selected != null)
             HandTileOutline.submit(state.selected, state.selectedEdges, pose, queue);
         if (state.reaction != null)

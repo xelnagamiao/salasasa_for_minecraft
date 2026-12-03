@@ -51,7 +51,7 @@ final class RoundResultPanel {
         this.isWin = isWin;
     }
 
-    static RoundResultPanel fromPacket(PlayBoard board, JsonObject j, boolean sichuan) {
+    static RoundResultPanel fromPacket(PlayBoard board, JsonObject j, boolean sichuan, int[] prevScores) {
         int winner = PlayBoard.number(j, "hepai_player_index", -1);
         boolean hasWinner = winner >= 0 && winner < 4;
         String huClass = PlayBoard.text(j, "hu_class");
@@ -75,7 +75,7 @@ final class RoundResultPanel {
         if (j.has("han")) {
             summary = tr("salasasa.score.riichi", PlayBoard.number(j, "han", 0), PlayBoard.number(j, "fu", 0));
             if (j.has("hu_score") && PlayBoard.number(j, "hu_score", 0) > 0) {
-                summary += "  " + PlayBoard.number(j, "hu_score", 0) + " pt";
+                summary += "  " + PlayBoard.number(j, "hu_score", 0) + " 点";
             }
         } else if (j.has("hu_score") && hasWinner) {
             summary = tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
@@ -114,10 +114,17 @@ final class RoundResultPanel {
         List<Integer> flowers = j.has("hepai_player_huapai")
                 ? PlayBoard.ints(j, "hepai_player_huapai")
                 : hasWinner ? board.seatFlowers(winner) : List.of();
-        List<Integer> dora = j.has("dora_indicators") ? PlayBoard.ints(j, "dora_indicators") : board.currentDora();
-        List<Integer> uraDora = j.has("ura_dora_indicators")
-                ? PlayBoard.ints(j, "ura_dora_indicators")
-                : PlayBoard.ints(j, "li_dora_indicators");
+        List<Integer> dora = new ArrayList<>();
+        if (j.has("dora_indicators")) {
+            dora.addAll(PlayBoard.ints(j, "dora_indicators"));
+            dora.addAll(PlayBoard.ints(j, "kan_dora_indicators"));
+        } else {
+            dora.addAll(board.currentDora());
+        }
+        List<Integer> uraDora = new ArrayList<>();
+        if (j.has("ura_dora_indicators")) uraDora.addAll(PlayBoard.ints(j, "ura_dora_indicators"));
+        if (j.has("ura_kan_dora_indicators")) uraDora.addAll(PlayBoard.ints(j, "ura_kan_dora_indicators"));
+        if (uraDora.isEmpty() && j.has("li_dora_indicators")) uraDora.addAll(PlayBoard.ints(j, "li_dora_indicators"));
 
         JsonObject changes = j.has("score_changes") && j.get("score_changes").isJsonObject()
                 ? j.getAsJsonObject("score_changes")
@@ -126,40 +133,57 @@ final class RoundResultPanel {
         String winds = tr("salasasa.ui.eswn");
         List<SeatScore> seatScores = new ArrayList<>(4);
         for (int i = 0; i < 4; i++) {
-            int delta = changes == null ? 0 : PlayBoard.number(changes, Integer.toString(i), 0);
+            int currentScore = board.seatScore(i);
+            int delta = 0;
+            if (prevScores != null && i < prevScores.length && currentScore != prevScores[i]) {
+                delta = currentScore - prevScores[i];
+            } else if (changes != null) {
+                // Riichi & Guobiao key score_changes by original_player_index; Sichuan keys by player_index.
+                String origKey = Integer.toString(board.seatOriginalIndex(i));
+                String seatKey = Integer.toString(i);
+                if (!sichuan && changes.has(origKey)) {
+                    delta = PlayBoard.number(changes, origKey, 0);
+                } else if (changes.has(seatKey)) {
+                    delta = PlayBoard.number(changes, seatKey, 0);
+                }
+            }
             String wind = i < winds.length() ? String.valueOf(winds.charAt(i)) : "";
             seatScores.add(new SeatScore(
                     i,
                     wind,
                     board.seatName(i),
-                    board.seatScore(i),
+                    currentScore,
                     delta,
                     i == winner,
                     isZimo && delta < 0));
         }
 
-        return new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers, dora, uraDora, fans, seatScores, hasWinner);
+        return new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
+                List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner);
     }
 
     int panelWidth(int screenWidth) {
-        return Math.min(436, screenWidth - 28);
+        return Math.min(448, screenWidth - 24);
     }
 
     int panelHeight() {
         boolean hasTiles = !concealed.isEmpty() || !melds.isEmpty() || winTile > 0;
+        boolean hasDora = !dora.isEmpty() || !uraDora.isEmpty();
         int fanRows = Math.min(6, (fans.size() + 1) / 2);
-        return 28
+        return 26
                 + (hasTiles ? 30 : 0)
-                + (fanRows > 0 ? fanRows * 14 + 10 : 0)
-                + 84  // 3-row compass cross for 4 players + centered fan summary
-                + 28;
+                + (hasDora ? 24 : 0)
+                + (fanRows > 0 ? fanRows * 14 + 8 : 0)
+                + (!summary.isEmpty() ? 16 : 0)
+                + 86  // 3-row compass cross for 4 players (top / left-right / bottom)
+                + 8;
     }
 
     void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady) {
         int w = panelWidth(screen.width);
         int h = panelHeight();
         int left = (screen.width - w) / 2;
-        int top = Math.max(28, (screen.height - h) / 2 - 4);
+        int top = Math.max(26, (screen.height - h) / 2 - 4);
         String toggleLabel = tr(hidden ? "salasasa.ui.show_panel" : "salasasa.ui.hide_panel");
         int toggleW = Math.max(56, screen.getFont().width(toggleLabel) + 12);
         int toggleX = hidden ? (screen.width - toggleW) / 2 : (left + w - toggleW - 6);
@@ -170,9 +194,10 @@ final class RoundResultPanel {
         });
         if (hidden) return;
         if (confirmAction != null) {
+            // Place Confirm/Ready on the bottom-right side so the 4-player compass keeps full vertical space
             String btnLabel = hasReady ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
-            int btnW = Math.min(120, w - 20);
-            screen.button(btnLabel, left + (w - btnW) / 2, top + h - 23, btnW, confirmAction);
+            int btnW = Math.max(76, Math.min(108, (w - 30) / 3 - 8));
+            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction);
         }
     }
 
@@ -181,7 +206,7 @@ final class RoundResultPanel {
         int w = panelWidth(screenWidth);
         int h = panelHeight();
         int left = (screenWidth - w) / 2;
-        int top = Math.max(28, (screenHeight - h) / 2 - 4);
+        int top = Math.max(26, (screenHeight - h) / 2 - 4);
         int right = left + w;
         int bottom = top + h;
 
@@ -192,7 +217,7 @@ final class RoundResultPanel {
 
         // Header
         g.drawString(font, heading, left + 10, top + 9, isWin ? 0xffffd479 : 0xffe4ede9, false);
-        int y = top + 27;
+        int y = top + 26;
 
         // Visual tiles row: sorted concealed + gap + melds + gap + winTile
         boolean hasTiles = !concealed.isEmpty() || !melds.isEmpty() || winTile > 0;
@@ -223,6 +248,33 @@ final class RoundResultPanel {
             y += tileH + 6;
         }
 
+        // Dora & Ura-Dora indicator visual tiles (Riichi)
+        if (!dora.isEmpty() || !uraDora.isEmpty()) {
+            int dx = left + 10;
+            int dw = 14;
+            int dh = 19;
+            if (!dora.isEmpty()) {
+                String lbl = "宝牌指示 ";
+                g.drawString(font, lbl, dx, y + 5, 0xffb8d4dc, false);
+                dx += font.width(lbl);
+                for (int t : dora) {
+                    GuiTile.draw(g, PlayBoard.face(t), dx, y, dw, dh);
+                    dx += dw + 1;
+                }
+                dx += 12;
+            }
+            if (!uraDora.isEmpty()) {
+                String lbl = "里宝牌指示 ";
+                g.drawString(font, lbl, dx, y + 5, 0xffd7b8ff, false);
+                dx += font.width(lbl);
+                for (int t : uraDora) {
+                    GuiTile.draw(g, PlayBoard.face(t), dx, y, dw, dh);
+                    dx += dw + 1;
+                }
+            }
+            y += dh + 5;
+        }
+
         // 2-column fan list: {name}*# on left, X番 on right
         if (!fans.isEmpty()) {
             int fanRows = Math.min(6, (fans.size() + 1) / 2);
@@ -241,20 +293,22 @@ final class RoundResultPanel {
                     g.drawString(font, entry.value(), fx + colW - valW, fy, 0xffffc468, false);
                 }
             }
-            y += fanRows * 14 + 8;
+            y += fanRows * 14 + 7;
         }
 
-        // Unity-style 4-player compass layout (Top / Left / Right / Bottom relative to viewer) + centered total summary
-        int cardW = Math.min(132, (w - 36) / 3);
-        int cardH = 26;
+        // Fan / score summary sits ABOVE the 4-player compass layout
         int centerX = left + w / 2;
-        int topRowY = y;
-        int midRowY = y + cardH + 2;
-        int botRowY = y + (cardH + 2) * 2;
-
         if (!summary.isEmpty()) {
-            g.drawCenteredString(font, Component.literal(summary), centerX, midRowY + 9, 0xffffc468);
+            g.drawCenteredString(font, Component.literal(summary), centerX, y + 2, 0xffffc468);
+            y += 16;
         }
+
+        // 4-player compass layout: Top & Bottom occupy center column tightly; Left & Right flank the middle
+        int cardW = Math.min(134, (w - 32) / 3);
+        int cardH = 26;
+        int topRowY = y;
+        int midRowY = y + cardH + 3;
+        int botRowY = y + (cardH + 3) * 2;
 
         for (SeatScore s : seats) {
             int rel = Math.floorMod(s.seat - viewer, 4);

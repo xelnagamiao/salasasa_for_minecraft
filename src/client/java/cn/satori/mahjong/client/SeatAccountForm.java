@@ -17,24 +17,33 @@ final class SeatAccountForm {
     private List<EditBox> fields = List.of();
     private Runnable submit;
     private boolean agreedTerms;
+    private boolean signedInView;
     String formError = "";
+
+    boolean isSignedInView() {
+        return signedInView;
+    }
 
     void init(SalasasaScreen screen, SalasasaClient c, int x, int y, int width) {
         boolean register = c.page == SalasasaClient.Page.REGISTER;
         if (!register && c.userId > 0) {
-            // Already signed in: show account status + profile + sign-out controls
+            // Already signed in: show account status + profile + sign-out controls (no env switch buttons)
+            signedInView = true;
             fields = List.of();
             formError = "";
             submit = () -> {};
-            int half = width / 2;
-            var profileBtn = screen.button("查看个人资料", x, y + 22 * 3, half - 2,
+            int gap = 4;
+            int third = (width - gap * 2) / 3;
+            int btnY = y + 22 * 3 + 4;
+            screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
+                    x, btnY, third, c::closeAccountPage);
+            var profileBtn = screen.button("个人资料", x + third + gap, btnY, third,
                     () -> c.tools.openProfile(c.userId));
             profileBtn.active = c.userId > 10;
-            screen.button("退出登录", x + half + 2, y + 22 * 3, width - half - 2, c::signOut);
-            screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
-                    x, y + 22 * 4, width, c::closeAccountPage);
+            screen.button("退出登录", x + 2 * (third + gap), btnY, width - 2 * (third + gap), c::signOut);
             return;
         }
+        signedInView = false;
         var draft = fields.stream().map(EditBox::getValue).toList();
         int focused = 0;
         for (int i = 0; i < fields.size(); i++) if (fields.get(i).isFocused()) focused = i;
@@ -110,14 +119,17 @@ final class SeatAccountForm {
             screen.button(tr("salasasa.ui.register_and_log_in"),
                     x + 2 * (third + gap), btnY, width - 2 * (third + gap), submit);
         } else {
-            int half = width / 2;
-            screen.button(tr("salasasa.ui.sign_in"), x, y + 22 * 3 + 8, half - 2, submit);
-            screen.button(tr("salasasa.ui.register"), x + half + 2, y + 22 * 3 + 8, width - half - 2, () -> {
+            // Single bottom row: 返回牌桌 - 登录 - 注册账号
+            int btnY = y + 22 * 3 + 10;
+            int gap = 4;
+            int third = (width - gap * 2) / 3;
+            screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
+                    x, btnY, third, c::closeAccountPage);
+            screen.button(tr("salasasa.ui.sign_in"), x + third + gap, btnY, third, submit);
+            screen.button(tr("salasasa.ui.register"), x + 2 * (third + gap), btnY, width - 2 * (third + gap), () -> {
                 formError = "";
                 c.openAccountPage(SalasasaClient.Page.REGISTER);
             });
-            screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
-                    x, y + 22 * 4 + 8, width, c::closeAccountPage);
         }
     }
 

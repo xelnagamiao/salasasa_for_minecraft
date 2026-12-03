@@ -19,7 +19,8 @@ public final class TableBlockEntity extends BlockEntity {
     private UUID cloudTable = UUID.randomUUID();
     private boolean onlineProtected;
     private String feltColor = "";
-    private int botMask;
+    /** Packed 4 seats x 4 bits: 0=none, 1=摸打(kind 0), 2=牌效(kind 2), 3=高性能(kind 3). */
+    private int botSeats;
 
     public TableBlockEntity(BlockPos pos, BlockState state) {
         super(SatoriMahjong.tableEntityType(), pos, state);
@@ -51,13 +52,17 @@ public final class TableBlockEntity extends BlockEntity {
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
-    public int botMask() {
-        return botMask;
+    public int botSeats() {
+        return botSeats;
     }
 
-    void setBotMask(int mask) {
-        if (botMask == mask) return;
-        botMask = mask;
+    public int botTier(int chair) {
+        return (botSeats >>> (chair * 4)) & 0xF;
+    }
+
+    void setBotSeats(int packed) {
+        if (botSeats == packed) return;
+        botSeats = packed;
         if (level != null) level.sendBlockUpdated(worldPosition, getBlockState(), getBlockState(), 3);
     }
 
@@ -118,7 +123,7 @@ public final class TableBlockEntity extends BlockEntity {
         cloudTable = UUID.fromString(input.getStringOr("cloud_table_id", cloudTable.toString()));
         onlineProtected = input.getBooleanOr("online_protected", false);
         feltColor = input.getStringOr("felt_color", "");
-        botMask = input.getIntOr("bot_mask", 0);
+        botSeats = input.getIntOr("bot_seats", 0);
     }
 
     @Override
@@ -129,7 +134,7 @@ public final class TableBlockEntity extends BlockEntity {
         tag.putString("cloud_table_id", cloudTable.toString());
         tag.putBoolean("online_protected", onlineProtected);
         tag.putString("felt_color", feltColor);
-        tag.putInt("bot_mask", botMask);
+        tag.putInt("bot_seats", botSeats);
         return tag;
     }
 

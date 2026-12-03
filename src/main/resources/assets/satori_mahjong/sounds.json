@@ -62,6 +62,24 @@
       }
     ]
   },
+  "call.buhua": {
+    "subtitle": "satori.call.buhua",
+    "sounds": [
+      {
+        "name": "satori_mahjong:calls/buhua",
+        "preload": true
+      }
+    ]
+  },
+  "call.hu": {
+    "subtitle": "satori.call.hu",
+    "sounds": [
+      {
+        "name": "satori_mahjong:calls/hu",
+        "preload": true
+      }
+    ]
+  },
   "tile.draw": {
     "sounds": [
       {

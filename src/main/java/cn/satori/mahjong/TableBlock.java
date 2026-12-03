@@ -141,8 +141,8 @@ public final class TableBlock extends BaseEntityBlock {
             BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (player.isCreative()) return super.getDestroyProgress(state, player, level, pos);
         if (isOnlineProtected(level, center(pos, state))) return 0.0f;
-        if (!player.isShiftKeyDown()) return 0.0f;
-        return super.getDestroyProgress(state, player, level, pos);
+        // Fixed 10.0 seconds (200 ticks) for both bare hands and any tool, no Shift required.
+        return 1.0f / 200.0f;
     }
 
     @Override

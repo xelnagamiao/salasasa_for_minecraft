@@ -22,9 +22,9 @@ import java.util.*;
 
 final class SalasasaScreen extends Screen {
     private static final List<String> KEYS =
-            List.of("beginner", "intermediate", "advanced", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
+            List.of("beginner", "intermediate", "advanced", "mcrpl", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
     private static final List<String> NAMES =
-            List.of("国标初级", "国标中级", "国标高级", "立直 · 雀魂规", "立直 · 天凤规", "四川 · 标准", "四川 · 换三张血战");
+            List.of("国标初级", "国标中级", "国标高级", "国标 · MCRPL", "立直 · 雀魂规", "立直 · 天凤规", "四川 · 标准", "四川 · 换三张血战");
     final SalasasaClient c;
     private int x, y, w;
     private final RoomRulePicker rulePicker = new RoomRulePicker();
@@ -41,6 +41,8 @@ final class SalasasaScreen extends Screen {
     private EditBox roomName, createPassword;
     private String draftName, draftPassword = "";
     private String ruleError = "";
+    private boolean settingsOpen;
+    private boolean choosingLocalMode;
 
     SalasasaScreen(SalasasaClient state) {
         super(Component.literal("salasasa").withColor(0xffa500)
@@ -118,10 +120,11 @@ final class SalasasaScreen extends Screen {
             }
             case SEAT -> seat();
             case LOGIN, REGISTER -> {
-                int formHeight = c.page == REGISTER ? (7 * 22 + 16) : (5 * 22 + 12);
+                boolean signedIn = c.page == LOGIN && c.userId > 0;
+                int formHeight = c.page == REGISTER ? (7 * 22 + 16) : (4 * 22 + 16);
                 y = Math.max(23, (height - formHeight + 14) / 2);
                 panelBottom = y + formHeight;
-                environmentButtons();
+                if (!signedIn) environmentButtons();
                 accountForm.init(this, c, x, y, w);
             }
             case ROOMS -> rooms();
@@ -158,26 +161,41 @@ final class SalasasaScreen extends Screen {
                     button(scoreboard, nextRight, 6, scoreWidth,
                             () -> c.tools.openGameTab(TableTools.Tab.SCORES));
                     if (!c.spectator) {
-                        String viewLabel = HandViewMode.current().label;
-                        int viewWidth = font.width(viewLabel) + 12;
-                        nextRight -= viewWidth + 4;
-                        button(viewLabel, nextRight, 6, viewWidth, () -> {
-                            HandViewMode.next();
+                        String settingsLabel = "设置";
+                        int setW = font.width(settingsLabel) + 14;
+                        nextRight -= setW + 4;
+                        var setBtn = button(settingsLabel, nextRight, 6, setW, () -> {
+                            settingsOpen = !settingsOpen;
                             rebuildWidgets();
                         });
-                        if (HandViewMode.current().hasRack) {
-                            String styleLabel = HandViewMode.rackStyle().label;
-                            int styleWidth = font.width(styleLabel) + 12;
-                            nextRight -= styleWidth + 4;
-                            button(styleLabel, nextRight, 6, styleWidth, () -> {
+                        if (settingsOpen) setBtn.setMessage(Component.literal(settingsLabel).withColor(0xffffb65c));
+                        if (settingsOpen) {
+                            int pw = 204;
+                            int px = Math.max(6, width - pw - 6);
+                            int py = 28;
+                            int rowW = pw - 16;
+                            boolean rackOn = HandViewMode.current().hasRack;
+                            button("牌面视角：" + HandViewMode.current().label, px + 8, py + 18, rowW, () -> {
+                                HandViewMode.next();
+                                rebuildWidgets();
+                            });
+                            var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, py + 41, rowW, () -> {
+                                HandViewMode.nextRackShape();
+                                rebuildWidgets();
+                            });
+                            shapeBtn.active = rackOn;
+                            var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8, py + 64, rowW, () -> {
                                 HandViewMode.nextRackStyle();
                                 rebuildWidgets();
                             });
-                            String shapeLabel = HandViewMode.rackShape().label;
-                            int shapeWidth = font.width(shapeLabel) + 12;
-                            nextRight -= shapeWidth + 4;
-                            button(shapeLabel, nextRight, 6, shapeWidth, () -> {
-                                HandViewMode.nextRackShape();
+                            styleBtn.active = rackOn;
+                            int halfW = (rowW - 4) / 2;
+                            button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8, py + 87, halfW, () -> {
+                                HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
+                                rebuildWidgets();
+                            });
+                            button("完成", px + 8 + halfW + 4, py + 87, rowW - halfW - 4, () -> {
+                                settingsOpen = false;
                                 rebuildWidgets();
                             });
                         }
@@ -301,6 +319,7 @@ final class SalasasaScreen extends Screen {
         c.settings = LobbyRules.tableConfig(c.preset, c.seat.has("options") ? c.seat.getAsJsonObject("options") : new JsonObject());
         int rounds = c.settings.get("gameround").getAsInt();
         c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
+        choosingLocalMode = !c.online && !flag(c.seat, "created");
         c.show(RULES);
     }
 
@@ -342,10 +361,81 @@ final class SalasasaScreen extends Screen {
     @Override
     public void tick() {
         if (c.page == ROOMS && c.lobbyTab == LobbyTab.MATCH) c.ranked.tick();
+        if (c.page == LOGIN && accountForm.isSignedInView() != (c.userId > 0)) refresh();
         super.tick();
     }
 
+    private boolean isLocalCasual() {
+        return !c.online
+                && c.settings != null
+                && c.settings.has("local_mode")
+                && "casual".equals(c.settings.get("local_mode").getAsString());
+    }
+
+    private void addModeCardButton(int bx, int by, int bw, int bh,
+                                   String heading, String desc,
+                                   int bg, int hoverBg, int border, int accent,
+                                   Runnable action) {
+        widget(new Button(bx, by, bw, bh, Component.literal(heading), b -> action.run(), n -> n.get()) {
+            @Override
+            protected void renderContents(GuiGraphics g, int mx, int my, float dt) {
+                boolean hov = isHoveredOrFocused();
+                int gx = getX(), gy = getY(), gw = getWidth(), gh = getHeight();
+                g.fill(gx - 1, gy - 1, gx + gw + 1, gy + gh + 1, hov ? accent : border);
+                g.fill(gx, gy, gx + gw, gy + gh, hov ? hoverBg : bg);
+                g.fill(gx, gy, gx + gw, gy + 3, accent);
+                g.drawCenteredString(font, heading, gx + gw / 2, gy + 14, accent);
+                var lines = font.split(Component.literal(desc), gw - 20);
+                int ly = gy + 34;
+                for (var line : lines) {
+                    g.drawString(font, line, gx + 10, ly, 0xffe4ede9, false);
+                    ly += font.lineHeight + 3;
+                }
+            }
+        });
+    }
+
     private void rules() {
+        if (!c.online && choosingLocalMode) {
+            int bodyH = 186;
+            y = Math.max(28, (height - bodyH) / 2);
+            panelBottom = y + bodyH;
+            int gap = 12;
+            int cardW = (w - gap) / 2;
+            int cardH = 136;
+            addModeCardButton(
+                    x, y + 14, cardW, cardH,
+                    "竞技模式",
+                    "用于给想要安心打牌的人使用，对局中牌桌将处于无敌状态，其他人看到的玩家手牌都将用白板代替",
+                    0xff1a2b42, 0xff223857, 0xff4678b4, 0xffffc468,
+                    () -> {
+                        c.settings.addProperty("local_mode", "competitive");
+                        if (c.settings.has("roundTimerValue") && c.settings.get("roundTimerValue").getAsInt() == 0) {
+                            c.settings.addProperty("roundTimerValue", 20);
+                            c.settings.addProperty("stepTimerValue", 5);
+                        }
+                        choosingLocalMode = false;
+                        refresh();
+                    });
+            addModeCardButton(
+                    x + cardW + gap, y + 14, w - cardW - gap, cardH,
+                    "休闲模式",
+                    "在与服务器的朋友快乐玩耍时使用，没有时间限制，可以随时撤离牌桌和上桌，其他玩家也可也围观到大家的手牌",
+                    0xff16332c, 0xff1e453b, 0xff3b9b7a, 0xff70ebb4,
+                    () -> {
+                        c.settings.addProperty("local_mode", "casual");
+                        c.settings.addProperty("roundTimerValue", 0);
+                        c.settings.addProperty("stepTimerValue", 0);
+                        choosingLocalMode = false;
+                        refresh();
+                    });
+            int qW = w / 4;
+            button(tr("salasasa.ui.table"), x + w - qW, panelBottom - 24, qW, () -> {
+                choosingLocalMode = false;
+                c.show(SEAT);
+            });
+            return;
+        }
         y = Math.max(23, (height - 300) / 2);
         panelBottom = Math.min(height - 15, y + 300);
         int half = w / 2;
@@ -366,7 +456,8 @@ final class SalasasaScreen extends Screen {
                                                     "sub_rule",
                                                     "password",
                                                     "roomname",
-                                                    "gameround")
+                                                    "gameround",
+                                                    "local_mode")
                                             .contains(e.getKey()))
                                 options.add(basicOption(e.getKey()));
                         });
@@ -381,22 +472,44 @@ final class SalasasaScreen extends Screen {
                                 o.getAsJsonArray("values"),
                                 o.getAsJsonArray("choices")));
             }
-        int footer = panelBottom - 45;
-        ruleGrid.populate(this, options, rulePicker.optionsX(), rulePicker.optionsY(), rulePicker.optionsWidth(), footer - 3);
+        int footer = panelBottom - 24;
+        // Room name sits directly below 局制 (length row)
+        int rnLabelW = font.width(tr("salasasa.ui.room_name")) + 6;
+        int rnX = rulePicker.roomNameX() + rnLabelW;
+        int rnY = rulePicker.roomNameY();
+        int rnAvail = Math.max(80, rulePicker.roomNameWidth() - rnLabelW);
         roomName = field(tr("salasasa.ui.room_name"), 0, false, draftName == null ? str(c.settings, "roomname", "Minecraft") : draftName);
-        roomName.setY(footer);
+        roomName.setX(rnX);
+        roomName.setY(rnY);
         roomName.setResponder(text -> clearRuleError());
         if (c.online) {
-            roomName.setWidth(half - 2);
+            int rnHalf = (rnAvail - 6) / 2;
+            roomName.setWidth(rnHalf);
             createPassword = field(tr("salasasa.ui.room_password_optional"), 0, true, draftPassword);
-            createPassword.setY(footer);
-            createPassword.setX(x + half + 2);
-            createPassword.setWidth(half - 2);
+            createPassword.setX(rnX + rnHalf + 6);
+            createPassword.setY(rnY);
+            createPassword.setWidth(rnAvail - rnHalf - 6);
+        } else {
+            roomName.setWidth(rnAvail);
+        }
+        ruleGrid.populate(this, options, rulePicker.optionsX(), rulePicker.optionsY(), rulePicker.optionsWidth(), footer - 5);
+
+        // Bottom bar: start from midpoint, right half split equally into [返回牌桌/返回] (1/4) and [创建房间] (1/4)
+        int rightStart = x + half;
+        int gap = 4;
+        int qW = (w - half - gap) / 2;
+        if (c.online) {
+            button(
+                    tr("salasasa.ui.back"),
+                    rightStart,
+                    footer,
+                    qW,
+                    () -> c.show(ROOMS));
             button(
                     tr("salasasa.ui.create_room"),
-                    x,
-                    footer + 22,
-                    half - 2,
+                    rightStart + qW + gap,
+                    footer,
+                    w - half - qW - gap,
                     () -> {
                         if (!validSeed()) return;
                         var j = LobbyRules.effectiveRoom(c.settings.deepCopy());
@@ -404,18 +517,18 @@ final class SalasasaScreen extends Screen {
                         j.addProperty("password", createPassword.getValue());
                         c.mixed.createFromLobby(c.preset, j);
                     });
-            button(
-                    tr("salasasa.ui.back"),
-                    x + half + 2,
-                    footer + 22,
-                    w - half - 2,
-                    () -> c.show(ROOMS));
         } else {
             button(
+                    flag(c.seat, "created") ? tr("salasasa.ui.back_to_room") : tr("salasasa.ui.table"),
+                    rightStart,
+                    footer,
+                    qW,
+                    () -> c.show(SEAT));
+            button(
                     flag(c.seat, "created") ? tr("salasasa.ui.save_rules") : tr("salasasa.ui.create_room"),
-                    x,
-                    footer + 22,
-                    half - 2,
+                    rightStart + qW + gap,
+                    footer,
+                    w - half - qW - gap,
                     () -> {
                         if (!validSeed()) return;
                         var j = new JsonObject();
@@ -436,16 +549,22 @@ final class SalasasaScreen extends Screen {
                         j.add("options", opts);
                         c.local(flag(c.seat, "created") ? "configure" : "createLocalRoom", j);
                     });
-            button(flag(c.seat, "created") ? tr("salasasa.ui.back_to_room") : tr("salasasa.ui.table"), x + half + 2,
-                    footer + 22, w - half - 2, () -> c.show(SEAT));
         }
     }
 
     void applyRulePreset(String preset, boolean preserveLength) {
         clearRuleError();
         int rounds = c.settings.get("gameround").getAsInt();
+        String prevMode = c.settings.has("local_mode") ? c.settings.get("local_mode").getAsString() : null;
         c.preset = preset;
         c.settings = c.online ? c.defaults() : LobbyRules.tableConfig(preset, new JsonObject());
+        if (prevMode != null) {
+            c.settings.addProperty("local_mode", prevMode);
+            if ("casual".equals(prevMode)) {
+                c.settings.addProperty("roundTimerValue", 0);
+                c.settings.addProperty("stepTimerValue", 0);
+            }
+        }
         if (preserveLength) c.settings.addProperty("gameround", rounds);
         else rounds = c.settings.get("gameround").getAsInt();
         c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
@@ -634,28 +753,55 @@ final class SalasasaScreen extends Screen {
         if (c.page == GAME) {
             c.board.hover(mx, my, width, height);
             c.board.render(g, font, width, height);
+            if (settingsOpen && !c.spectator) {
+                int pw = 204;
+                int ph = 114;
+                int px = Math.max(6, width - pw - 6);
+                int py = 28;
+                g.fill(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff466273);
+                g.fill(px, py, px + pw, py + ph, 0xf0172530);
+                g.fill(px, py, px + pw, py + 2, 0xffffa63a);
+                g.drawString(font, "牌尺与视角设置", px + 8, py + 6, 0xffffd479, false);
+            }
         } else {
             var style = seatStyle();
             int left = x - panelInset, right = x + w + panelInset;
-            if (style == SeatLobbyStyle.CURRENT) g.fill(left, panelTop, right, panelBottom, style.surface.panel());
-            else style.drawPanel(g, left, panelTop, right, panelBottom, y);
+            if (c.page == RULES && !c.online && !choosingLocalMode) {
+                boolean casual = isLocalCasual();
+                int panelBg = casual ? 0xee132b25 : 0xee162436;
+                int accent = casual ? 0xff68e0a8 : 0xffffc468;
+                int border = casual ? 0xff3b9b7a : 0xff4678b4;
+                g.fill(left - 1, panelTop - 1, right + 1, panelBottom + 1, border);
+                g.fill(left, panelTop, right, panelBottom, panelBg);
+                g.fill(left, panelTop, right, panelTop + 2, accent);
+            } else if (style == SeatLobbyStyle.CURRENT) {
+                g.fill(left, panelTop, right, panelBottom, style.surface.panel());
+            } else {
+                style.drawPanel(g, left, panelTop, right, panelBottom, y);
+            }
             int titleX = expandedSeats() ? left + (titleY - panelTop) : x;
             g.drawString(font, title, titleX, titleY, 0xffffffff, false);
+            if (c.page == RULES && !c.online) {
+                String badge = choosingLocalMode ? "选择本地对局模式" : (isLocalCasual() ? "休闲模式" : "竞技模式");
+                int badgeCol = choosingLocalMode ? 0xffbecdc8 : (isLocalCasual() ? 0xff70ebb4 : 0xffffc468);
+                g.drawString(font, badge, x + w - font.width(badge), titleY, badgeCol, false);
+            }
             if (c.page == LOGIN || c.page == REGISTER || c.page == WATCH) {
                 String endpoint = font.plainSubstrByWidth(destination(), Math.max(0, w - font.width(title) - 8));
                 g.drawString(font, endpoint, x + w - font.width(endpoint), y - 15, 0xffbecdc8, false);
             }
             if (c.page == ROOMS) roomBrowser.render(g, font);
-            if (c.page == RULES) {
+            if (c.page == RULES && !choosingLocalMode) {
                 rulePicker.render(g, font);
                 ruleGrid.render(g, font);
             }
             if (inRoom()) waitingRoom.render(g, font);
             else if (c.page == SEAT) seatLobby.render(g, font);
-            if (c.page == LOGIN && c.userId > 0) {
-                g.fill(x, y + 22, x + w, y + 62, 0x44101c22);
-                g.drawString(font, "已登录：" + c.accountLabel(), x + 8, y + 28, 0xffffd479, false);
-                g.drawString(font, "UID " + c.userId + "  ·  " + c.environmentLabel(), x + 8, y + 44, 0xffb8ccd4, false);
+            if (c.page == LOGIN && accountForm.isSignedInView()) {
+                g.fill(x, y + 6, x + w, y + 58, 0x55101c22);
+                g.drawString(font, "已登录：" + c.accountLabel() + "  (UID " + c.userId + ")", x + 8, y + 14, 0xffffd479, false);
+                String svc = c.environment() == SalasasaEnvironment.LOCAL ? "本地服务" : "远程服务";
+                g.drawString(font, "当前服务：" + svc + " (" + destination() + ")", x + 8, y + 34, 0xff9ee8ff, false);
             } else if (c.page == LOGIN || c.page == REGISTER) {
                 List<String> fields = c.page == LOGIN ? List.of(tr("salasasa.ui.username"), tr("salasasa.ui.password")) : List.of(tr("salasasa.ui.email"), tr("salasasa.ui.username"), tr("salasasa.ui.password"), tr("salasasa.ui.confirm_password"));
                 for (int i = 0; i < fields.size(); i++)

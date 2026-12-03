@@ -52,8 +52,8 @@ final class TableTransition {
                         case "exchange_three_completed" -> ExchangeTileMotion.DURATION;
                         case "tsumo", "dahai" -> .144f;
                         case "chi", "pon", "daiminkan", "ankan", "kakan" -> .72f;
-                        case "reach", "reach_accepted" -> .42f;
-                        case "hora", "ryukyoku" -> .85f;
+                        case "reach", "reach_accepted", "buhua" -> .42f;
+                        case "hora", "hu", "ryukyoku" -> .85f;
                         case "dora" -> .4f;
                         case "settle" -> .35f;
                         default -> 0;
@@ -198,7 +198,7 @@ final class TableTransition {
                     switch (cue.type) {
                         case "tsumo" -> "tile.draw";
                         case "dahai" -> "tile.discard";
-                        case "chi", "pon", "reach", "ryukyoku" -> "call." + cue.type;
+                        case "chi", "pon", "reach", "ryukyoku", "buhua", "hu" -> "call." + cue.type;
                         case "daiminkan", "ankan", "kakan" -> "call.kan";
                         case "hora" -> "call." + (cue.actor == cue.target ? "tsumo" : "ron");
                         default -> "";

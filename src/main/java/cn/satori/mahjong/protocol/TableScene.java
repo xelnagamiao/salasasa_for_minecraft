@@ -258,7 +258,24 @@ public final class TableScene {
             settledCenter = center;
             settledReaction = reaction;
         } else {
-            long start = queue.isEmpty() ? now : Math.max(now, queue.getLast().motion().endsAt());
+            long start;
+            if (queue.isEmpty()) {
+                start = now;
+            } else {
+                var lastMotion = queue.getLast().motion();
+                long lastEnd = lastMotion.endsAt();
+                // Allow fast-paced normal draw/discard turns (e.g. 0.5s bots) to overlap smoothly
+                // instead of piling up serially and getting swallowed by catchUpLive.
+                boolean fastNormal = !events.isEmpty() && events.asList().stream().allMatch(e -> {
+                    String t = e.getAsJsonObject().get("type").getAsString();
+                    return t.equals("tsumo") || t.equals("dahai");
+                });
+                if (fastNormal && lastEnd - now > 180_000_000L && lastEnd - now < 1_000_000_000L) {
+                    start = Math.max(now, lastEnd - 90_000_000L);
+                } else {
+                    start = Math.max(now, lastEnd);
+                }
+            }
             var transition = new TableTransition(target, next, events, start, wall);
             for (var sound : transition.sounds())
                 sounds.add(new Sound(++soundSerial, sound.name(), sound.actor(), sound.at()));
@@ -296,11 +313,10 @@ public final class TableScene {
     public void catchUpLive(long now) {
         live = true;
         advance(now);
-        if (queue.size() < 2) return;
+        if (queue.size() < 3) return;
         long end = queue.getLast().motion().endsAt();
-        // A long roll or opening deal can play at its original speed. Count only the
-        // work waiting behind it, so ordinary calls and individual draws keep their animation.
-        if (end - queue.getFirst().motion().endsAt() <= 800_000_000L) return;
+        // Allow up to 2.2s of queued animations so 0.5s bots never swallow draw/discard motions.
+        if (end - queue.getFirst().motion().endsAt() <= 2_200_000_000L) return;
         advance(end);
         sounds.removeIf(sound -> sound.at() > now);
     }

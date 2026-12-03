@@ -90,33 +90,7 @@ final class RoomRulePicker {
             }
             updateTierColors(screen.c.settings);
         }
-        // Local table: show 2 prominent mode buttons (竞技模式 / 休闲模式) above round lengths
-        boolean local = !screen.c.online;
-        localModeRow = local;
-        if (local) {
-            boolean casual = screen.c.settings.has("local_mode")
-                    && "casual".equals(screen.c.settings.get("local_mode").getAsString());
-            int modeGap = 4;
-            int halfW = (contentWidth - modeGap) / 2;
-            var compBtn = screen.button("竞技模式（牌桌无敌·防窥牌）", contentX, y + 24, halfW, () -> {
-                screen.c.settings.addProperty("local_mode", "competitive");
-                if (screen.c.settings.has("roundTimerValue") && screen.c.settings.get("roundTimerValue").getAsInt() == 0) {
-                    screen.c.settings.addProperty("roundTimerValue", 20);
-                    screen.c.settings.addProperty("stepTimerValue", 5);
-                }
-                screen.refresh();
-            });
-            var casBtn = screen.button("休闲模式（不限时·自由离桌·围观明牌）", contentX + halfW + modeGap, y + 24,
-                    contentWidth - halfW - modeGap, () -> {
-                screen.c.settings.addProperty("local_mode", "casual");
-                screen.c.settings.addProperty("roundTimerValue", 0);
-                screen.c.settings.addProperty("stepTimerValue", 0);
-                screen.refresh();
-            });
-            if (!casual) compBtn.setMessage(Component.literal("竞技模式（牌桌无敌·防窥牌）").withColor(0xffffb65c));
-            else casBtn.setMessage(Component.literal("休闲模式（不限时·自由离桌·围观明牌）").withColor(0xffffb65c));
-        }
-        int lengthRowY = local ? y + 46 : y + 24;
+        int lengthRowY = y + 24;
         int lengthX = contentX + font.width(tr("salasasa.form.length")) + 6;
         int available = x + width - lengthX;
         int currentRounds = screen.c.settings.get("gameround").getAsInt();
@@ -149,17 +123,20 @@ final class RoomRulePicker {
         }
     }
 
-    private boolean localModeRow;
+    int roomNameX() { return contentX; }
+    int roomNameY() { return top + 46; }
+    int roomNameWidth() { return contentWidth; }
 
     int optionsX() { return contentX; }
     int optionsWidth() { return contentWidth; }
-    int optionsY() { return top + (localModeRow ? 70 : 49); }
+    int optionsY() { return top + 70; }
 
     void render(GuiGraphics g, Font font) {
         int ink = 0xffdce8e4;
         g.drawString(font, tr("salasasa.form.family"), x + 1, top + 5, ink, false);
         g.drawString(font, tr("salasasa.form.variant"), subLabelX + 1, top + 5, ink, false);
         if (sidebar) g.drawString(font, tr("salasasa.form.presets"), x + 1, top + 25, ink, false);
-        g.drawString(font, tr("salasasa.form.length"), contentX, top + (localModeRow ? 51 : 29), ink, false);
+        g.drawString(font, tr("salasasa.form.length"), contentX, top + 29, ink, false);
+        g.drawString(font, tr("salasasa.ui.room_name"), contentX, top + 51, ink, false);
     }
 }

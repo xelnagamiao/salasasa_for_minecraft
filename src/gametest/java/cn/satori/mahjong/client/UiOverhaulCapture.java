@@ -41,9 +41,9 @@ final class UiOverhaulCapture {
                 if (mc.level != null && c.pos != null && mc.level.getBlockEntity(c.pos) instanceof cn.satori.mahjong.TableBlockEntity tb) {
                     tb.setFeltColor(dyeName);
                     try {
-                        var f = cn.satori.mahjong.TableBlockEntity.class.getDeclaredField("botMask");
+                        var f = cn.satori.mahjong.TableBlockEntity.class.getDeclaredField("botSeats");
                         f.setAccessible(true);
-                        f.setInt(tb, 0b1110); // 3 Villagers seated at chairs 1, 2, 3
+                        f.setInt(tb, (3 << 4) | (2 << 8) | (1 << 12)); // 3 tiers seated at chairs 1, 2, 3
                     } catch (ReflectiveOperationException ignored) {}
                 }
             });
@@ -54,7 +54,7 @@ final class UiOverhaulCapture {
             if (mc.level != null && c.pos != null && mc.level.getBlockEntity(c.pos) instanceof cn.satori.mahjong.TableBlockEntity tb) {
                 tb.setFeltColor("");
                 try {
-                    var f = cn.satori.mahjong.TableBlockEntity.class.getDeclaredField("botMask");
+                    var f = cn.satori.mahjong.TableBlockEntity.class.getDeclaredField("botSeats");
                     f.setAccessible(true);
                     f.setInt(tb, 0);
                 } catch (ReflectiveOperationException ignored) {}

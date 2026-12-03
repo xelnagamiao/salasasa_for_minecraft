@@ -101,12 +101,13 @@ class Table:
             config = dict(tips=True, step_timer=5, round_timer=20)
             config.update(preset_room_config(preset))
             config.setdefault("game_round", 1)
-        elif preset in {"beginner", "intermediate", "advanced"}:
+        elif preset in {"beginner", "intermediate", "advanced", "mcrpl"}:
             from server.gamestate.game_guobiao.GuobiaoGameState import GuobiaoGameState
             from server.match.rank_calculator import queue_type_to_room_config
             rule = "guobiao"
             cls = GuobiaoGameState
-            config = queue_type_to_room_config(preset + "_dongfeng")
+            base_tier = "advanced" if preset == "mcrpl" else preset
+            config = queue_type_to_room_config(base_tier + "_dongfeng")
         else:
             raise ValueError("Unknown rule preset")
         config.update({k: v for k, v in options.items() if k in config or k in {
@@ -133,8 +134,24 @@ class Table:
         else:
             config["hepai_limit"] = max(1, min(64, config.get("hepai_limit", 8 if rule == "guobiao" else 1)))
         validators = {"guobiao": GBRoomValidator, "riichi": RiichiRoomValidator, "sichuan": SichuanRoomValidator}
+        casual_mode = options.get("local_mode") == "casual" or (
+            options.get("round_timer") == 0 and options.get("step_timer") == 0
+        )
+        if casual_mode:
+            # Casual local mode has no time limit and must never trigger timeout_auto_moqie.
+            config["step_timer"] = 60
+            config["round_timer"] = 600
         checked = validators[rule].model_validate(config)
         config.update(checked.model_dump(exclude_unset=True))
+        if casual_mode:
+            config["step_timer"] = 3600
+            config["round_timer"] = 86400
+        # Never force timeout_auto_moqie hosting on local Minecraft tables.
+        try:
+            from server.gamestate.public import timeout_hosting
+            timeout_hosting.TIMEOUT_CUTS_BEFORE_AUTO_MOQIE = 999999
+        except Exception:
+            pass
         bot_names = {0: "麻雀罗伯特", 2: "牌效罗伯特", 3: "高性能罗伯特"}
         ids = []
         for index, seat in enumerate(seats):

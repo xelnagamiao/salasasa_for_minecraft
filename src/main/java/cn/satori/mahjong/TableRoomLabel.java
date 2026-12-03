@@ -73,6 +73,43 @@ final class TableRoomLabel {
                     Map.entry("true", "开"),
                     Map.entry("false", "关"));
 
+    private static final Map<String, String> FAMILY_NAMES =
+            Map.of(
+                    "beginner", "国标麻将",
+                    "intermediate", "国标麻将",
+                    "advanced", "国标麻将",
+                    "mcrpl", "国标麻将",
+                    "majsoul", "立直麻将",
+                    "tenhou", "立直麻将",
+                    "sichuan", "四川麻将",
+                    "sichuan_exchange", "四川麻将");
+    private static final Map<String, String> PRESET_SHORT =
+            Map.of(
+                    "beginner", "初级",
+                    "intermediate", "中级",
+                    "advanced", "高级",
+                    "mcrpl", "MCRPL",
+                    "majsoul", "雀魂规",
+                    "tenhou", "天凤规",
+                    "sichuan", "血战到底",
+                    "sichuan_exchange", "换三张");
+
+    static String describeCompact(String preset, JsonObject options, boolean online, boolean playing, int count) {
+        String family = FAMILY_NAMES.getOrDefault(preset, "麻将");
+        String shortPreset = PRESET_SHORT.getOrDefault(preset, preset);
+        String status = playing ? "已开始" : "等候中";
+        if (online) {
+            return "远程联机房间\n" + family + " " + status + " " + count + "/4";
+        }
+        boolean casual = options != null
+                && options.has("local_mode")
+                && "casual".equals(options.get("local_mode").getAsString());
+        if (casual) {
+            return "本地房间 休闲模式\n" + family + " " + shortPreset + " " + count + "/4";
+        }
+        return "本地房间 竞技模式\n" + family + " " + shortPreset + " " + status + " " + count + "/4";
+    }
+
     static String describe(String preset, JsonObject options, boolean online) {
         var lines = new ArrayList<String>();
         JsonObject room = LobbyRules.tableConfig(preset, options);

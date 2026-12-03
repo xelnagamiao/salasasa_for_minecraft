@@ -53,7 +53,8 @@ final class PlayBoard {
     private String channel = "GB", status = "", result = "", resultId = "";
     private RoundResultPanel roundResult;
     private List<String> finalRanks = List.of();
-    private boolean choosingRiichi, ended, declareTenpai = true;
+    private boolean choosingRiichi, choosingChi, ended, declareTenpai = true;
+    private String lastDealtKey = "";
     private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
     private boolean handAsk, hasFlowers, quickControlsCollapsed = true;
     private int actionRows;
@@ -121,6 +122,7 @@ final class PlayBoard {
 
     String seatName(int i) { return i >= 0 && i < 4 ? seats[i].displayName() : ""; }
     int seatScore(int i) { return i >= 0 && i < 4 ? seats[i].score : 0; }
+    int seatOriginalIndex(int i) { return i >= 0 && i < 4 ? seats[i].original : i; }
     List<Integer> seatHand(int i) { return i >= 0 && i < 4 ? seats[i].hand : List.of(); }
     List<Integer> seatFlowers(int i) { return i >= 0 && i < 4 ? seats[i].flowers : List.of(); }
     List<Integer> currentDora() { return dora; }
@@ -145,6 +147,8 @@ final class PlayBoard {
 
     private void clearRound() {
         active = false;
+        choosingRiichi = false;
+        choosingChi = false;
         ended = false;
         id = "";
         options = List.of();
@@ -226,10 +230,13 @@ final class PlayBoard {
                 boolean same = active && id.equals(text(j, "gamestate_id"));
                 int view = BoardPerspective.resolve(packet, client.online && !client.spectator ? client.userId : 0,
                         same ? seats[viewer].original : -1, same ? viewer : 0);
-                snapshot(j, continuing, view);
-                if (continuing) snapshot = false;
-                // Reconnect snapshots can arrive with the same event type mid-hand.
+                String dealKey = text(j, "gamestate_id") + "#" + number(j, "current_round", 0);
+                boolean sameRound = same && round == number(j, "current_round", 0);
+                snapshot(j, continuing || sameRound, view);
+                if (continuing || sameRound) snapshot = false;
+                // Reconnect / ESC-reopen snapshots for the same round must NOT replay the opening deal animation.
                 if (opening
+                        && !dealKey.equals(lastDealtKey)
                         && Arrays.stream(seats)
                                 .allMatch(
                                         seat ->
@@ -237,8 +244,10 @@ final class PlayBoard {
                                                         && seat.melds.isEmpty()
                                                         && (seat.hand.size() == 13
                                                                 || seat.hand.size() == 14
-                                                                        && seat.draw)))
+                                                                        && seat.draw))) {
+                    lastDealtKey = dealKey;
                     cue(events, "start_kyoku", 0, -1);
+                }
             }
         }
         if (!active || !snapshot && packet.has("gamestate_id") && !id.equals(text(packet, "gamestate_id"))) return;
@@ -286,6 +295,8 @@ final class PlayBoard {
                                 case "gang", "zhigang", "minggang" -> "daiminkan";
                                 case "angang" -> "ankan";
                                 case "jiagang" -> "kakan";
+                                case "buhua" -> "buhua";
+                                case "hu_self", "hu_first", "hu_second", "hu_third" -> channel.equals("riichi") ? "hora" : "hu";
                                 default -> null;
                             };
                     if (event != null) {
@@ -363,6 +374,7 @@ final class PlayBoard {
             tick = number(ask, "action_tick", tick);
             target = number(ask, "cut_tile", 0);
             choosingRiichi = false;
+            choosingChi = false;
         }
         if (packet.has("show_result_info") || packet.has("settlement_sync") || type.endsWith("/game_end"))
             waitingForAskSince = 0;
@@ -383,6 +395,7 @@ final class PlayBoard {
                     seats[seat].draw = false;
                     seats[seat].revealed = true;
                 }
+            int[] prevScores = {seats[0].score, seats[1].score, seats[2].score, seats[3].score};
             JsonObject scores = j.getAsJsonObject("player_to_score");
             if (scores != null)
                 for (int i = 0; i < 4; i++) seats[i].score = number(scores, "" + i, seats[i].score);
@@ -393,7 +406,7 @@ final class PlayBoard {
             if (j.has("han")) result += " · " + tr("salasasa.score.riichi", number(j, "han", 0), number(j, "fu", 0));
             else if (j.has("hu_score")) result += " · " + tr("salasasa.score.guobiao", text(j, "hu_score"));
             if (winner < 0 && !text(j, "hu_class").isEmpty()) result = title(text(j, "hu_class"));
-            roundResult = RoundResultPanel.fromPacket(this, j, false);
+            roundResult = RoundResultPanel.fromPacket(this, j, false, prevScores);
             if (!options.contains("ready")) options = List.of();
         }
         if (type.endsWith("/game_end")) {
@@ -425,12 +438,24 @@ final class PlayBoard {
                 }
             }
         }
-        if (type.endsWith("/update_dora")) {
-            dora = ints(packet, "dora_indicators");
-            dora.addAll(ints(packet, "kan_dora_indicators"));
-            presentation.indicators(dora);
+        if (type.endsWith("/update_dora") || packet.has("dora_info") || packet.has("kan_dora_indicators")) {
+            List<Integer> nextDora = new ArrayList<>();
+            if (packet.has("dora_indicators")) nextDora.addAll(ints(packet, "dora_indicators"));
+            if (packet.has("kan_dora_indicators")) nextDora.addAll(ints(packet, "kan_dora_indicators"));
+            if (packet.has("dora_info") && packet.get("dora_info").isJsonObject()) {
+                int newInd = number(packet.getAsJsonObject("dora_info"), "new_indicator", 0);
+                if (newInd > 0 && nextDora.isEmpty()) {
+                    nextDora.addAll(dora);
+                    nextDora.add(newInd);
+                }
+            }
+            if (!nextDora.isEmpty() && !nextDora.equals(dora)) {
+                dora = nextDora;
+                presentation.indicators(dora);
+                cue(events, "dora", -1, -1);
+            }
         }
-        if (packet.has("timeout_auto_moqie") && !client.spectator) {
+        if (packet.has("timeout_auto_moqie") && !client.spectator && client.online) {
             timeoutHosted = bool(packet, "timeout_auto_moqie");
         }
         if (type.endsWith("/riichi_accepted") && packet.has("refresh_player_tag_list_info")) {
@@ -582,7 +607,7 @@ final class PlayBoard {
         var changes = packet.getAsJsonObject("score_changes");
         if (changes != null) {
             if (!bool(packet, "round_continues")) {
-                roundResult = RoundResultPanel.fromPacket(this, packet, true);
+                roundResult = RoundResultPanel.fromPacket(this, packet, true, null);
             }
             int diff = number(changes, "" + viewer, 0);
             if (diff != 0) result += tr("salasasa.ui.my_score_change") + (diff > 0 ? "+" : "") + diff;
@@ -890,8 +915,13 @@ final class PlayBoard {
                                 1,
                                 drawn,
                                 revealed);
-                if (seat == viewer && !revealed && !client.spectator && client.library.table == null)
+                if (seat == viewer && !revealed && !client.spectator && client.library.table == null) {
                     handTile = HandViewMode.current().apply(handTile);
+                    if (choosingRiichi && canCut(index)) {
+                        handTile = handTile.pose(handTile.x(), handTile.y() + 0.028f, handTile.z(),
+                                handTile.yaw(), handTile.pitch(), handTile.face());
+                    }
+                }
                 if (seat == viewer && channel.equals("sichuan") && handTile.face() == 37)
                     handTile = handTile.pose(handTile.x(), handTile.y(), handTile.z(),
                             handTile.yaw() + 180, handTile.pitch(), handTile.face());
@@ -1112,7 +1142,57 @@ final class PlayBoard {
     private List<Choice> choices() {
         List<Choice> out = new ArrayList<>();
         Seat s = seats[viewer];
+        // Collect all chi options first so multiple chi choices fold into a single "吃" button (Unity-style)
+        List<Choice> chiChoices = new ArrayList<>();
+        JsonObject chiAll = ask.getAsJsonObject("chi_candidates");
         for (String opt : new LinkedHashSet<>(options)) {
+            boolean isChi = opt.equals("chi") || opt.equals("chi_left") || opt.equals("chi_mid") || opt.equals("chi_right");
+            if (isChi) {
+                if (chiAll != null && chiAll.has(opt)) {
+                    int ci = 0;
+                    for (JsonElement raw : chiAll.getAsJsonArray(opt)) {
+                        List<Integer> pair = new ArrayList<>();
+                        for (JsonElement v : raw.getAsJsonArray()) pair.add(v.getAsInt());
+                        int combo = ci++;
+                        String pairStr = String.join("", pair.stream().map(PlayBoard::label).toList());
+                        chiChoices.add(new Choice(tr("salasasa.action.chi") + " " + pairStr, () -> {
+                            choosingChi = false;
+                            respond(opt, target, combo, pair);
+                        }));
+                    }
+                } else {
+                    chiChoices.add(new Choice(title(opt), () -> {
+                        choosingChi = false;
+                        respond(opt, target, 0, null);
+                    }));
+                }
+            }
+        }
+        if (choosingChi && chiChoices.size() > 1) {
+            out.addAll(chiChoices);
+            out.add(new Choice("取消", () -> {
+                choosingChi = false;
+                client.update();
+            }));
+            return out;
+        }
+        boolean chiEmitted = false;
+        for (String opt : new LinkedHashSet<>(options)) {
+            boolean isChi = opt.equals("chi") || opt.equals("chi_left") || opt.equals("chi_mid") || opt.equals("chi_right");
+            if (isChi) {
+                if (!chiEmitted && !chiChoices.isEmpty()) {
+                    chiEmitted = true;
+                    if (chiChoices.size() == 1) {
+                        out.add(chiChoices.getFirst());
+                    } else {
+                        out.add(new Choice(tr("salasasa.action.chi"), () -> {
+                            choosingChi = true;
+                            client.update();
+                        }));
+                    }
+                }
+                continue;
+            }
             switch (opt) {
                 case "cut" -> {}
                 case "dingque" -> {
@@ -1133,6 +1213,9 @@ final class PlayBoard {
                                         choosingRiichi ? tr("salasasa.ui.cancel_riichi") : tr("salasasa.ui.riichi"),
                                         () -> {
                                             choosingRiichi = !choosingRiichi;
+                                            long now = scene.now();
+                                            TableCenter center = scene.center(now);
+                                            if (center != null) updateScene(center, new JsonArray(), now, false);
                                             client.update();
                                         }));
                 case "angang", "jiagang" -> {
@@ -1163,26 +1246,7 @@ final class PlayBoard {
                         if (t >= 51 && t <= 58)
                             out.add(new Choice(tr("salasasa.ui.flw") + label(t), () -> respond(opt, t, 0, null)));
                 }
-                default -> {
-                    JsonObject all = ask.getAsJsonObject("chi_candidates");
-                    if (all != null && all.has(opt)) {
-                        int ci = 0;
-                        for (JsonElement raw : all.getAsJsonArray(opt)) {
-                            List<Integer> pair = new ArrayList<>();
-                            for (JsonElement v : raw.getAsJsonArray()) pair.add(v.getAsInt());
-                            int combo = ci++;
-                            out.add(
-                                    new Choice(
-                                            title(opt)
-                                                    + String.join(
-                                                            "",
-                                                            pair.stream()
-                                                                    .map(PlayBoard::label)
-                                                                    .toList()),
-                                            () -> respond(opt, target, combo, pair)));
-                        }
-                    } else out.add(new Choice(title(opt), () -> respond(opt, target, 0, null)));
-                }
+                default -> out.add(new Choice(title(opt), () -> respond(opt, target, 0, null)));
             }
         }
         if (channel.equals("riichi")
@@ -1209,7 +1273,7 @@ final class PlayBoard {
                 || seat.stick && (!seat.draw || index != seat.hand.size() - 1)) return false;
         if (choosingRiichi) {
             JsonObject candidates = ask.getAsJsonObject("riichi_candidate_cuts");
-            return candidates != null && candidates.has("" + tile);
+            return candidates != null && (candidates.has("" + tile) || candidates.has("" + normal(tile)));
         }
         if (channel.equals("sichuan") && seat.missingSuit > 0 && tile / 10 != seat.missingSuit
                 && seat.hand.stream().anyMatch(t -> t / 10 == seat.missingSuit)) return false;
@@ -1347,9 +1411,10 @@ final class PlayBoard {
             int tile = s.hand.get(index);
             String tileName = label(tile);
             var button = screen.button(tileName, x, screen.height - 24, w - 1, () -> chooseHand(index));
-            button.active = canChooseHand(index);
-            if (selectedHandTile(index)) {
-                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffffb65c));
+            boolean selectable = canChooseHand(index);
+            button.active = selectable;
+            if (selectedHandTile(index) || (choosingRiichi && selectable)) {
+                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffffd45a));
             }
             x += w;
         }
@@ -1473,16 +1538,19 @@ final class PlayBoard {
         calls.tick(scene, true);
         if (actionDeadline > 0 && !options.isEmpty()) {
             long sec = Math.max(0, (actionDeadline - actionClockNow() + 999999999L) / 1000000000L);
-            String time = tr("salasasa.ui.time_left") + sec + tr("salasasa.ui.s_suffix");
-            // Match Unity DecisionHudLayout: lower-right above hand, beside decision buttons
-            int tw = font.width(time) + 12;
-            int tx = Math.min(width - tw - 8, Math.round(width * 0.85f) - tw / 2);
-            int ty = height - 46 - Math.max(0, actionRows - 1) * 21;
-            int bg = sec <= 5 ? 0xd84a1c1c : 0xd01b2421;
-            int border = sec <= 5 ? 0xffff6b6b : 0xffc89b54;
-            g.fill(tx - 1, ty - 1, tx + tw + 1, ty + 16, border);
-            g.fill(tx, ty, tx + tw, ty + 15, bg);
-            g.drawCenteredString(font, time, tx + tw / 2, ty + 4, sec <= 5 ? 0xffff9090 : 0xffffe29c);
+            // Casual mode uses a 24h sentinel timer (no time limit), so don't display a huge countdown.
+            if (sec <= 1800) {
+                String time = tr("salasasa.ui.time_left") + sec + tr("salasasa.ui.s_suffix");
+                // Match Unity DecisionHudLayout: lower-right above hand, beside decision buttons
+                int tw = font.width(time) + 12;
+                int tx = Math.min(width - tw - 8, Math.round(width * 0.85f) - tw / 2);
+                int ty = height - 46 - Math.max(0, actionRows - 1) * 21;
+                int bg = sec <= 5 ? 0xd84a1c1c : 0xd01b2421;
+                int border = sec <= 5 ? 0xffff6b6b : 0xffc89b54;
+                g.fill(tx - 1, ty - 1, tx + tw + 1, ty + 16, border);
+                g.fill(tx, ty, tx + tw, ty + 15, bg);
+                g.drawCenteredString(font, time, tx + tw / 2, ty + 4, sec <= 5 ? 0xffff9090 : 0xffffe29c);
+            }
         }
         g.drawString(
                 font,
@@ -1507,8 +1575,9 @@ final class PlayBoard {
             roundResult.render(g, font, width, height);
             return;
         }
-        // Only show active Sichuan phase prompt (exchange/dingque); do not clutter HUD with draw/discard status text.
-        if (!sichuanInfo.isEmpty()) {
+        // Show active prompt for Sichuan phase or Riichi discard selection
+        String prompt = choosingRiichi ? "请选择立直宣言牌（金色高亮可立直）" : sichuanInfo;
+        if (!prompt.isEmpty()) {
             int statusY = height - 37 - actionRows * 21;
             var own = scoreSlot(viewer, width, height);
             int left = 0, right = width;
@@ -1516,7 +1585,7 @@ final class PlayBoard {
                 if (own.x() > width - own.x() - own.width()) right = own.x();
                 else left = own.x() + own.width();
             }
-            g.drawCenteredString(font, font.plainSubstrByWidth(sichuanInfo, right-left-12), (left+right)/2, statusY, 0xffffe29c);
+            g.drawCenteredString(font, font.plainSubstrByWidth(prompt, right-left-12), (left+right)/2, statusY, 0xffffe29c);
         }
     }
 

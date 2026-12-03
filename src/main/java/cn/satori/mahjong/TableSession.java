@@ -257,13 +257,26 @@ public final class TableSession implements AutoCloseable {
 
     void broadcast() {
         updateLabel();
-        int mask = 0;
-        if (!mixed.published()) {
-            for (int chair : bots.keySet()) mask |= (1 << chair);
-        }
-        table.setBotMask(mask);
+        syncBots();
         table.setOnlineProtected(onlineLocked());
         for (var p : seated().values()) send(p, "seat", state(p), false);
+    }
+
+    private void syncBots() {
+        int packed = 0;
+        if (!mixed.published()) {
+            for (var entry : bots.entrySet()) {
+                int chair = entry.getKey();
+                if (chair < 0 || chair > 3) continue;
+                int tier = switch (entry.getValue().kind()) {
+                    case 3 -> 3;
+                    case 2 -> 2;
+                    default -> 1;
+                };
+                packed |= (tier << (chair * 4));
+            }
+        }
+        table.setBotSeats(packed);
     }
 
     UUID host() {
@@ -412,9 +425,14 @@ public final class TableSession implements AutoCloseable {
     }
 
     private void updateLabel() {
-        String label =
-                lobby.created() ? TableRoomLabel.describe(preset, options, mixed.published()) : "";
-        if (!label.isEmpty() && (engine != null || mixed.playing())) label = "◎ 实时观战 · " + label;
+        int humans = seated().size();
+        if (!lobby.created()) {
+            table.label(humans > 0 ? "等待入座 " + humans + "/4" : "");
+            return;
+        }
+        int total = Math.min(4, humans + (mixed.published() ? 0 : bots.size()));
+        boolean playing = engine != null || mixed.playing();
+        String label = TableRoomLabel.describeCompact(preset, options, mixed.published(), playing, total);
         table.label(label);
     }
 
@@ -827,6 +845,7 @@ public final class TableSession implements AutoCloseable {
         }
         bots.clear();
         bots.putAll(nextBots);
+        syncBots();
     }
 
     private void event(MinecraftServer server, JsonObject e) {
