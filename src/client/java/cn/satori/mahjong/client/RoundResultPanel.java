@@ -17,6 +17,10 @@ import java.util.List;
 final class RoundResultPanel {
     record SeatScore(int seat, String wind, String name, int total, int delta, boolean winner, boolean tsumoLoss) {}
 
+    private static final long WIN_REVEAL_DELAY_NS = 1_050_000_000L;
+    private static final long DRAW_REVEAL_DELAY_NS = 450_000_000L;
+    private static final long POPUP_DURATION_NS = 220_000_000L;
+
     final String heading;
     final String summary;
     final String channel;
@@ -30,7 +34,26 @@ final class RoundResultPanel {
     final List<FanValueLookup.FanEntry> fans;
     final List<SeatScore> seats;
     final boolean isWin;
+    private long createdAt = System.nanoTime();
+    private boolean widgetsRevealed;
     boolean hidden;
+
+    boolean isReadyToShow() {
+        long delay = isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+        return System.nanoTime() - createdAt >= delay;
+    }
+
+    boolean needsWidgetRefresh() {
+        if (!widgetsRevealed && isReadyToShow()) {
+            widgetsRevealed = true;
+            return true;
+        }
+        return false;
+    }
+
+    void skipAnimation() {
+        createdAt = System.nanoTime() - WIN_REVEAL_DELAY_NS - POPUP_DURATION_NS - 1_000_000L;
+    }
 
     RoundResultPanel(String heading, String summary, String channel, int viewer,
                      List<Integer> concealed, List<List<Integer>> melds,
@@ -180,6 +203,8 @@ final class RoundResultPanel {
     }
 
     void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady) {
+        if (!isReadyToShow()) return;
+        widgetsRevealed = true;
         int w = panelWidth(screen.width);
         int h = panelHeight();
         int left = (screen.width - w) / 2;
@@ -202,13 +227,27 @@ final class RoundResultPanel {
     }
 
     void render(GuiGraphics g, Font font, int screenWidth, int screenHeight) {
-        if (hidden) return;
+        if (hidden || !isReadyToShow()) return;
+        long delay = isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+        float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) POPUP_DURATION_NS, 0f, 1f);
+        float ease = k * k * (3f - 2f * k);
+        float scale = 1.18f - 0.18f * ease;
         int w = panelWidth(screenWidth);
         int h = panelHeight();
         int left = (screenWidth - w) / 2;
         int top = Math.max(26, (screenHeight - h) / 2 - 4);
         int right = left + w;
         int bottom = top + h;
+        boolean animating = ease < 0.999f;
+        if (animating) {
+            float cx = left + w / 2f;
+            float cy = top + h / 2f;
+            g.pose().pushPose();
+            g.pose().translate(cx, cy, 0f);
+            g.pose().scale(scale, scale, 1f);
+            g.pose().translate(-cx, -cy, 0f);
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, ease);
+        }
 
         // Card background + warm gold accent bar (classic blue-slate palette)
         g.fill(left - 1, top - 1, right + 1, bottom + 1, 0xff3b5463);
@@ -337,6 +376,10 @@ final class RoundResultPanel {
             String deltaStr = s.delta > 0 ? "+" + s.delta : Integer.toString(s.delta);
             int deltaColor = s.delta > 0 ? 0xff66e078 : s.delta < 0 ? (s.tsumoLoss ? 0xff55b8ff : 0xffff6b6b) : 0xff9fb0b5;
             g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 15, deltaColor, false);
+        }
+        if (animating) {
+            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
+            g.pose().popPose();
         }
     }
 }

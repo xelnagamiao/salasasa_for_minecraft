@@ -440,6 +440,19 @@ public final class TableScene {
         return seat >= 0 && Math.floorMod(now - indicatorSince, 650_000_000L) < 380_000_000L;
     }
 
+    /** Smooth Salasasa-style sinusoidal brightness pulse (0..1) for the active turn indicator bar. */
+    public float indicatorPulse(long now) {
+        var center = center(now);
+        int seat = center == null ? -1 : center.activeSeat();
+        if (seat != indicatorSeat) {
+            indicatorSeat = seat;
+            indicatorSince = now;
+        }
+        if (seat < 0) return 0f;
+        double phase = ((now - indicatorSince) / 1_400_000_000.0) * 2.0 * Math.PI;
+        return 0.5f + 0.5f * (float) Math.cos(phase);
+    }
+
     public record Call(long id, String voice, int actor) {}
 
     public record Sound(long id, String name, int actor, long at) {}

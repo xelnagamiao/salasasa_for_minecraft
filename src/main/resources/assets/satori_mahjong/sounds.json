@@ -95,5 +95,13 @@
         "preload": true
       }
     ]
+  },
+  "ui.countdown": {
+    "sounds": [
+      {
+        "name": "satori_mahjong:ui/countdown",
+        "preload": true
+      }
+    ]
   }
 }

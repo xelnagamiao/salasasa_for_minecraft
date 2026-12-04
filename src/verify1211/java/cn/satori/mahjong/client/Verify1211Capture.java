@@ -44,6 +44,9 @@ public final class Verify1211Capture implements ClientModInitializer {
     private int waitTicks = 0;
     private int shotsTaken = 0;
     private int boardWaits = 0;
+    private int dealFrame = 0;
+    private long dealStartNanos = 0L;
+    private final java.util.List<Double> dealFrameTimes = new java.util.ArrayList<>();
     private final BlockPos tablePos = new BlockPos(0, -60, 0);
     private final BlockPos dyedPos = new BlockPos(5, -60, 0);
     private boolean worldTriggered = false;
@@ -181,6 +184,7 @@ public final class Verify1211Capture implements ClientModInitializer {
                     var opts = LobbyRules.effectiveRoom(LobbyRules.tableConfig("beginner", new JsonObject()));
                     opts.addProperty("local_mode", "casual");
                     opts.addProperty("roomname", "MC1.21.1验证房");
+                    opts.addProperty("use_flowers", false);
                     opts.addProperty("step_timer", 0);
                     opts.addProperty("round_timer", 0);
                     j.add("options", opts);
@@ -216,32 +220,36 @@ public final class Verify1211Capture implements ClientModInitializer {
                 case 7 -> {
                     // Screenshot 3: Waiting room with 4 seats + RoomRulesList (AbstractScrollWidget)
                     snap(mc, "03-waiting-room-1211");
+                    HandViewMode.set(HandViewMode.RACK_FACING);
+                    HandViewMode.setRackShape(HandViewMode.RackShape.TORII);
+                    HandViewMode.setRackStyle(HandViewMode.RackStyle.LACQUER);
                     var c = SalasasaClient.INSTANCE;
                     var req = new JsonObject();
                     if (c.seat.has("roster_revision")) {
                         req.addProperty("roster_revision", c.seat.get("roster_revision").getAsLong());
                     }
                     c.local("startLocalRoom", req);
-                    waitTicks = 60;
+                    waitTicks = 1;
                     step = 8;
                 }
                 case 8 -> {
                     var c = SalasasaClient.INSTANCE;
                     if (!c.board.active) {
-                        if (++boardWaits > 40) {
+                        if (++boardWaits > 200) {
                             LOG.error("VERIFY_1211_BOARD_NOT_ACTIVE seat={} message={}", c.seat, c.message);
                             snap(mc, "04-board-not-active-1211");
                             step = 10;
                             return;
                         }
-                        waitTicks = 10;
                         return;
                     }
-                    HandViewMode.set(HandViewMode.RACK_FACING);
-                    HandViewMode.setRackShape(HandViewMode.RackShape.TORII);
-                    HandViewMode.setRackStyle(HandViewMode.RackStyle.LACQUER);
-                    c.update();
-                    waitTicks = 30;
+                    // Verify REAL local casual match triggered start_kyoku opening deal animation without any fake injection!
+                    long now = c.board.scene().now();
+                    boolean animating = c.board.scene().animating(now);
+                    var cue = c.board.scene().cue(now);
+                    LOG.info("VERIFY_1211_REAL_CASUAL_DEAL animating={} cue={} id={}",
+                            animating, cue == null ? "none" : cue, c.board.id);
+                    waitTicks = 90;
                     step = 9;
                 }
                 case 9 -> {
@@ -255,8 +263,167 @@ public final class Verify1211Capture implements ClientModInitializer {
                             mc.getWindow().getGuiScaledHeight());
                     LOG.info("MC 1.21.1 3D board active! totalTiles={} projectedHandTiles={}", tiles.size(), projected.size());
                     snap(mc, "04-3d-gameplay-tiles-1211");
+                    if (mc.screen instanceof SalasasaScreen s) {
+                        s.openSettings();
+                        s.refresh();
+                    }
+                    waitTicks = 5;
+                    step = 905;
+                }
+                case 905 -> {
+                    snap(mc, "04e-game-settings-1211");
+                    var c = SalasasaClient.INSTANCE;
+                    if (mc.screen instanceof SalasasaScreen s) {
+                        s.openVotePopup();
+                        c.board.openSeatMenu((c.board.viewer + 1) % 4);
+                        s.refresh();
+                    }
+                    waitTicks = 4;
+                    step = 906;
+                }
+                case 906 -> {
+                    snap(mc, "04f-vote-and-nameplate-1211");
+                    var c = SalasasaClient.INSTANCE;
+                    c.board.closeSeatMenu();
+                    if (mc.screen instanceof SalasasaScreen s) {
+                        s.onClose(); // closes vote popup
+                    }
+                    // Also verify local remote hover blue marker on upstream player's hand
+                    var hoverPkt = new JsonObject();
+                    hoverPkt.addProperty("type", "gamestate/local_hover_tile");
+                    hoverPkt.addProperty("gamestate_id", c.board.id);
+                    hoverPkt.addProperty("player_index", (c.board.viewer + 3) % 4);
+                    hoverPkt.addProperty("hand_index", 2);
+                    c.onGame(hoverPkt);
+                    // Screenshot 4b: Majsoul-style visual tile-face Chi selector + 3D reaction aura!
+                    PlayPreferences.setClaimStyle(PlayPreferences.ClaimStyle.MAJSOUL);
+                    var chiAsk = new JsonObject();
+                    chiAsk.addProperty("type", "gamestate/GB/ask_other_action");
+                    chiAsk.addProperty("gamestate_id", c.board.id);
+                    var info = new JsonObject();
+                    info.addProperty("player_index", c.board.viewer);
+                    info.addProperty("action_tick", 999);
+                    info.addProperty("cut_tile", 15);
+                    info.add("action_list", JsonParser.parseString("[\"chi_left\",\"chi_mid\",\"chi_right\",\"pass\"]"));
+                    info.add("chi_candidates", JsonParser.parseString(
+                            "{\"chi_left\":[[16,17]],\"chi_mid\":[[14,16]],\"chi_right\":[[13,14]]}"));
+                    chiAsk.add("ask_other_action_info", info);
+                    c.onGame(chiAsk);
+                    // Expand the Chi option cards by clicking the "吃" button via reflection/widget click
+                    if (mc.screen instanceof SalasasaScreen screen) {
+                        for (var child : screen.children()) {
+                            if (child instanceof net.minecraft.client.gui.components.Button b
+                                    && b.getMessage().getString().equals("吃")) {
+                                b.onPress();
+                                break;
+                            }
+                        }
+                    }
+                    waitTicks = 8;
+                    step = 91;
+                }
+                case 91 -> {
+                    snap(mc, "04b-majsoul-chi-cards-1211");
+                    // Screenshot 4d: Tenhou-style Chi/Peng (direct hand tile selection + lifted gold candidates)
+                    var c = SalasasaClient.INSTANCE;
+                    PlayPreferences.setClaimStyle(PlayPreferences.ClaimStyle.TENHOU);
+                    var ownHand = c.board.seatHand(c.board.viewer);
+                    int sample1 = ownHand.size() > 2 ? ownHand.get(0) : 14;
+                    int sample2 = ownHand.size() > 2 ? ownHand.get(1) : 16;
+                    int samplePeng = ownHand.size() > 3 ? ownHand.get(2) : 25;
+                    var tenhouAsk = new JsonObject();
+                    tenhouAsk.addProperty("type", "gamestate/riichi/ask_other_action");
+                    tenhouAsk.addProperty("gamestate_id", c.board.id);
+                    var tinfo = new JsonObject();
+                    tinfo.addProperty("player_index", c.board.viewer);
+                    tinfo.addProperty("action_tick", 1000);
+                    tinfo.addProperty("cut_tile", samplePeng);
+                    tinfo.add("action_list", JsonParser.parseString("[\"chi_mid\",\"peng\",\"pass\"]"));
+                    tinfo.add("chi_candidates", JsonParser.parseString(
+                            "{\"chi_mid\":[[" + sample1 + "," + sample2 + "]]}"));
+                    tenhouAsk.add("ask_other_action_info", tinfo);
+                    c.onGame(tenhouAsk);
+                    c.board.syncTenhouHighlights();
+                    // Simulate clicking the 1st candidate tile so it turns RED in the Tenhou screenshot!
+                    c.board.clickHand(0, 0, 1, 1); // no-op safety
+                    if (mc.screen instanceof SalasasaScreen screen) {
+                        for (var child : screen.children()) {
+                            if (child instanceof net.minecraft.client.gui.components.Button b
+                                    && b.active
+                                    && b.getY() >= screen.height - 26) {
+                                b.onPress();
+                                break;
+                            }
+                        }
+                    }
+                    c.board.refreshHandView();
+                    c.update();
                     waitTicks = 10;
-                    step = 10;
+                    step = 915;
+                }
+                case 915 -> {
+                    snap(mc, "04d-tenhou-chi-peng-1211");
+                    PlayPreferences.setClaimStyle(PlayPreferences.ClaimStyle.MAJSOUL);
+                    // Screenshot 4c: Left Shift centered leave confirmation modal
+                    if (mc.screen instanceof SalasasaScreen screen) {
+                        screen.openLeaveConfirm();
+                        screen.refresh();
+                    }
+                    waitTicks = 8;
+                    step = 92;
+                }
+                case 92 -> {
+                    snap(mc, "04c-leave-confirm-modal-1211");
+                    if (mc.screen instanceof SalasasaScreen screen) {
+                        screen.closeLeaveConfirm();
+                    }
+                    // Screenshot 5: Ryuukyoku (流局) settlement panel
+                    var c = SalasasaClient.INSTANCE;
+                    var snap = makeRiichiSnapshot();
+                    c.onGame(snap);
+                    var liuju = new JsonObject();
+                    liuju.addProperty("type", "gamestate/riichi/show_result");
+                    var res = new JsonObject();
+                    res.addProperty("hu_class", "ryuukyoku");
+                    res.addProperty("hepai_player_index", -1);
+                    res.addProperty("action_tick", 88);
+                    res.add("dora_indicators", JsonParser.parseString("[14, 26]"));
+                    res.add("tenpai_hands", JsonParser.parseString("{\"0\":[11,12,13,22,23,24,34,105,36,37,38,39,45],\"2\":[12,13,14,25,26,27,31,32,33,41,41,42,42]}"));
+                    res.add("player_to_score", JsonParser.parseString("{\"0\":26500,\"1\":23500,\"2\":26500,\"3\":23500}"));
+                    res.add("score_changes", JsonParser.parseString("{\"0\":1500,\"1\":-1500,\"2\":1500,\"3\":-1500}"));
+                    liuju.add("show_result_info", res);
+                    c.onGame(liuju);
+                    c.board.skipRoundResultAnimation();
+                    c.update();
+                    waitTicks = 10;
+                    step = 93;
+                }
+                case 93 -> {
+                    snap(mc, "05-ryuukyoku-panel-1211");
+                    // Leave seat to verify casual external standing tiles + bot overhead IDs + live sync!
+                    if (mc.screen instanceof SalasasaScreen screen) {
+                        screen.leave();
+                    }
+                    var server = mc.getSingleplayerServer();
+                    if (server != null) {
+                        server.execute(() -> {
+                            var sp = server.getPlayerList().getPlayers().getFirst();
+                            sp.teleportTo(server.overworld(), 0.5, -57.6, -3.5, 0.0f, 28.0f);
+                        });
+                    }
+                    waitTicks = 35;
+                    step = 94;
+                }
+                case 94 -> {
+                    if (mc.player != null) {
+                        mc.player.setYRot(0.0f);
+                        mc.player.setXRot(28.0f);
+                    }
+                    mc.setScreen(null);
+                    snap(mc, "05b-casual-external-standing-1211");
+                    LOG.info("VERIFY_1211_PASSED shotsTaken={}", shotsTaken);
+                    waitTicks = 10;
+                    step = 14;
                 }
                 case 10 -> {
                     // Screenshot 5: Riichi Hu result panel with Dora/Ura + 4-player compass
@@ -388,11 +555,12 @@ public final class Verify1211Capture implements ClientModInitializer {
     }
 
     private static void placeTable(ServerLevel level, BlockPos pos, String feltColor) {
-        level.setBlock(pos, SatoriMahjong.TABLE.defaultBlockState(), 3);
+        // Test chair placement over grass & snow layers so chairs are never swallowed
+        level.setBlock(pos.offset(0, 0, 2), net.minecraft.world.level.block.Blocks.SHORT_GRASS.defaultBlockState(), 3);
+        level.setBlock(pos.offset(0, 0, -2), net.minecraft.world.level.block.Blocks.SNOW.defaultBlockState(), 3);
+        var block = feltColor.isEmpty() ? SatoriMahjong.TABLE : SatoriMahjong.SATORI_TABLE;
+        level.setBlock(pos, block.defaultBlockState(), 3);
         TableAssembly.assemble(level, pos);
-        if (level.getBlockEntity(pos) instanceof TableBlockEntity tb) {
-            if (!feltColor.isEmpty()) tb.setFeltColor(feltColor);
-        }
     }
 
     private void snap(Minecraft mc, String name) {

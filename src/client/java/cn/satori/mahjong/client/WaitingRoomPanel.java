@@ -247,16 +247,29 @@ final class WaitingRoomPanel {
             return;
         }
         if (seat.bot()) {
-            Button b = s.button(tr("salasasa.ui.remove_label"), btnX, btnY, btnW, () -> {
+            String rmLabel = tr("salasasa.ui.remove_label");
+            var removeBtn = new Button(btnX, btnY, btnW, btnH, Component.literal(rmLabel), b -> {
                 if (platform) c.send(SalasasaProtocol.kick(room, seat.address(), seat.uid()));
                 else {
                     var req = revision(revision);
                     req.addProperty("chair", seat.address());
                     c.local("removeLocalBot", req);
                 }
-            });
-            b.setHeight(btnH);
-            b.active = canManage;
+            }, n -> n.get()) {
+                @Override
+                protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+                    int gx = getX(), gy = getY(), gw = getWidth(), gh = getHeight();
+                    int bg = !this.active ? 0xff4a2a2d : this.isHoveredOrFocused() ? 0xffb83238 : 0xff8e262b;
+                    int border = !this.active ? 0xff6e4246 : this.isHoveredOrFocused() ? 0xffff7a7e : 0xffc7454b;
+                    g.fill(gx, gy, gx + gw, gy + gh, bg);
+                    g.renderOutline(gx, gy, gw, gh, border);
+                    var font = Minecraft.getInstance().font;
+                    g.drawCenteredString(font, getMessage(), gx + gw / 2, gy + (gh - font.lineHeight) / 2 + 1,
+                            this.active ? 0xfffff2f2 : 0xffbfa5a5);
+                }
+            };
+            removeBtn.active = canManage;
+            s.widget(removeBtn);
             return;
         }
         // Human player profile button: works in local room too when logged in!
@@ -283,8 +296,15 @@ final class WaitingRoomPanel {
         }
         for (var card : cards) {
             int cx = card.x(), cy = card.y(), cw = card.w(), ch = card.h();
-            g.fill(cx, cy, cx + cw, cy + ch, 0xff2a404b);
-            g.renderOutline(cx, cy, cw, ch, 0xff435e6b);
+            // Distinct card fills for human player (rich teal-blue), bot (warm indigo-slate), and empty seat (muted dark)
+            int fill = !card.seat().occupied()
+                    ? 0xff1c2930
+                    : card.seat().bot() ? 0xff2f3548 : 0xff224654;
+            int outline = !card.seat().occupied()
+                    ? 0xff32454f
+                    : card.seat().bot() ? 0xff6b78a3 : 0xff4fa6bd;
+            g.fill(cx, cy, cx + cw, cy + ch, fill);
+            g.renderOutline(cx, cy, cw, ch, outline);
             int textAreaH = ch - 24;
             int shift = Math.max(4, (textAreaH - 2 * font.lineHeight - 4) / 2);
             g.drawString(font, tr("salasasa.slot.number", card.number()), cx + 5, cy + shift, 0xffb9cace, false);

@@ -28,6 +28,9 @@ final class TableTransition {
     private final long start;
     private final float duration;
     private final boolean opening;
+    private final boolean jumpDeal;
+    private final boolean openingHasTsumo;
+    private final boolean openingHasDrawn;
     private final TableWall wall;
     private final ExchangeTileMotion exchange;
 
@@ -69,6 +72,12 @@ final class TableTransition {
             time += length;
         }
         opening = cues.stream().anyMatch(c -> c.type.equals("start_kyoku"));
+        jumpDeal = events.asList().stream()
+                .map(JsonElement::getAsJsonObject)
+                .anyMatch(e -> "start_kyoku".equals(e.get("type").getAsString())
+                        && e.has("jump_deal") && e.get("jump_deal").getAsBoolean());
+        openingHasTsumo = opening && cues.stream().anyMatch(c -> c.type.equals("tsumo"));
+        openingHasDrawn = opening && after.stream().anyMatch(t -> t.key().endsWith("-drawn"));
         if (opening || exchange != null) {
             duration = Math.max(.15f, time);
             return;
@@ -110,10 +119,18 @@ final class TableTransition {
                             && origin.key().endsWith("-drawn")
                             && !next.key().endsWith("-drawn")
                             && cue.type.equals("dahai");
+            // Opponents (concealed face==37) use a clean horizontal merge (Unity-style) with no lift over the hand.
+            boolean liftInsert = insertDrawn && origin.face() != 37 && next.face() != 37;
             if (handSurvivor && cue.type.equals("dahai"))
                 cue = new Cue("tidy", next.seat(), -1, cue.start + cue.duration, .20f);
             if (insertDrawn)
-                cue = new Cue("insert", next.seat(), -1, cue.start + cue.duration, .26f);
+                cue =
+                        new Cue(
+                                liftInsert ? "insert" : "tidy",
+                                next.seat(),
+                                -1,
+                                liftInsert ? cue.start + cue.duration : cue.start,
+                                liftInsert ? .26f : .20f);
             end = Math.max(end, cue.start + cue.duration);
             boolean direct = cue.type.equals("tsumo") || cue.type.equals("dahai");
             paths.add(
@@ -129,11 +146,11 @@ final class TableTransition {
                                             && distance > .15f
                                     ? .18f
                                     : 0,
-                            insertDrawn
+                            liftInsert
                                     || next.key().startsWith("meld")
                                             && !next.key().equals(origin.key()),
                             direct,
-                            cue.type.equals("tidy")));
+                            false));
         }
         for (Tile tile : before)
             if (!used.contains(tile.key()) && !oldKey(after, tile.key())) removed.add(tile);
@@ -194,6 +211,19 @@ final class TableTransition {
     List<TableScene.Sound> sounds() {
         var sounds = new ArrayList<TableScene.Sound>();
         for (Cue cue : cues) {
+            if (cue.type.equals("start_kyoku")) {
+                // Option C (4-round deal bursts, no wall-rise sound)
+                float[] rounds = {2.15f, 2.45f, 2.75f, 3.05f};
+                for (int r = 0; r < rounds.length; r++) {
+                    float base = cue.start + rounds[r];
+                    sounds.add(new TableScene.Sound(0, "tile.draw", r % 4, start + Math.round(base * 1_000_000_000.0)));
+                    sounds.add(new TableScene.Sound(0, "tile.draw", (r + 1) % 4, start + Math.round((base + .055f) * 1_000_000_000.0)));
+                }
+                if (!jumpDeal && !openingHasTsumo && openingHasDrawn) {
+                    sounds.add(new TableScene.Sound(0, "tile.draw", 0, start + Math.round((cue.start + 3.67f) * 1_000_000_000.0)));
+                }
+                continue;
+            }
             String name =
                     switch (cue.type) {
                         case "tsumo" -> "tile.draw";
@@ -275,6 +305,10 @@ final class TableTransition {
 
     long startsAt() {
         return start;
+    }
+
+    boolean isOpening() {
+        return opening;
     }
 
     boolean isNormalTurn() {
@@ -379,9 +413,15 @@ final class TableTransition {
 
     private List<Tile> opening(float time, UnaryOperator<Tile> viewTransform) {
         List<Tile> frame = new ArrayList<>();
+        // Exact initial wall slots = remaining U all deal slots U firstDraw (if drawn exists), preventing any phantom wall flash at end.
+        Set<Integer> remaining = new HashSet<>(wall.remaining);
+        Set<Integer> initialWall = new HashSet<>(remaining);
+        for (var d : wall.deal) initialWall.add(d.slot());
+        if (openingHasDrawn && wall.firstDraw >= 0 && wall.firstDraw < 136) initialWall.add(wall.firstDraw);
         float rise = ease((time - .45f) / .95f);
         if (time < 2.15f) {
-            for (int i = 0; i < 136; i++) frame.add(TableLayout.wall(i, -.37f * (1 - rise)));
+            for (int i = 0; i < 136; i++)
+                if (initialWall.contains(i)) frame.add(TableLayout.wall(i, -.37f * (1 - rise)));
             return List.copyOf(frame);
         }
         int[] handIndex = new int[4];
@@ -399,18 +439,25 @@ final class TableTransition {
                                         .findFirst()
                                         .orElseThrow();
                 int slot = drawn ? wall.firstDraw : deal.slot();
-                int packet = drawn ? 16 : deal.packet();
-                float raw = drawn ? (time - 3.912f) / .120f : (time - 2.15f - packet * .075f) / .3f;
+                int packet = drawn ? (jumpDeal ? 12 : 16) : deal.packet();
+                float raw;
+                if (drawn) {
+                    if (openingHasTsumo) raw = (time - 3.912f) / .120f;
+                    else if (jumpDeal) raw = (time - 2.15f - 12 * .075f) / .3f; // Guobiao 庄家跳墩一次摸14张
+                    else raw = (time - 3.55f) / .24f; // Smooth final 14th tile draw before duration=3.9f
+                } else {
+                    raw = (time - 2.15f - packet * .075f) / .3f;
+                }
                 if (raw <= 0) continue;
                 moving.add(slot);
-                float t = drawn ? Math.clamp(raw, 0, 1) : ease(raw);
+                float t = drawn && openingHasTsumo ? Math.clamp(raw, 0, 1) : ease(raw);
                 Tile origin = TableLayout.wall(slot, 0);
                 frame.add(
                         tile.pose(
                                         origin.x() + (tile.x() - origin.x()) * t,
                                         origin.y()
                                                 + (tile.y() - origin.y()) * t
-                                                + (drawn
+                                                + (drawn && openingHasTsumo
                                                         ? 0
                                                         : (float) Math.sin(t * Math.PI) * .16f),
                                         origin.z() + (tile.z() - origin.z()) * t,
@@ -421,9 +468,8 @@ final class TableTransition {
                                 .projected(TileViewTransform.blend(null, tile.viewTransform(), t)));
             } else if (!tile.key().startsWith("wall-")) frame.add(tile);
         }
-        Set<Integer> remaining = new HashSet<>(wall.remaining);
         for (int i = 0; i < 136; i++) {
-            if (moving.contains(i)) continue;
+            if (!initialWall.contains(i) || moving.contains(i)) continue;
             if (remaining.contains(i)) {
                 final int slot = i;
                 frame.add(

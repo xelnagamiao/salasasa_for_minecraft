@@ -47,10 +47,17 @@ final class SalasasaScreen extends Screen {
     private String draftName, draftPassword = "";
     private String ruleError = "";
     private boolean settingsOpen;
+    private boolean voteOpen;
     private boolean riichiAdvancedOpen;
+    private boolean leaveConfirmOpen;
+    private long lastEmptyClickAt;
 
     boolean isRiichiAdvancedOpen() { return riichiAdvancedOpen; }
     void toggleRiichiAdvanced() { riichiAdvancedOpen = !riichiAdvancedOpen; }
+    void openLeaveConfirm() { leaveConfirmOpen = true; }
+    void closeLeaveConfirm() { leaveConfirmOpen = false; }
+    void openSettings() { settingsOpen = true; voteOpen = false; }
+    void openVotePopup() { voteOpen = true; settingsOpen = false; }
 
     SalasasaScreen(SalasasaClient state) {
         super(Component.literal("salasasa").withColor(0xffa500)
@@ -164,60 +171,206 @@ final class SalasasaScreen extends Screen {
                 button(menu, 6, 22, font.width(menu) + 14, c.tools::open);
                 if (c.board.active) {
                     int right = width - (c.spectator ? 76 : 6);
-                    String scoreboard = net.minecraft.client.resources.language.I18n.get("salasasa.ui.scoreboard");
-                    int scoreWidth = font.width(scoreboard) + 14;
-                    int nextRight = right - scoreWidth;
-                    button(scoreboard, nextRight, 6, scoreWidth,
-                            () -> c.tools.openGameTab(TableTools.Tab.SCORES));
+                    int nextRight = right;
                     if (!c.spectator) {
+                        // Top-right left-to-right order: 退出 投票 计分板 设置
                         String settingsLabel = "设置";
                         int setW = font.width(settingsLabel) + 14;
-                        nextRight -= setW + 4;
+                        nextRight -= setW;
                         var setBtn = button(settingsLabel, nextRight, 6, setW, () -> {
                             settingsOpen = !settingsOpen;
+                            if (settingsOpen) {
+                                voteOpen = false;
+                                c.board.closeSeatMenu();
+                            }
                             rebuildWidgets();
                         });
                         if (settingsOpen) setBtn.setMessage(Component.literal(settingsLabel).withColor(0xffffb65c));
-                        if (settingsOpen) {
-                            int pw = 204;
-                            int px = Math.max(6, width - pw - 6);
-                            int py = 28;
-                            int rowW = pw - 16;
-                            boolean rackOn = HandViewMode.current().hasRack;
-                            button("牌面视角：" + HandViewMode.current().label, px + 8, py + 18, rowW, () -> {
-                                HandViewMode.next();
-                                rebuildWidgets();
-                            });
-                            var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, py + 41, rowW, () -> {
-                                HandViewMode.nextRackShape();
-                                rebuildWidgets();
-                            });
-                            shapeBtn.active = rackOn;
-                            var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8, py + 64, rowW, () -> {
-                                HandViewMode.nextRackStyle();
-                                rebuildWidgets();
-                            });
-                            styleBtn.active = rackOn;
-                            int halfW = (rowW - 4) / 2;
-                            button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8, py + 87, halfW, () -> {
-                                HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
-                                rebuildWidgets();
-                            });
-                            button("完成", px + 8 + halfW + 4, py + 87, rowW - halfW - 4, () -> {
-                                settingsOpen = false;
-                                rebuildWidgets();
-                            });
-                        }
+                        nextRight -= 4;
                     }
+                    String scoreboard = net.minecraft.client.resources.language.I18n.get("salasasa.ui.scoreboard");
+                    int scoreWidth = font.width(scoreboard) + 14;
+                    nextRight -= scoreWidth;
+                    button(scoreboard, nextRight, 6, scoreWidth,
+                            () -> c.tools.openGameTab(TableTools.Tab.SCORES));
+                    nextRight -= 4;
                     if (c.tools.mayVote()) {
                         String vote = net.minecraft.client.resources.language.I18n.get("salasasa.game.vote");
                         int voteWidth = font.width(vote) + 14;
-                        button(vote, nextRight - voteWidth - 4, 6, voteWidth,
-                                () -> c.tools.openGameTab(TableTools.Tab.VOTE));
+                        nextRight -= voteWidth;
+                        var voteBtn = button(vote, nextRight, 6, voteWidth, () -> {
+                            voteOpen = !voteOpen;
+                            if (voteOpen) {
+                                settingsOpen = false;
+                                c.board.closeSeatMenu();
+                            }
+                            rebuildWidgets();
+                        });
+                        if (voteOpen || c.tools.isVoteActive()) {
+                            voteBtn.setMessage(Component.literal(vote).withColor(0xffffb65c));
+                        }
+                        nextRight -= 4;
+                    }
+                    if (!c.spectator) {
+                        String quitLabel = "退出";
+                        int quitW = font.width(quitLabel) + 14;
+                        nextRight -= quitW;
+                        button(quitLabel, nextRight, 6, quitW, () -> {
+                            leaveConfirmOpen = true;
+                            rebuildWidgets();
+                        });
+                    }
+                    if (!c.spectator && c.tools.mayVote() && !settingsOpen && (voteOpen || c.tools.isVoteActive())) {
+                        int vw = 196;
+                        int vx = Math.max(6, width - vw - 6);
+                        int vy = 28;
+                        String vPhase = str(c.tools.vote, "phase", "idle");
+                        int halfW = (vw - 20) / 2;
+                        if (vPhase.equals("voting") || vPhase.equals("resume_voting")) {
+                            button(tr("salasasa.ui.agree_label"), vx + 8, vy + 30, halfW, () -> {
+                                c.action(SalasasaProtocol.vote(c.board.id, "agree"));
+                                rebuildWidgets();
+                            });
+                            button(tr("salasasa.ui.reject"), vx + 12 + halfW, vy + 30, vw - 20 - halfW, () -> {
+                                c.action(SalasasaProtocol.vote(c.board.id, "refuse"));
+                                rebuildWidgets();
+                            });
+                        } else if (vPhase.equals("paused")) {
+                            button(tr("salasasa.ui.vote_to_resume"), vx + 8, vy + 30, vw - 16, () -> {
+                                c.action(SalasasaProtocol.vote(c.board.id, "resume"));
+                                rebuildWidgets();
+                            });
+                        } else if (vPhase.equals("idle")) {
+                            if (c.online) {
+                                button(tr("salasasa.ui.vote_to_pause"), vx + 8, vy + 20, halfW, () -> {
+                                    c.action(SalasasaProtocol.vote(c.board.id, "pause"));
+                                    voteOpen = false;
+                                    rebuildWidgets();
+                                });
+                                button("结束游戏", vx + 12 + halfW, vy + 20, vw - 20 - halfW, () -> {
+                                    c.action(SalasasaProtocol.vote(c.board.id, "end"));
+                                    voteOpen = false;
+                                    rebuildWidgets();
+                                });
+                            } else {
+                                button("结束游戏", vx + 8, vy + 20, halfW + 24, () -> {
+                                    c.action(SalasasaProtocol.vote(c.board.id, "end"));
+                                    voteOpen = false;
+                                    rebuildWidgets();
+                                });
+                                button("取消", vx + 12 + halfW + 24, vy + 20, vw - 44 - halfW, () -> {
+                                    voteOpen = false;
+                                    rebuildWidgets();
+                                });
+                            }
+                        }
+                    }
+                    int menuSeat = c.board.seatMenuOpen();
+                    if (!c.spectator && menuSeat >= 0 && menuSeat < 4) {
+                        var slot = c.board.scoreSlot(menuSeat, width, height);
+                        int mw = 96;
+                        int mx = slot.x() + slot.width() + 4;
+                        if (mx + mw > width - 6) mx = Math.max(6, slot.x() - mw - 4);
+                        int my = Math.clamp(slot.y(), 28, height - 92);
+                        int rowY = my + 16;
+                        boolean hasProfile = c.userId > 0 && c.board.seatUid(menuSeat) > 10;
+                        var profBtn = button("查看个人数据", mx + 5, rowY, mw - 10, () -> {
+                            int uid = c.board.seatUid(menuSeat);
+                            c.board.closeSeatMenu();
+                            c.tools.openProfile(uid);
+                        });
+                        profBtn.active = hasProfile;
+                        if (!hasProfile) profBtn.setTooltip(Tooltip.create(Component.literal("仅已登录的平台玩家可查看资料")));
+                        rowY += 21;
+                        if (menuSeat != c.board.viewer) {
+                            boolean muted = c.board.isStickerMuted(menuSeat);
+                            button(muted ? "取消屏蔽表情" : "屏蔽表情", mx + 5, rowY, mw - 10, () -> {
+                                c.board.toggleMuteSticker(menuSeat);
+                                c.board.closeSeatMenu();
+                                rebuildWidgets();
+                            });
+                            rowY += 21;
+                        }
+                        if (!c.online && c.board.isBotSeat(menuSeat)) {
+                            var kickBtn = button("踢出机器人", mx + 5, rowY, mw - 10, () -> {
+                                var req = new JsonObject();
+                                req.addProperty("name", c.board.seatName(menuSeat));
+                                c.board.closeSeatMenu();
+                                c.local("kickLocalBot", req);
+                                rebuildWidgets();
+                            });
+                            kickBtn.setMessage(Component.literal("踢出机器人").withColor(0xffff8a8a));
+                        }
+                    }
+                    if (!c.spectator && settingsOpen) {
+                        int pw = 264;
+                        int px = Math.max(6, width - pw - 6);
+                        int py = 28;
+                        int rowW = pw - 16;
+                        int halfW = (rowW - 4) / 2;
+                        int rightW = rowW - halfW - 4;
+                        boolean rackOn = HandViewMode.current().hasRack;
+                        // Top 2x2 grid: 4 rack settings (一排两个)
+                        button("牌面视角：" + HandViewMode.current().label, px + 8, py + 18, halfW, () -> {
+                            HandViewMode.next();
+                            rebuildWidgets();
+                        });
+                        button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8 + halfW + 4, py + 18, rightW, () -> {
+                            HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
+                            rebuildWidgets();
+                        });
+                        var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, py + 41, halfW, () -> {
+                            HandViewMode.nextRackShape();
+                            rebuildWidgets();
+                        });
+                        shapeBtn.active = rackOn;
+                        var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8 + halfW + 4, py + 41, rightW, () -> {
+                            HandViewMode.nextRackStyle();
+                            rebuildWidgets();
+                        });
+                        styleBtn.active = rackOn;
+                        // Claim style (full width)
+                        button("鸣牌设置：" + PlayPreferences.claimStyle().label, px + 8, py + 64, rowW, () -> {
+                            PlayPreferences.toggleClaimStyle();
+                            rebuildWidgets();
+                        });
+                        // Unity-exact mouse shortcuts (一排两个)
+                        button("摸切快捷：" + PlayPreferences.moqieShortcut().label, px + 8, py + 87, halfW, () -> {
+                            PlayPreferences.cycleMoqieShortcut();
+                            rebuildWidgets();
+                        });
+                        button("过牌快捷：" + PlayPreferences.passShortcut().label, px + 8 + halfW + 4, py + 87, rightW, () -> {
+                            PlayPreferences.cyclePassShortcut();
+                            rebuildWidgets();
+                        });
+                        // Give-up button toggle + Done
+                        button("开启放弃按钮：" + (PlayPreferences.showGiveUpButton() ? "开" : "关"), px + 8, py + 110, halfW, () -> {
+                            PlayPreferences.toggleShowGiveUpButton();
+                            rebuildWidgets();
+                        });
+                        button("完成", px + 8 + halfW + 4, py + 110, rightW, () -> {
+                            settingsOpen = false;
+                            rebuildWidgets();
+                        });
                     }
                 }
                 if (c.spectator) button(tr("salasasa.ui.stop_spectating"), width - 72, 6, 66, c::endSpectating);
                 stickerPicker.populate(this);
+                if (leaveConfirmOpen) {
+                    int mw = 196;
+                    int mh = 72;
+                    int mx = (width - mw) / 2;
+                    int my = (height - mh) / 2;
+                    int bw = (mw - 28) / 2;
+                    button("是", mx + 10, my + mh - 27, bw, () -> {
+                        leaveConfirmOpen = false;
+                        leave();
+                    });
+                    button("否", mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
+                        leaveConfirmOpen = false;
+                        rebuildWidgets();
+                    });
+                }
             }
         }
         if (!expandedSeats() && !inRoom()) {
@@ -267,7 +420,7 @@ final class SalasasaScreen extends Screen {
             String editLabel = "更改本地游戏规则";
             int editX = x + font.width(title) + 10;
             int accountW = Math.min(w / 2, Math.max(82, font.width(c.accountLabel()) + 12));
-            int maxEditW = Math.max(60, (x + w - accountW - 6) - editX);
+            int maxEditW = Math.max(60, (x + w - accountW - 28) - editX);
             int editW = Math.min(maxEditW, font.width(editLabel) + 14);
             var editBtn = seatButton(SeatLobbyStyle.CURRENT, SeatLobbyButton.Role.NORMAL, editLabel,
                     editX, accountY, editW, this::editTableRules);
@@ -284,7 +437,12 @@ final class SalasasaScreen extends Screen {
         String label = c.accountLabel();
         if (style != SeatLobbyStyle.CURRENT && c.userId > 0 && !label.equals(tr("salasasa.ui.manage_account"))) label = tr("salasasa.ui.account") + label;
         int span = Math.min(w / 2, Math.max(82, font.width(label) + 12));
-        seatButton(style, SeatLobbyButton.Role.NORMAL, label, x + w - span, top, span, c::openSeatAccount);
+        int accountX = x + w - span;
+        seatButton(style, SeatLobbyButton.Role.NORMAL, label, accountX, top, span, c::openSeatAccount);
+        int helpW = 19;
+        var dyeHelp = seatButton(style, SeatLobbyButton.Role.NORMAL, "?", accountX - helpW - 4, top, helpW, () -> {});
+        dyeHelp.setTooltip(Tooltip.create(Component.literal(
+                "给麻将桌染色：\n手持任意染料右键麻将桌，可将桌布染成对应颜色。\n手持湿海绵右键麻将桌，可恢复默认桌布颜色。")));
     }
 
     private boolean expandedSeats() {
@@ -738,10 +896,39 @@ final class SalasasaScreen extends Screen {
             choices.focus(this);
             return true;
         }
-        return c.page == GAME
-                && !c.spectator
-                && button == 0
-                && c.board.clickHand(mx, my, width, height);
+        if (c.page == GAME && !c.spectator) {
+            if (button == 0 && c.board.clickNameplate(mx, my, width, height)) {
+                settingsOpen = false;
+                voteOpen = false;
+                lastEmptyClickAt = 0;
+                return true;
+            }
+            if (c.board.seatMenuOpen() >= 0) {
+                c.board.closeSeatMenu();
+                rebuildWidgets();
+                return true;
+            }
+            if (button == 0 && c.board.beginHandPress(mx, my, width, height)) {
+                lastEmptyClickAt = 0;
+                return true;
+            }
+            if (!settingsOpen && !voteOpen && !leaveConfirmOpen) {
+                if (button == 1 && c.board.handleMouseShortcut(true)) {
+                    lastEmptyClickAt = 0;
+                    return true;
+                }
+                if (button == 0) {
+                    long nowMs = System.currentTimeMillis();
+                    if (nowMs - lastEmptyClickAt <= 350L) {
+                        lastEmptyClickAt = 0;
+                        if (c.board.handleMouseShortcut(false)) return true;
+                    } else {
+                        lastEmptyClickAt = nowMs;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     @Override
@@ -754,12 +941,14 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (c.page == GAME && !c.spectator && button == 0 && c.board.dragHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.drag(my)) return true;
         return super.mouseDragged(mx, my, button, dx, dy);
     }
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
+        if (c.page == GAME && !c.spectator && button == 0 && c.board.releaseHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.release()) return true;
         return super.mouseReleased(mx, my, button);
     }
@@ -783,8 +972,28 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (leaveConfirmOpen) {
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
+                leaveConfirmOpen = false;
+                rebuildWidgets();
+                return true;
+            }
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER || key == org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER) {
+                leaveConfirmOpen = false;
+                leave();
+                return true;
+            }
+            return true;
+        }
         if (c.page == GAME && stickerPicker.key(this, key, scanCode, modifiers)) return true;
         if (choices.key(this, key, scanCode, modifiers)) return true;
+        if (c.page == GAME && !c.spectator) {
+            if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT) {
+                leaveConfirmOpen = true;
+                rebuildWidgets();
+                return true;
+            }
+        }
         if (c.page == SEAT && !flag(c.seat, "created") && c.seatLayout == SeatLobbyLayout.UNDER
                 && key == org.lwjgl.glfw.GLFW.GLFW_KEY_F7) {
             c.seatStyle = c.seatStyle.next();
@@ -804,8 +1013,16 @@ final class SalasasaScreen extends Screen {
         if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
         else if (c.page == RULES) c.show(c.online ? ROOMS : SEAT);
         else if (c.spectator) c.endSpectating();
-        else if (c.page == GAME) minecraft.setScreen(null);
-        else if (c.page == SEAT) leave();
+        else if (c.page == GAME) {
+            if (settingsOpen || voteOpen || c.board.seatMenuOpen() >= 0) {
+                settingsOpen = false;
+                voteOpen = false;
+                c.board.closeSeatMenu();
+                rebuildWidgets();
+            } else {
+                minecraft.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+            }
+        } else if (c.page == SEAT) leave();
         else back();
     }
 
@@ -829,14 +1046,66 @@ final class SalasasaScreen extends Screen {
             c.board.hover(mx, my, width, height);
             c.board.render(g, font, width, height);
             if (settingsOpen && !c.spectator) {
-                int pw = 204;
-                int ph = 114;
+                int pw = 264;
+                int ph = 138;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 g.fill(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff466273);
                 g.fill(px, py, px + pw, py + ph, 0xf0172530);
                 g.fill(px, py, px + pw, py + 2, 0xffffa63a);
-                g.drawString(font, "牌尺与视角设置", px + 8, py + 6, 0xffffd479, false);
+                g.drawString(font, "对局与操作设置", px + 8, py + 6, 0xffffd479, false);
+            } else if (!c.spectator && c.tools.mayVote() && (voteOpen || c.tools.isVoteActive())) {
+                int vw = 196;
+                String vPhase = str(c.tools.vote, "phase", "idle");
+                String vKind = str(c.tools.vote, "vote_type", "");
+                int vh = (vPhase.equals("voting") || vPhase.equals("resume_voting") || vPhase.equals("paused")) ? 56 : 46;
+                int vx = Math.max(6, width - vw - 6);
+                int vy = 28;
+                g.fill(vx - 1, vy - 1, vx + vw + 1, vy + vh + 1, 0xff466273);
+                g.fill(vx, vy, vx + vw, vy + vh, 0xf0172530);
+                g.fill(vx, vy, vx + vw, vy + 2, 0xffffa63a);
+                int sec = c.tools.voteRemainingSeconds();
+                String vTitle = switch (vPhase) {
+                    case "voting" -> ("end".equals(vKind) ? "投票结束游戏" : "投票暂停对局") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "resume_voting" -> "投票恢复对局" + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "paused" -> "对局已暂停" + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "end_countdown" -> "即将结束对局" + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "resume_countdown" -> "即将恢复对局" + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "rejected" -> "投票未通过";
+                    default -> c.online ? "发起对局投票" : "本地对局投票";
+                };
+                g.drawString(font, vTitle, vx + 8, vy + 6, 0xffffd479, false);
+                if (vPhase.equals("voting") || vPhase.equals("resume_voting")) {
+                    g.drawString(font, "请选择是否同意本次投票", vx + 8, vy + 18, 0xffd0e0dc, false);
+                }
+            }
+            int menuSeat = c.board.seatMenuOpen();
+            if (!c.spectator && menuSeat >= 0 && menuSeat < 4) {
+                var slot = c.board.scoreSlot(menuSeat, width, height);
+                int rows = 1 + (menuSeat != c.board.viewer ? 1 : 0) + (!c.online && c.board.isBotSeat(menuSeat) ? 1 : 0);
+                int mw = 96;
+                int mh = 18 + rows * 21 + 2;
+                int pmx = slot.x() + slot.width() + 4;
+                if (pmx + mw > width - 6) pmx = Math.max(6, slot.x() - mw - 4);
+                int pmy = Math.clamp(slot.y(), 28, height - 92);
+                g.fill(pmx - 1, pmy - 1, pmx + mw + 1, pmy + mh + 1, 0xff466273);
+                g.fill(pmx, pmy, pmx + mw, pmy + mh, 0xf2172530);
+                g.fill(pmx, pmy, pmx + mw, pmy + 2, 0xffffa63a);
+                g.drawString(font, font.plainSubstrByWidth(c.board.seatName(menuSeat), mw - 10), pmx + 5, pmy + 5, 0xffffd479, false);
+            }
+            if (!c.spectator && c.board.active && !c.board.finished()) {
+                g.drawString(font, "按下左Shift退出游戏", 6, height - 36, 0xcce4ede9, true);
+            }
+            if (leaveConfirmOpen) {
+                g.fill(0, 0, width, height, 0x77000000);
+                int mw = 196;
+                int mh = 72;
+                int modalX = (width - mw) / 2;
+                int modalY = (height - mh) / 2;
+                g.fill(modalX - 1, modalY - 1, modalX + mw + 1, modalY + mh + 1, 0xff5a7a8c);
+                g.fill(modalX, modalY, modalX + mw, modalY + mh, 0xf2172530);
+                g.fill(modalX, modalY, modalX + mw, modalY + 2, 0xffffa63a);
+                g.drawCenteredString(font, "确定要离开座位吗？", modalX + mw / 2, modalY + 18, 0xfff3eee4);
             }
         } else {
             var style = seatStyle();

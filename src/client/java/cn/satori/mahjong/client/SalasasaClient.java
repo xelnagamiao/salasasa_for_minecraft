@@ -220,6 +220,13 @@ final class SalasasaClient {
         mc.setScreen(new SalasasaScreen(this));
     }
 
+    void openLeaveConfirm() {
+        page = Page.GAME;
+        var screen = new SalasasaScreen(this);
+        screen.openLeaveConfirm();
+        mc.setScreen(screen);
+    }
+
     void update() {
         if (mc.screen instanceof SalasasaScreen screen) screen.refresh();
         else if (tools.visible()) tools.refresh();
@@ -723,6 +730,25 @@ final class SalasasaClient {
 
     void tick() {
         tools.tick();
+        if (mc.player != null && mc.level != null && !mc.player.isPassenger() && mc.screen == null
+                && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
+                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
+            var hitPos = hit.getBlockPos();
+            var hitState = mc.level.getBlockState(hitPos);
+            if (hitState.getBlock() instanceof cn.satori.mahjong.ChairBlock) {
+                var center = hitPos.relative(hitState.getValue(cn.satori.mahjong.ChairBlock.FACING), 2);
+                if (mc.level.getBlockEntity(center) instanceof TableBlockEntity table
+                        && !table.isOnlineProtected()
+                        && (!table.roomLabel().isEmpty() || WorldLocalBoards.forTable(table) != null)) {
+                    int chair = cn.satori.mahjong.TableSeating.direction(center, hitPos.getCenter());
+                    boolean hasBot = ((table.botSeats() >>> (chair * 4)) & 0xF) != 0;
+                    mc.player.displayClientMessage(
+                            net.minecraft.network.chat.Component.literal(
+                                    hasBot ? "§e右键：移除该座位机器人（空出座位）" : "§a右键：落座 ｜ §e潜行+右键：添加机器人"),
+                            true);
+                }
+            }
+        }
         if (pos == null) return;
         boolean present =
                 mc.player != null
@@ -736,6 +762,10 @@ final class SalasasaClient {
             board.tickQuickActions();
             dismountedTicks = 0;
             mounted=!spectator;
+            // Closing Minecraft's ESC PauseScreen returns directly to the match UI instead of hiding it.
+            if (!spectator && page == Page.GAME && board.active && !board.finished() && mc.screen == null) {
+                mc.setScreen(new SalasasaScreen(this));
+            }
             if(!spectator && seatStateReceived && !triedSeatAccount && !editingAccount) {
                 triedSeatAccount=true;
                 if(userId==0 && !pending) {

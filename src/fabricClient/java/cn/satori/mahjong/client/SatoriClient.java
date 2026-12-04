@@ -66,6 +66,20 @@ public final class SatoriClient implements ClientModInitializer {
                     if (json.has("salasasa")) SalasasaClient.INSTANCE.accept(packet, json);
                 });
         EntityRendererRegistry.register(SatoriMahjong.seatEntityType(), NoopRenderer::new);
+        ClientTickEvents.START_CLIENT_TICK.register(
+                client -> {
+                    var session = SalasasaClient.INSTANCE;
+                    if (client.player != null
+                            && client.screen == null
+                            && client.player.getVehicle() instanceof TableSeatEntity seat
+                            && seat.center().equals(session.pos)
+                            && session.board.active
+                            && !session.spectator
+                            && client.options.keyShift.isDown()) {
+                        client.options.keyShift.setDown(false);
+                        session.openLeaveConfirm();
+                    }
+                });
         ClientTickEvents.END_CLIENT_TICK.register(
                 client -> {
                     SalasasaClient.INSTANCE.tick();

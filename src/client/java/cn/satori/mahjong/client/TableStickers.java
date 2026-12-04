@@ -17,6 +17,10 @@ final class TableStickers {
         sent = 0;
     }
 
+    void clearSeat(int seat) {
+        if (seat >= 0 && seat < 4) stickers[seat] = 0;
+    }
+
     void show(int seat, int sticker) {
         if (seat < 0 || seat >= 4 || sticker == 0) return;
         stickers[seat] = sticker;

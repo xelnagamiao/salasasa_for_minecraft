@@ -87,7 +87,7 @@ final class WorldLocalBoards {
                 int code = hand.get(i);
                 int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = blank white tile for competitive masking
                 boolean drawn = draw && i == hand.size() - 1;
-                // In casual mode reveal hands openly (lying face-up or clearly readable); in competitive stand blank tiles.
+                // Stand hand tiles upright in both casual (faces visible) and competitive (blank white tiles) modes.
                 list.add(TableLayout.handTile(
                         "world-hand-" + seat + "-" + i,
                         seat,
@@ -95,7 +95,7 @@ final class WorldLocalBoards {
                         i,
                         1,
                         drawn,
-                        casual));
+                        false));
             }
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
@@ -106,7 +106,7 @@ final class WorldLocalBoards {
             float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < river.size(); i++) {
                 list.add(TableLayout.tile(
-                        "world-river-" + seat + "-" + i,
+                        "river-" + seat + "-" + i,
                         seat,
                         PlayBoard.face(river.get(i)),
                         (i % 6 - 2.5f) * pitch,

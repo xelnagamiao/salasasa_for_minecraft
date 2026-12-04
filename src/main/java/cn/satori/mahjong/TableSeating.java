@@ -75,19 +75,27 @@ public final class TableSeating {
         for (int seat = 0; seat < 4; seat++) {
             BlockPos pos = chair(center, seat);
             var state = level.getBlockState(pos);
+            var above = level.getBlockState(pos.above());
             if (!level.hasChunkAt(pos)
-                    || !level.getBlockState(pos.above()).isAir()
+                    || !(above.isAir() || above.canBeReplaced())
                     || !(state.isAir()
+                            || state.canBeReplaced()
                             || state.is(SatoriMahjong.chair())
                                     && state.getValue(ChairBlock.FACING)
                                             == outward(seat).getOpposite())) return false;
         }
-        for (int seat = 0; seat < 4; seat++)
+        for (int seat = 0; seat < 4; seat++) {
+            BlockPos pos = chair(center, seat);
+            var above = level.getBlockState(pos.above());
+            if (!above.isAir() && above.canBeReplaced()) {
+                level.setBlockAndUpdate(pos.above(), net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            }
             level.setBlockAndUpdate(
-                    chair(center, seat),
+                    pos,
                     SatoriMahjong.chair()
                             .defaultBlockState()
                             .setValue(ChairBlock.FACING, outward(seat).getOpposite()));
+        }
         return true;
     }
 

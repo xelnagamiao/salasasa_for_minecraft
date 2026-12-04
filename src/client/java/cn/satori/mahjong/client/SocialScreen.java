@@ -106,16 +106,23 @@ final class SocialScreen extends Screen {
         left = (width - span) / 2;
         top = Math.max(5, (height - Math.min(height - 10, 320)) / 2);
         bottom = Math.min(height - 5, top + 320);
-        if (s.page == Page.FRIENDS) friends();
-        else profile();
-        button(tr("back"), left, bottom - 21, 52, this::onClose, true);
-        button(tr("refresh"), left + 55, bottom - 21, 55, s::retry, true);
+        if (s.page == Page.FRIENDS) {
+            friends();
+            button(tr("back"), left, bottom - 21, 52, this::onClose, true);
+            button(tr("refresh"), left + 55, bottom - 21, 55, s::retry, true);
+        } else {
+            profile();
+        }
+    }
+
+    private int listBottom() {
+        return s.page == Page.PROFILE ? bottom - 10 : bottom - 39;
     }
 
     private void list(int y, int rh, int count) {
         start = y;
         rowHeight = rh;
-        capacity = Math.max(1, (bottom - 39 - y) / rh);
+        capacity = Math.max(1, (listBottom() - y) / rh);
         total = count;
         s.offset = Math.clamp(s.offset, 0, Math.max(0, total - capacity));
     }
@@ -268,11 +275,14 @@ final class SocialScreen extends Screen {
 
     private void profile() {
         int y = top + 41;
+        int backW = 52;
+        int copyW = 65;
+        button(tr("back"), left + span - backW, top + 3, backW, this::onClose, true);
         button(
                 tr("copy_uid"),
-                left + span - 65,
+                left + span - backW - 4 - copyW,
                 top + 3,
-                65,
+                copyW,
                 () -> {
                     s.c.mc.keyboardHandler.setClipboard(Integer.toString(s.t.profileUid));
                     s.notice = tr("copied");
@@ -605,7 +615,7 @@ final class SocialScreen extends Screen {
             return true;
         }
         if (total > capacity && button == 0 && mx >= left + span - 4 && mx <= left + span + 5
-                && my >= start && my <= bottom - 39) {
+                && my >= start && my <= listBottom()) {
             draggingBar = true;
             dragBar(my);
             return true;
@@ -632,7 +642,7 @@ final class SocialScreen extends Screen {
     }
 
     private void dragBar(double my) {
-        int h = Math.max(1, bottom - 39 - start);
+        int h = Math.max(1, listBottom() - start);
         int maxOff = Math.max(0, total - capacity);
         int next = Math.clamp((int) Math.round((my - start) * maxOff / h), 0, maxOff);
         if (next != s.offset) {
@@ -873,7 +883,7 @@ final class SocialScreen extends Screen {
         if (twoColumn) {
             int colW = (span - 10) / 2;
             int midX = left + colW + 4;
-            g.fill(midX, start, midX + 1, Math.min(bottom - 39, start + Math.min(capacity, total - first) * rowHeight), 0x4458747d);
+            g.fill(midX, start, midX + 1, Math.min(listBottom(), start + Math.min(capacity, total - first) * rowHeight), 0x4458747d);
             for (int row = first; row < Math.min(total, first + capacity); row++) {
                 int y = start + (row - first) * rowHeight;
                 if (row % 2 == 0) g.fill(left, y, left + span - 4, y + rowHeight - 1, 0x16ffffff);
@@ -896,9 +906,9 @@ final class SocialScreen extends Screen {
                 text(g, r.right(), left + span - rightW - 4, y, rightW + 1, r.color());
             }
         }
-        if (!s.notice.isEmpty()) text(g, s.notice, left + 2, bottom - 35, span - 12, GOLD);
+        if (!s.notice.isEmpty()) text(g, s.notice, left + 2, s.page == Page.PROFILE ? top + 24 : bottom - 35, span - 140, GOLD);
         if (total > capacity) {
-            int h = (bottom - 39 - start);
+            int h = (listBottom() - start);
             int thumb = Math.max(8, h * capacity / total),
                     y = start + (h - thumb) * s.offset / Math.max(1, total - capacity);
             g.fill(left + span - 2, start, left + span + 2, start + h, 0xff2b3e46);

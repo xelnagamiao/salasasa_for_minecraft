@@ -977,7 +977,7 @@
   "salasasa.ui.on_label": "开启",
   "salasasa.ui.start_match": "开始对局",
   "salasasa.ui.allow_friends_to_request_spectating": "开放本席给平台好友申请观战",
-  "salasasa.ui.forced_pass": "强制跳过",
+  "salasasa.ui.forced_pass": "放弃",
   "salasasa.ui.a_platform_player_occupies_this_seat": "当前座位已由平台玩家占用",
   "salasasa.ui.current_host": "当前房主",
   "salasasa.ui.the_table_cannot_transfer_the_local_host_right_now": "当前牌桌不能转让本地房主",

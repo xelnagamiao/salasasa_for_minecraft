@@ -54,6 +54,16 @@ final class TableTools {
         return c.board.active && !c.spectator && ledger.custom() && !c.board.finished();
     }
 
+    boolean isVoteActive() {
+        String phase = str(vote, "phase", "idle");
+        return !phase.isEmpty() && !"idle".equals(phase);
+    }
+
+    int voteRemainingSeconds() {
+        if (voteEnds <= 0) return 0;
+        return (int) Math.max(0, (voteEnds - System.nanoTime() + 999_999_999L) / 1_000_000_000L);
+    }
+
     void openGameTab(Tab tab) {
         if (!c.board.active || tab == Tab.VOTE && !mayVote()) return;
         var screen = new TableToolsScreen(this, tab);
@@ -68,7 +78,7 @@ final class TableTools {
     void refresh() {
         if (c.mc.screen instanceof TableToolsScreen screen) screen.refresh();
         if (c.mc.screen instanceof SocialScreen screen) screen.refresh();
-        if (c.mc.screen instanceof SalasasaScreen screen && c.page == Page.ROOMS) screen.refresh();
+        if (c.mc.screen instanceof SalasasaScreen screen && (c.page == Page.ROOMS || c.page == Page.GAME)) screen.refresh();
     }
 
     void clearSession() {

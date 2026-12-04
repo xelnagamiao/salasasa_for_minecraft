@@ -176,6 +176,22 @@ public final class TableSession implements AutoCloseable {
             return false;
         }
         if (engine != null && !Objects.equals(matchSeats.get(p.getUUID()), seat)) {
+            if (!bots.containsKey(seat) && occupant == null) {
+                // Seat is open (e.g. a bot was kicked or a player left) -> allow human to sit & take over mid-match!
+                UUID oldId = null;
+                for (var entry : matchSeats.entrySet()) {
+                    if (entry.getValue() == seat) {
+                        oldId = entry.getKey();
+                        break;
+                    }
+                }
+                if (oldId != null) {
+                    matchSeats.remove(oldId);
+                    matchSeats.put(p.getUUID(), seat);
+                    engine.humanTakeOver(oldId, p.getUUID(), p.getGameProfile().getName());
+                    return true;
+                }
+            }
             requestWatch(p, seat);
             return false;
         }
@@ -714,6 +730,20 @@ public final class TableSession implements AutoCloseable {
                     engine.shareOwnSeat(id, j.has("enabled") && j.get("enabled").getAsBoolean());
                 return;
             }
+            case "kickLocalBot" -> {
+                if (engine == null) return;
+                String targetName = j.has("name") ? j.get("name").getAsString() : "";
+                Integer targetChair = null;
+                for (var entry : bots.entrySet()) {
+                    if (entry.getValue().name().equals(targetName)) {
+                        targetChair = entry.getKey();
+                        break;
+                    }
+                }
+                if (targetChair == null) return;
+                kickBotAtChair(p, targetChair);
+                return;
+            }
             default -> {
                 return;
             }
@@ -862,7 +892,10 @@ public final class TableSession implements AutoCloseable {
         var seatedPlayers = new HashSet<>(seated().values());
         var center = table.getBlockPos().getCenter();
         for (ServerPlayer player : level.players()) {
-            if (seatedPlayers.contains(player)) continue;
+            if (seatedPlayers.contains(player)) {
+                nearbyViewVersions.remove(player.getUUID());
+                continue;
+            }
             if (player.distanceToSqr(center) > 64.0 * 64.0) {
                 if (nearbyViewVersions.remove(player.getUUID()) != null) {
                     send(player, "worldViewClear", JsonNull.INSTANCE, false);
@@ -933,6 +966,64 @@ public final class TableSession implements AutoCloseable {
                     if (p != null) send(p, "notice", e, false);
                 }
             }
+        }
+    }
+
+    /**
+     * Outside-table chair interaction: right-clicking a bot chair removes the bot;
+     * shift+right-clicking an empty chair adds a bot (works in local waiting room AND live local match!).
+     */
+    public static boolean tryToggleChairBot(TableBlockEntity table, ServerPlayer player, int chair) {
+        if (table == null || player == null || player.isPassenger()) return false;
+        var session = table.session;
+        if (session == null || session.mixed.published() || session.mixed.publishing()) return false;
+        if (!session.lobby.created() && session.engine == null) return false;
+        if (session.bots.containsKey(chair)) {
+            session.kickBotAtChair(player, chair);
+            return true;
+        }
+        if (player.isShiftKeyDown() && !session.seated().containsKey(chair)) {
+            session.addBotAtChair(player, chair);
+            return true;
+        }
+        return false;
+    }
+
+    private void kickBotAtChair(ServerPlayer actor, int chair) {
+        var removed = bots.remove(chair);
+        if (removed == null) return;
+        rosterRevision++;
+        if (engine != null) engine.kickBot(removed.id());
+        syncBots();
+        broadcast();
+        if (actor != null) {
+            actor.displayClientMessage(
+                    Component.literal("已移除机器人 " + removed.name() + "，右键空座即可落座接管"), true);
+        }
+    }
+
+    private void addBotAtChair(ServerPlayer actor, int chair) {
+        if (bots.containsKey(chair) || seated().containsKey(chair)) return;
+        var added = new Bot(UUID.randomUUID(), 3); // 高性能罗伯特
+        bots.put(chair, added);
+        rosterRevision++;
+        if (engine != null) {
+            UUID oldId = null;
+            for (var entry : matchSeats.entrySet()) {
+                if (entry.getValue() == chair) {
+                    oldId = entry.getKey();
+                    break;
+                }
+            }
+            if (oldId != null) matchSeats.remove(oldId);
+            matchSeats.put(added.id(), chair);
+            engine.addBotAtSeat(oldId, added.id(), added.name(), added.kind());
+        }
+        syncBots();
+        broadcast();
+        if (actor != null) {
+            actor.displayClientMessage(
+                    Component.literal("已在座位添加机器人 " + added.name()), true);
         }
     }
 

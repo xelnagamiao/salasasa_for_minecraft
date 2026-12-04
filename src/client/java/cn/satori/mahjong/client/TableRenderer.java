@@ -25,8 +25,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         List<TableScene.Tile> tiles = List.of();
         List<TableDice.Die> dice = List.of();
         boolean complete, lit, satoriTable;
-        float shutter, rotation, time;
-        boolean blink;
+        float shutter, rotation, time, indicatorPulse;
         List<Integer> robots = List.of();
         int botSeats;
         int lightCoords;
@@ -76,7 +75,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.walnutTexture = isSatori ? "rack_silver" : "walnut";
         state.brassTexture = isSatori ? "rack_sky" : "brass";
         state.time = (System.nanoTime() % 60_000_000_000L) / 1_000_000_000f;
-        state.blink = false;
+        state.indicatorPulse = 0f;
         state.center = null;
         state.shutter = 0;
         state.rotation = 0;
@@ -101,7 +100,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.tiles = observer.scene.sample(now);
             state.dice = observer.scene.dice(now);
             state.center = observer.scene.center(now);
-            state.blink = observer.scene.indicatorLit(now);
+            state.indicatorPulse = observer.scene.indicatorPulse(now);
             state.shutter = observer.scene.shutter(now);
             state.robots = observer.view.aiSeats();
             reaction(table, state, observer.scene, now, camera);
@@ -109,7 +108,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var salasasa = SalasasaClient.INSTANCE;
         if (table.getBlockPos().equals(salasasa.pos) && Minecraft.getInstance().screen != null)
             state.networkLabel = "";
-        if (salasasa.board.active && table.getBlockPos().equals(salasasa.pos)) {
+        if (salasasa.board.active && table.getBlockPos().equals(salasasa.pos) && (physicallySeated || salasasa.spectator)) {
             state.networkLabel = "";
             var scene = salasasa.board.scene();
             long now = scene.now();
@@ -121,16 +120,23 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                                     : -1);
             state.center = scene.center(now);
             state.shutter = scene.shutter(now);
-            state.blink = scene.indicatorLit(now);
+            state.indicatorPulse = scene.indicatorPulse(now);
             state.dice = salasasa.board.dice(now);
             state.rotation =
                     TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
+            String reactKey = salasasa.board.reactionDiscardKey();
+            if (reactKey != null) {
+                reactionKey(table, state, reactKey, camera);
+            } else {
+                reaction(table, state, scene, now, camera);
+            }
             return;
         }
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
             state.tiles = localWorld.tiles();
             state.center = localWorld.center();
+            state.indicatorPulse = 0.5f + 0.5f * (float) Math.cos(state.time * (2.0 * Math.PI / 1.4));
             state.rotation = 0f;
             return;
         }
@@ -148,7 +154,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                 && c.view.gameId.toString().equals(table.gameId())
                 && (c.hosted == null || c.seated())) {
             long now = c.scene.now();
-            state.blink = c.scene.indicatorLit(now);
+            state.indicatorPulse = c.scene.indicatorPulse(now);
             state.tiles = TableViewTiles.sample(c, table.getBlockPos(), camera, now);
             state.dice = c.scene.dice(now);
             state.shutter = c.scene.shutter(now);
@@ -212,7 +218,14 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.reaction = null;
         state.reactionEdges = List.of();
         if (!scene.reactionLit(now)) return;
-        String key = scene.reactionDiscard(now);
+        reactionKey(table, state, scene.reactionDiscard(now), camera);
+    }
+
+    private static void reactionKey(
+            TableBlockEntity table, State state, String key, Vec3 camera) {
+        state.reaction = null;
+        state.reactionEdges = List.of();
+        if (key == null || key.isEmpty()) return;
         for (var tile : state.tiles) {
             if (!tile.key().equals(key)) continue;
             var pos = table.getBlockPos();
@@ -263,21 +276,33 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             pose.pushPose();
             pose.translate(0, 1.92, 0);
             pose.mulPose(camOrientation);
-            pose.scale(-0.016f, -0.016f, 0.016f);
+            pose.scale(0.018f, -0.018f, 0.018f);
             Font font = mc.font;
             int lineY = 0;
             for (String line : state.networkLabel.split("\n")) {
                 var label = OnlineIndicator.tableLine(line, lineY == 0 && state.publicRoom);
+                float halfW = -font.width(label) / 2f;
                 font.drawInBatch(
                         label,
-                        -font.width(label) / 2f,
+                        halfW,
+                        lineY,
+                        0xffa4f7ea,
+                        false,
+                        pose.last().pose(),
+                        buffers,
+                        Font.DisplayMode.SEE_THROUGH,
+                        0x990a1821,
+                        15728880);
+                font.drawInBatch(
+                        label,
+                        halfW,
                         lineY,
                         0xffa4f7ea,
                         false,
                         pose.last().pose(),
                         buffers,
                         Font.DisplayMode.NORMAL,
-                        0x990a1821,
+                        0,
                         15728880);
                 lineY += 11;
             }
@@ -308,14 +333,16 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
         TableTilePass.collect(table.getBlockPos(), state.tiles, state.rotation, state.center);
         for (var die : state.dice) diceModel.submit(die, pose, buffers, state.lightCoords);
-        center.submit(state.center, pose, buffers, state.blink, state.satoriTable);
+        center.submit(state.center, pose, buffers, state.indicatorPulse, state.satoriTable);
         for (int seat : state.robots)
             robot.submit(seat, state.time, pose, buffers, state.lightCoords);
         if (state.selected != null)
             HandTileOutline.submit(state.selected, state.selectedEdges, pose, buffers);
-        if (state.reaction != null)
+        if (state.reaction != null) {
             HandTileOutline.submit(
                     state.reaction, state.reactionEdges, pose, buffers, 0xFFFFDF00, 3.5f);
+            ReactionTileAura.submit(state.reaction, state.time, pose, buffers);
+        }
         pose.popPose();
     }
 

@@ -30,7 +30,7 @@ final class TableCenterRenderer {
                             .setDepthTestState(RenderStateShard.LEQUAL_DEPTH_TEST)
                             .setWriteMaskState(RenderStateShard.COLOR_DEPTH_WRITE)
                             .createCompositeState(false));
-    void submit(TableCenter center, PoseStack pose, MultiBufferSource buffers, boolean blink, boolean satoriTable) {
+    void submit(TableCenter center, PoseStack pose, MultiBufferSource buffers, float indicatorPulse, boolean satoriTable) {
         float u = TableCenter.UNIT;
         rect(-218, -218, 218, 218, 1.042f, 0xFF22375C, pose, buffers);
         rect(-211, -211, 211, 211, 1.043f, 0xFF14233D, pose, buffers);
@@ -42,6 +42,8 @@ final class TableCenterRenderer {
             text(tr("salasasa.center.left", 0), 0, 34, 34, 0xFFCFE0F2, pose, buffers);
             return;
         }
+        float clampedPulse = Math.clamp(indicatorPulse, 0f, 1f);
+        int activeBarColor = lerpColor(0xFF6B5932, 0xFFFFD866, clampedPulse);
         for (int seat = 0; seat < 4; seat++) {
             var info = center.seats().get(seat);
             pose.pushPose();
@@ -62,7 +64,7 @@ final class TableCenterRenderer {
                     100,
                     130,
                     1.048f,
-                    info.active() && blink ? 0xFFFFCF54 : 0xFF344357,
+                    info.active() ? activeBarColor : 0xFF344357,
                     pose,
                     buffers);
             score(info.score(), TableCenter.SCORE_RADIUS / u, 0xFFEEF2F7, pose, buffers);
@@ -114,6 +116,13 @@ final class TableCenterRenderer {
                 pose,
                 buffers);
         pose.popPose();
+    }
+
+    private static int lerpColor(int a, int b, float t) {
+        int r = Math.round(((a >>> 16) & 0xFF) + (((b >>> 16) & 0xFF) - ((a >>> 16) & 0xFF)) * t);
+        int g = Math.round(((a >>> 8) & 0xFF) + (((b >>> 8) & 0xFF) - ((a >>> 8) & 0xFF)) * t);
+        int bl = Math.round((a & 0xFF) + ((b & 0xFF) - (a & 0xFF)) * t);
+        return 0xFF000000 | (r << 16) | (g << 8) | bl;
     }
 
     private static String wind(int value) {

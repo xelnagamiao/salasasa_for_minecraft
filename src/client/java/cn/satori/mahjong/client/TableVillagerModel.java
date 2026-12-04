@@ -143,15 +143,15 @@ final class TableVillagerModel {
         pose.mulPose(Axis.YP.rotationDegrees(-chair * 90f));
         pose.translate(0.0, 1.27, 2.06);
 
-        float nameY = 0.72f;
+        float nameY = 0.62f;
         if (tier == 3) {
             int variant = Math.floorMod(chair, 3);
             if (variant == 0) {
                 submitVillagerLike(WITCH_TEX, null, wHead, wBody, wArms, wLeftLeg, wRightLeg, chair, time, pose, buffers, light, 0.84f);
-                nameY = 1.02f;
+                nameY = 0.92f;
             } else if (variant == 1) {
                 submitHumanoid(ENDERMAN_TEX, eHead, eBody, eLeftArm, eRightArm, eLeftLeg, eRightLeg, chair, time, pose, buffers, light, 0.88f);
-                nameY = 0.86f;
+                nameY = 0.76f;
             } else {
                 submitVillagerLike(TRADER_TEX, null, vHead, vBody, vArms, vLeftLeg, vRightLeg, chair, time, pose, buffers, light, 0.84f);
             }
@@ -166,17 +166,20 @@ final class TableVillagerModel {
             }
         }
 
-        // Floating ID nameplate above the bot's head, billboarded toward camera
+        // Floating ID nameplate above the bot's head, billboarded toward camera (MC 1.21.1 positive-X scale)
         pose.pushPose();
         pose.translate(0.0, nameY, 0.0);
         pose.mulPose(Axis.YP.rotationDegrees(chair * 90f));
         pose.mulPose(cameraOrientation);
-        pose.scale(-0.018f, -0.018f, 0.018f);
+        pose.scale(0.015f, -0.015f, 0.015f);
         Font font = Minecraft.getInstance().font;
         Component label = Component.literal(tierLabel(tier));
+        float halfW = -font.width(label) / 2f;
         int color = tier == 3 ? 0xffffd479 : tier == 2 ? 0xff9ee8ff : 0xffe4ede9;
-        font.drawInBatch(label, -font.width(label) / 2f, 0, color, false,
-                pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0x990a1821, 15728880);
+        font.drawInBatch(label, halfW, 0, color, false,
+                pose.last().pose(), buffers, Font.DisplayMode.SEE_THROUGH, 0x990a1821, 15728880);
+        font.drawInBatch(label, halfW, 0, color, false,
+                pose.last().pose(), buffers, Font.DisplayMode.NORMAL, 0, 15728880);
         pose.popPose();
 
         pose.popPose();

@@ -36,7 +36,7 @@ class TableContactSoundTest {
         assertEquals((origin.x() + drawn.x()) / 2, middle.x(), .00001f);
         assertEquals((origin.y() + drawn.y()) / 2, middle.y(), .00001f);
         var contact =
-                motion.sample(motion.sounds().getFirst().at()).stream()
+                motion.sample(motion.sounds().getLast().at()).stream()
                         .filter(t -> t.key().equals(drawn.key()))
                         .findFirst()
                         .orElseThrow();

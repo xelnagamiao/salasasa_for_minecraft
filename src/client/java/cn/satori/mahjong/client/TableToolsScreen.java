@@ -265,7 +265,10 @@ final class TableToolsScreen extends Screen {
                 cast(tr("salasasa.ui.reject"), "refuse");
             }
             case "paused" -> cast(tr("salasasa.ui.vote_to_resume"), "resume");
-            case "idle" -> cast(tr("salasasa.ui.vote_to_pause"), "pause");
+            case "idle" -> {
+                if (c.online) cast(tr("salasasa.ui.vote_to_pause"), "pause");
+                cast("结束游戏", "end");
+            }
         }
     }
 

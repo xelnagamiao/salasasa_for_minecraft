@@ -112,6 +112,18 @@ public final class LocalRulesHost implements AutoCloseable {
         run(p, () -> match.connection(p, false));
     }
 
+    public void kickBot(UUID botId) {
+        run(null, () -> { if (match != null) match.kickBot(botId); });
+    }
+
+    public void addBotAtSeat(UUID oldId, UUID botId, String botName, int botKind) {
+        run(null, () -> { if (match != null) match.addBotAtSeat(oldId, botId, botName, botKind); });
+    }
+
+    public void humanTakeOver(UUID oldId, UUID humanId, String humanName) {
+        run(humanId, () -> { if (match != null) match.humanTakeOver(oldId, humanId, humanName); });
+    }
+
     public void close() {
         executor.shutdownNow();
     }

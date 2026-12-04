@@ -8,9 +8,14 @@ import java.util.*;
 
 /** Optional material hints use only tile faces in this client's authorized projection. */
 final class PlayHints {
-    static final int NONE = 0, GRAY = 1, DORA = 2, POINTER = 4, MATCH = 8;
+    static final int NONE = 0, GRAY = 1, DORA = 2, POINTER = 4, MATCH = 8, RED = 16, DIM = 32, REMOTE_HOVER = 64;
     private final Set<String> drawnDiscards = new HashSet<>();
     private final Set<Integer> doraFaces = new HashSet<>();
+    private final Set<String> tenhouBright = new HashSet<>();
+    private final Set<String> tenhouRed = new HashSet<>();
+    private final String[] remoteHovers = new String[4];
+    private boolean tenhouActive;
+    private int tenhouSeat = -1;
     private boolean pointerEnabled, doraEnabled, grayEnabled, red;
     private String hoveredTile;
     private int hoveredFace = -1;
@@ -23,6 +28,7 @@ final class PlayHints {
                         && "riichi".equals(SalasasaClient.str(game, "room_rule", ""));
         grayEnabled = flag(game, "show_moqie_hint", false);
         red = flag(game, "red_dora", true);
+        Arrays.fill(remoteHovers, null);
         hovering(null, -1);
         for (var entry : game.getAsJsonArray("players_info")) {
             var p = entry.getAsJsonObject();
@@ -84,15 +90,43 @@ final class PlayHints {
                 };
     }
 
+    void tenhouState(boolean active, int seat, Collection<String> brightKeys, Collection<String> redKeys) {
+        tenhouActive = active;
+        tenhouSeat = seat;
+        tenhouBright.clear();
+        tenhouRed.clear();
+        if (active) {
+            if (brightKeys != null) tenhouBright.addAll(brightKeys);
+            if (redKeys != null) tenhouRed.addAll(redKeys);
+        }
+    }
+
+    void remoteHover(int seat, String key) {
+        if (seat >= 0 && seat < remoteHovers.length) remoteHovers[seat] = key;
+    }
+
     int style(Tile tile) {
         int face = tile.face();
-        if (face < 0 || face == 37) return NONE;
-        int hint = grayEnabled && drawnDiscards.contains(tile.key()) ? GRAY : 0;
+        int hint = 0;
+        int seat = tile.seat();
+        if (seat >= 0 && seat < remoteHovers.length && tile.key().equals(remoteHovers[seat])) {
+            hint |= REMOTE_HOVER;
+        }
+        if (face < 0 || face == 37) return hint;
+        if (grayEnabled && drawnDiscards.contains(tile.key())) hint |= GRAY;
         int normalized = normalizedFace(face);
         if (!tile.key().startsWith("wall-") && doraEnabled && (doraFaces.contains(normalized) || red && face >= 34 && face <= 36))
             hint |= DORA;
+        if (tenhouActive && seat == tenhouSeat && tile.key().startsWith("hand-")) {
+            if (tenhouRed.contains(tile.key())) hint |= RED;
+            else if (!tenhouBright.contains(tile.key())) hint |= DIM;
+            return hint;
+        }
         if (tile.key().equals(hoveredTile)) hint |= POINTER;
-        else if (pointerEnabled && hoveredFace == normalized) hint |= MATCH;
+        else if (pointerEnabled
+                && hoveredFace == normalized
+                && !(tile.key().startsWith("hand-") && hoveredTile != null && hoveredTile.startsWith("hand-")))
+            hint |= MATCH;
         return hint;
     }
 }

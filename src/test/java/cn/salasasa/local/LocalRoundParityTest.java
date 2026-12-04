@@ -230,6 +230,7 @@ class LocalRoundParityTest {
         var hidden = List.of(2, 0, 2, 0, 2, 0, 2, 0);
         game.activity(0, "angang", obj("combination_mask", mask));
         for (var event : events) {
+            if (!"packet".equals(str(event, "event", ""))) continue;
             var data = event.getAsJsonObject("packet").getAsJsonObject("do_action_info");
             assertEquals(
                     str(event, "player", "").equals(owner.id.toString()) ? mask : hidden,

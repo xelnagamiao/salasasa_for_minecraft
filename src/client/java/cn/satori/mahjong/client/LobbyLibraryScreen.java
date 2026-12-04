@@ -241,6 +241,22 @@ final class LobbyLibraryScreen extends Screen {
   }
 
   @Override
+  public boolean mouseClicked(double mx, double my, int button) {
+    if (super.mouseClicked(mx, my, button)) return true;
+    if (library.table != null && !viewpointsOpen) {
+      if (button == 0) {
+        navigate(0, 1);
+        return true;
+      }
+      if (button == 1) {
+        navigate(0, -1);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  @Override
   public boolean keyPressed(int key, int scanCode, int modifiers) {
     if (library.table != null) {
       if (viewpointsOpen && key == GLFW.GLFW_KEY_ESCAPE) {
@@ -253,8 +269,9 @@ final class LobbyLibraryScreen extends Screen {
           library.togglePlay();
           return true;
         }
-        if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT) {
-          int sign = key == GLFW.GLFW_KEY_RIGHT ? 1 : -1;
+        if (key == GLFW.GLFW_KEY_LEFT || key == GLFW.GLFW_KEY_RIGHT
+            || key == GLFW.GLFW_KEY_A || key == GLFW.GLFW_KEY_D) {
+          int sign = (key == GLFW.GLFW_KEY_RIGHT || key == GLFW.GLFW_KEY_D) ? 1 : -1;
           boolean shift = (modifiers & GLFW.GLFW_MOD_SHIFT) != 0;
           navigate(shift ? sign : 0, shift ? 0 : sign);
           return true;

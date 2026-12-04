@@ -181,6 +181,9 @@ final class TableTileInstances implements AutoCloseable {
                 if ((tileHint & 2) != 0) rgb = mix(rgb, vec3(1.0, 0.76, 0.30), 0.25);
                 if ((tileHint & 8) != 0) rgb = mix(rgb, vec3(0.25, 0.77, 1.0), 0.18);
                 if ((tileHint & 4) != 0) rgb = mix(rgb, vec3(0.25, 0.77, 1.0), 0.48);
+                if ((tileHint & 16) != 0) rgb = mix(rgb, vec3(1.0, 0.18, 0.18), 0.55);
+                if ((tileHint & 32) != 0) rgb = rgb * 0.46;
+                if ((tileHint & 64) != 0) rgb = mix(rgb, vec3(0.16, 0.52, 1.0), 0.58);
                 fragColor = vec4(rgb, color.a);
             }
             """;

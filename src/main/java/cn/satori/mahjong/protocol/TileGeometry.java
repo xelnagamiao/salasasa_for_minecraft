@@ -48,7 +48,7 @@ public final class TileGeometry {
     }
 
     public static float scale(String key) {
-        return (key.startsWith("river-") || key.startsWith("flower-"))
+        return (key.startsWith("river-") || key.startsWith("world-river-") || key.startsWith("flower-"))
                 ? RIVER_SCALE
                 : key.startsWith("wall-") ? WALL_SCALE : 1;
     }

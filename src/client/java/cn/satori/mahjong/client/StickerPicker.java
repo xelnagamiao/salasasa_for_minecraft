@@ -24,15 +24,36 @@ final class StickerPicker {
             return;
         }
         String label = Component.translatable("salasasa.sticker.open").getString();
-        int span = Minecraft.getInstance().font.width(label) + 16;
-        anchor = screen.button(label, screen.width - span - 6, 42, span, () -> {
-            open = !open;
-            screen.refresh();
-            restoreFocus(screen);
-        });
+        // Compact slim vertical 2-character button: "表" on top, "情" below
+        int btnW = 16;
+        int btnH = 26;
+        int anchorY = Math.max(58, screen.height - 101);
+        var verticalBtn = new Button(screen.width - btnW - 5, anchorY, btnW, btnH,
+                Component.literal(label), b -> {
+                    open = !open;
+                    screen.refresh();
+                    restoreFocus(screen);
+                }, narration -> narration.get()) {
+            @Override
+            protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
+                g.blitSprite(SalasasaScreen.BUTTON_SPRITES.get(this.active, this.isHoveredOrFocused()),
+                        getX(), getY(), getWidth(), getHeight());
+                var font = Minecraft.getInstance().font;
+                int color = isHoveredOrFocused() ? 0xffffe29c : 0xffffffff;
+                if (label.length() >= 2) {
+                    g.drawCenteredString(font, label.substring(0, 1), getX() + getWidth() / 2, getY() + 3, color);
+                    g.drawCenteredString(font, label.substring(1, 2), getX() + getWidth() / 2, getY() + 14, color);
+                } else {
+                    g.drawCenteredString(font, label, getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, color);
+                }
+            }
+        };
+        verticalBtn.setTooltip(Tooltip.create(Component.literal(label)));
+        anchor = screen.widget(verticalBtn);
         if (!open) return;
-        int cell = Math.min(28, Math.max(18, (screen.height - anchor.getBottom() - 4) / 3));
-        int x = screen.width - 6 - cell * 3, y = anchor.getBottom() + 2;
+        int cell = Math.min(28, Math.max(18, (anchor.getY() - 8) / 3));
+        int x = screen.width - 6 - cell * 3;
+        int y = Math.max(4, anchor.getY() - 2 - cell * 3);
         for (int i = 0; i < items.length; i++) {
             int number = i + 1;
             var title = Component.translatable("salasasa.sticker.choose", number);

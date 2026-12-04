@@ -21,7 +21,7 @@ public final class TableLighting {
 
     public static void refresh(Level level, BlockPos center) {
         var state = level.getBlockState(center);
-        if (!state.is(SatoriMahjong.table()) || state.getValue(TableBlock.PART) != 4) return;
+        if (!(state.getBlock() instanceof TableBlock) || state.getValue(TableBlock.PART) != 4) return;
         set(level, center, TableBlock.complete(level, center));
     }
 
@@ -35,7 +35,7 @@ public final class TableLighting {
                 BlockPos pos = center.offset(x, 0, z);
                 if (!level.hasChunkAt(pos)) continue;
                 var state = level.getBlockState(pos);
-                if (state.is(SatoriMahjong.table()) && state.getValue(TableBlock.LIT) != lit)
+                if (state.getBlock() instanceof TableBlock && state.getValue(TableBlock.LIT) != lit)
                     level.setBlock(pos, state.setValue(TableBlock.LIT, lit), 3);
             }
     }

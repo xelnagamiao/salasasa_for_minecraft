@@ -7,9 +7,10 @@ import com.google.gson.*;
 import java.util.*;
 
 final class TablePlayer {
-    final UUID id;
-    final int uid, bot;
-    final String name;
+    UUID id;
+    final int uid;
+    int bot;
+    String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
     boolean disconnected,
             hosted,

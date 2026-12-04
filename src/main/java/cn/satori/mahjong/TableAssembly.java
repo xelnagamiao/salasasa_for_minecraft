@@ -42,7 +42,8 @@ public final class TableAssembly {
                     || level.isOutsideBuildHeight(pos.above())
                     || !level.getWorldBorder().isWithinBounds(pos)
                     || !level.getBlockState(pos).canBeReplaced(context)
-                    || !level.getBlockState(pos.above()).isAir()
+                    || !(level.getBlockState(pos.above()).isAir()
+                            || level.getBlockState(pos.above()).canBeReplaced(context))
                     || !level.isUnobstructed(
                             occupied, pos, net.minecraft.world.phys.shapes.CollisionContext.empty())
                     || context.getPlayer() != null
