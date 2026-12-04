@@ -33,6 +33,15 @@ final class TileOrigins {
             if (tile.key().startsWith("river-")) {
                 JsonObject event = event(events, tile.seat(), Set.of("dahai"));
                 if (event != null) put(tile, discarded(tile, event));
+            } else if (tile.key().startsWith("flower-")) {
+                JsonObject event = event(events, tile.seat(), Set.of("buhua"));
+                if (event != null) {
+                    Tile drawn = null;
+                    if (event.has("from_drawn") && event.get("from_drawn").getAsBoolean())
+                        drawn = before.stream().filter(t -> t.key().equals("hand-" + tile.seat() + "-drawn")
+                                && !used.contains(t.key())).findFirst().orElse(null);
+                    put(tile, drawn != null ? drawn : matchingHand(tile));
+                }
             } else if (tile.key().startsWith("meld-")) {
                 JsonObject event =
                         event(
@@ -73,6 +82,16 @@ final class TileOrigins {
         }
         for (Tile tile : after) {
             if (!tile.key().startsWith("hand-")) continue;
+            JsonObject win = event(events, tile.seat(), Set.of("hora", "hu"));
+            if (win != null && win.has("hand_key") && tile.key().equals(win.get("hand_key").getAsString()))
+                put(tile, claimedRiver(tile, win.get("target").getAsInt()));
+            JsonObject draw = wall == null ? null : event(events, tile.seat(), Set.of("tsumo"));
+            if (draw != null && draw.has("hand_key") && tile.key().equals(draw.get("hand_key").getAsString()))
+                put(tile, wallOrigin(wall, tile.seat()));
+        }
+        for (Tile tile : after) {
+            if (!tile.key().startsWith("hand-")) continue;
+            if (origins.containsKey(tile.key())) continue;
             Tile same =
                     before.stream()
                             .filter(
@@ -87,7 +106,8 @@ final class TileOrigins {
             // A projected draw can have the same masked face and key as the previous draw.
             // Only the new drawn hand tile may claim the disappearing wall slot.
             boolean useWall = projected ? tile.key().endsWith("-drawn") : origin == null;
-            if (useWall && wall != null && event(events, tile.seat(), Set.of("tsumo")) != null) {
+            JsonObject draw = event(events, tile.seat(), Set.of("tsumo"));
+            if (useWall && wall != null && draw != null && !draw.has("hand_key")) {
                 String key = "wall-" + wall.drawnSlot(tile.seat());
                 origin =
                         before.stream()
@@ -97,8 +117,29 @@ final class TileOrigins {
                 if(origin == null && !wall.counted)
                     throw new IllegalArgumentException("missing_draw_origin:" + key);
             }
+            if (origin == null) {
+                JsonObject winEv = event(events, tile.seat(), Set.of("hora", "hu"));
+                if (winEv != null && !winEv.has("hand_key") && winEv.has("target")) {
+                    int fromSeat = winEv.get("target").getAsInt();
+                    if (fromSeat >= 0 && fromSeat != tile.seat()) {
+                        origin = claimedRiver(tile, fromSeat);
+                    }
+                }
+            }
             put(tile, origin);
         }
+    }
+
+    private Tile claimedRiver(Tile tile, int fromSeat) {
+        return before.stream().filter(t -> t.key().startsWith("river-" + fromSeat + "-")
+                && !afterKeys.contains(t.key()) && !used.contains(t.key()) && t.face() == tile.face())
+                .reduce((a, b) -> b).orElse(null);
+    }
+
+    private Tile wallOrigin(TableWall wall, int seat) {
+        String key = "wall-" + wall.drawnSlot(seat);
+        return before.stream().filter(t -> t.key().equals(key) && !used.contains(t.key()))
+                .findFirst().orElse(null);
     }
 
     private void put(Tile tile, Tile origin) {

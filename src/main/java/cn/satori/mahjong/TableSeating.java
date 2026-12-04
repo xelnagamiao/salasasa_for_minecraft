@@ -112,8 +112,11 @@ public final class TableSeating {
         }
         var table = (TableBlockEntity) level.getBlockEntity(center);
         if (!table.isSatoriTable()) {
-            Integer existingMatchSeat = table.session.matchSeatOf(player.getUUID());
-            if (existingMatchSeat != null) seat = existingMatchSeat;
+            // Only allow sitting on an empty chair (or own seat); clicking a bot chair never redirects to another seat.
+            if (table.session.hasBotAtChair(seat)) {
+                TableSession.tryToggleChairBot(table, player, seat);
+                return false;
+            }
             if (!table.session.allowsSeat(player, seat)) return false;
         }
         final int targetSeat = seat;

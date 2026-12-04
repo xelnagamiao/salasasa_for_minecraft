@@ -119,6 +119,56 @@ class LocalTacticalClaimsTest {
     }
 
     @Test
+    void kickingABotDuringAClaimPassesItsOfferAndRestoresTheExactSeat() throws Exception {
+        setup("advanced", 1, true);
+        hand(1, 14, 16, 29);
+        hand(2, 15, 15, 28);
+        discard();
+        var removed = table.seats.get(1);
+        var old = removed.id;
+        assertTrue(table.asks.containsKey(removed));
+        table.kickBot(old);
+        assertFalse(table.asks.containsKey(removed));
+        assertEquals("", removed.name);
+        var replacement = UUID.randomUUID();
+        table.addBotAtSeat(old, replacement, "牌效罗伯特", 2);
+        assertSame(removed, table.identities.get(replacement));
+        assertFalse(table.identities.containsKey(old));
+        assertEquals(1, table.seats.indexOf(removed));
+        assertEquals(2, removed.bot);
+        assertEquals(List.of(14, 16, 29), removed.hand);
+        reply(2, "pass");
+        until(() -> table.phase == LocalMatch.Phase.HAND);
+    }
+
+    @Test
+    void committedChiUsesTheDiscarderInTheEventAndInTheRejoinSnapshot() throws Exception {
+        setup("advanced", -1, false);
+        hand(1, 14, 16, 29);
+        discard();
+        reply(1, "chi_mid");
+        var caller = table.seats.get(1);
+        until(() -> !caller.melds.isEmpty());
+
+        var expected = List.of(1, 15, 0, 14, 0, 16);
+        assertEquals(expected, caller.melds.getFirst());
+        assertEquals(List.of(29), caller.hand);
+        assertTrue(table.seats.getFirst().river.isEmpty());
+        var claim = packets.stream().filter(e -> e.has("packet"))
+                .map(e -> e.getAsJsonObject("packet").getAsJsonObject("do_action_info"))
+                .filter(Objects::nonNull)
+                .filter(e -> e.has("combination_mask") && e.has("cut_from_player"))
+                .findFirst().orElseThrow();
+        assertEquals(0, claim.get("cut_from_player").getAsInt());
+        assertEquals(1, claim.get("action_player").getAsInt());
+        assertEquals(expected, ints(claim.getAsJsonArray("combination_mask")));
+
+        var players = table.snapshot(caller).getAsJsonObject("game_info").getAsJsonArray("players_info");
+        var masks = players.get(1).getAsJsonObject().getAsJsonArray("combination_mask");
+        assertEquals(expected, ints(masks.get(0).getAsJsonArray()));
+    }
+
+    @Test
     void ordinaryPassMayInterruptAChiAndAStillHigherWinnerMayLetItGo() throws Exception {
         setup("advanced", -1, true);
         hand(1, 13, 14, 29);

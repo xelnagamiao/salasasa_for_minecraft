@@ -139,7 +139,8 @@ final class WaitingRoomPanel {
             boolean mayEditSpeed = publicRoom
                     ? platformConnected && c.tools.host() && !flag(state, "platformPlaying") && !flag(c.room, "is_game_running")
                     : host && !locked;
-            String rawSpeed = str(publicRoom && platformConnected ? c.room : config, "bot_speed", "fast");
+            boolean platformSpeed = publicRoom && platformConnected;
+            String rawSpeed = str(platformSpeed ? c.room : config, "bot_speed", platformSpeed ? "fast" : "medium");
             String currentSpeed = SPEEDS.contains(rawSpeed) ? rawSpeed : "fast";
             int selectedIdx = SPEEDS.indexOf(currentSpeed);
             String currentName = Component.translatable("salasasa.speed." + currentSpeed).getString();

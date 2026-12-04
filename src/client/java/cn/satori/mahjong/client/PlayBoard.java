@@ -57,6 +57,9 @@ final class PlayBoard {
     private final LinkedHashSet<Integer> tenhouSelected = new LinkedHashSet<>();
     private int hoveredHandIndex = -1;
     private int lastSentHoverIndex = -1;
+    private String displayedHand = "";
+    private final BitSet readySeats = new BitSet(4);
+    private boolean waitingForReady;
     private int lastDiscardSeat = -1;
     private int dragStartIndex = -1;
     private double dragStartX, dragStartY;
@@ -88,10 +91,11 @@ final class PlayBoard {
     private static final class Seat {
         String name = "";
         int uid = -1, original = -1;
-        String displayName() { return PlatformText.playerName(uid, name); }
+        Integer localBotKind;
+        String displayName() { return PlatformText.playerName(localBotKind == null ? uid : localBotKind, name); }
         int score, missingSuit;
         int sortedPrefix;
-        boolean draw, stick, revealed, won, peida, manualOrder;
+        boolean draw, stick, revealed, won, peida, manualOrder, emptySeat;
         List<Integer> hand = new ArrayList<>(),
                 river = new ArrayList<>(),
                 flowers = new ArrayList<>();
@@ -130,11 +134,16 @@ final class PlayBoard {
         return out;
     }
 
-    String seatName(int i) { return i >= 0 && i < 4 ? seats[i].displayName() : ""; }
+    String seatName(int i) { return i >= 0 && i < 4 ? (seats[i].emptySeat ? "空位" : seats[i].displayName()) : ""; }
     int seatScore(int i) { return i >= 0 && i < 4 ? seats[i].score : 0; }
     int seatOriginalIndex(int i) { return i >= 0 && i < 4 ? seats[i].original : i; }
     int seatUid(int i) { return i >= 0 && i < 4 ? seats[i].uid : -1; }
-    boolean isBotSeat(int i) { return i >= 0 && i < 4 && (seats[i].uid <= 10 || seats[i].peida); }
+    boolean isEmptySeat(int i) { return i >= 0 && i < 4 && seats[i].emptySeat; }
+    boolean isBotSeat(int i) {
+        if (i < 0 || i >= 4 || seats[i].emptySeat) return false;
+        var seat = seats[i];
+        return seat.localBotKind == null ? seat.uid >= 0 && seat.uid <= 10 : seat.localBotKind >= 0;
+    }
     boolean isStickerMuted(int i) { return i >= 0 && i < 4 && mutedStickers[i]; }
     void toggleMuteSticker(int i) {
         if (i < 0 || i >= 4) return;
@@ -161,6 +170,17 @@ final class PlayBoard {
             }
         }
         return null;
+    }
+
+    int anyOtherRiverTile() {
+        if (lastDiscardSeat >= 0 && lastDiscardSeat < 4 && lastDiscardSeat != viewer
+                && !seats[lastDiscardSeat].river.isEmpty()) {
+            return seats[lastDiscardSeat].river.getLast();
+        }
+        for (int i = 0; i < 4; i++) {
+            if (i != viewer && !seats[i].river.isEmpty()) return seats[i].river.getLast();
+        }
+        return 0;
     }
     List<Integer> seatHand(int i) { return i >= 0 && i < 4 ? seats[i].hand : List.of(); }
     List<Integer> seatFlowers(int i) { return i >= 0 && i < 4 ? seats[i].flowers : List.of(); }
@@ -190,6 +210,10 @@ final class PlayBoard {
         choosingChi = false;
         tenhouSelected.clear();
         hoveredHandIndex = -1;
+        lastSentHoverIndex = -1;
+        lastDiscardSeat = -1;
+        readySeats.clear();
+        waitingForReady = false;
         lastCountdownSecond = -1;
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
@@ -259,11 +283,23 @@ final class PlayBoard {
 
     void accept(JsonObject packet) {
         String type = text(packet, "type");
+        if (type.equals("gamestate/local_seat_update")) {
+            if (!active || !id.equals(text(packet, "gamestate_id"))) return;
+            int idx = number(packet, "player_index", -1);
+            if (idx >= 0 && idx < 4) {
+                boolean empty = bool(packet, "empty");
+                seats[idx].emptySeat = empty;
+                seats[idx].name = empty ? "" : text(packet, "name");
+                seats[idx].localBotKind = number(packet, "bot_kind", -1);
+                client.update();
+            }
+            return;
+        }
         if (type.equals("gamestate/local_hover_tile")) {
             if (!active || !id.equals(text(packet, "gamestate_id"))) return;
             int actor = number(packet, "player_index", -1);
             int idx = number(packet, "hand_index", -1);
-            if (actor >= 0 && actor < 4 && actor != viewer) {
+            if (actor >= 0 && actor < 4 && (actor != viewer || client.spectator)) {
                 String key = idx >= 0 && idx < seats[actor].hand.size() ? handKey(actor, idx) : null;
                 presentation.remoteHover(actor, key);
             }
@@ -291,17 +327,18 @@ final class PlayBoard {
             JsonObject j = packet.getAsJsonObject("game_info");
             if (j.has("players_info") && j.has("gamestate_id")) {
                 boolean exchanged = number(j, "sbr_exchange_direction", 0) > 0;
-                boolean continuing = exchanged && active && id.equals(text(j, "gamestate_id"))
-                        && round == number(j, "current_round", 0);
                 boolean opening = type.endsWith("/game_start") && !client.spectator && !exchanged;
                 boolean same = active && id.equals(text(j, "gamestate_id"));
                 int view = BoardPerspective.resolve(packet,
                         client.online && !client.spectator && client.library.table == null ? client.userId : 0,
                         same ? seats[viewer].original : -1, same ? viewer : 0);
-                String dealKey = text(j, "gamestate_id") + "#" + number(j, "current_round", 0);
-                boolean sameRound = same && round == number(j, "current_round", 0) && client.library.table == null;
-                snapshot(j, continuing || sameRound, view);
-                if (continuing || sameRound) snapshot = false;
+                String dealKey = text(j, "gamestate_id") + "#" + (j.has("hand_serial")
+                        ? text(j, "hand_serial")
+                        : number(j, "current_round", 0) + "/" + number(j, "honba", 0));
+                boolean sameRound = same && dealKey.equals(displayedHand) && client.library.table == null;
+                snapshot(j, sameRound, view);
+                displayedHand = dealKey;
+                if (sameRound) snapshot = false;
                 // Reconnect / ESC-reopen snapshots for the same round must NOT replay the opening deal animation.
                 if (opening
                         && !dealKey.equals(lastDealtKey)
@@ -338,16 +375,29 @@ final class PlayBoard {
             JsonObject sync = packet.getAsJsonObject("settlement_sync");
             if (!text(sync, "gamestate_id").isEmpty() && !id.equals(text(sync, "gamestate_id")))
                 return;
-            resultId = text(sync, "result_id");
+            String incomingId = text(sync, "result_id");
+            if (!incomingId.isEmpty() && !incomingId.equals(resultId)) {
+                readySeats.clear();
+                waitingForReady = false;
+                resultId = incomingId;
+            }
             String phase = text(sync, "phase");
             if (phase.equals("waiting_ready") && !ended) {
-                JsonObject ready = sync.getAsJsonObject("player_to_ready");
-                options =
-                        ready != null && bool(ready, String.valueOf(viewer))
-                                ? List.of()
-                                : List.of("ready");
+                applyReady(sync.getAsJsonObject("player_to_ready"));
                 int remMs = number(sync, "remaining_ms", 0);
                 actionDeadline = remMs > 0 ? actionClockNow() + remMs * 1_000_000L : 0L;
+            }
+        }
+        var readyInfo = packet.getAsJsonObject("ready_status_info");
+        if (!ended && readyInfo != null) applyReady(readyInfo.getAsJsonObject("player_to_ready"));
+        if (waitingForReady && packet.has("settlement_restore") && roundResult == null) {
+            var history = packet.getAsJsonArray("settlement_restore");
+            for (int i = history.size() - 1; i >= 0; i--) {
+                var saved = history.get(i).getAsJsonObject().getAsJsonObject("show_result_info");
+                if (saved == null) continue;
+                roundResult = RoundResultPanel.fromPacket(this, saved, channel.equals("sichuan"), null);
+                roundResult.skipAnimation();
+                break;
             }
         }
         if (packet.has("do_action_info")) {
@@ -382,13 +432,21 @@ final class PlayBoard {
                         if (event.equals("dahai")) {
                             int discardActor = number(action, "action_player", -1);
                             lastDiscardSeat = discardActor;
+                            if (discardActor == viewer) lastSentHoverIndex = -1;
                             if (discardActor >= 0 && discardActor < 4) presentation.remoteHover(discardActor, null);
                             e.addProperty("tsumogiri", bool(action, "cut_class"));
                             if (cutSource >= 0)
                                 e.addProperty("hand_key", "hand-" + discardActor + "-" + cutSource);
                         } else {
                             int actPlayer = number(action, "action_player", -1);
-                            if (actPlayer >= 0 && actPlayer < 4) presentation.remoteHover(actPlayer, null);
+                            if (actPlayer >= 0 && actPlayer < 4) {
+                                if (actPlayer == viewer) lastSentHoverIndex = -1;
+                                presentation.remoteHover(actPlayer, null);
+                                if (event.equals("tsumo") && seats[actPlayer].draw && !seats[actPlayer].hand.isEmpty())
+                                    e.addProperty("hand_key", handKey(actPlayer, seats[actPlayer].hand.size() - 1));
+                                if (event.equals("buhua") && bool(action, "is_mo_buhua"))
+                                    e.addProperty("from_drawn", true);
+                            }
                         }
                     }
                 }
@@ -466,9 +524,34 @@ final class PlayBoard {
         } else if (packet.has("show_result_info")) {
             JsonObject j = packet.getAsJsonObject("show_result_info");
             int winner = number(j, "hepai_player_index", -1);
-            if (winner >= 0 && winner < 4 && j.has("hepai_player_hand")) {
-                seats[winner].hand = ints(j, "hepai_player_hand");
-                seats[winner].revealed = true;
+            String huClass = text(j, "hu_class");
+            boolean isZimo = bool(j, "is_zimo") || "hu_self".equals(huClass);
+            int from = number(j, "ron_discarder_index", lastDiscardSeat);
+            int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
+            if (winner >= 0 && winner < 4) {
+                boolean actualWin = huClass.startsWith("hu_");
+                JsonObject win = actualWin ? cue(events, channel.equals("riichi") ? "hora" : "hu",
+                        winner, isZimo ? winner : from) : null;
+                if (j.has("hepai_player_hand")) {
+                    seats[winner].hand = ints(j, "hepai_player_hand");
+                    seats[winner].revealed = true;
+                }
+                if (actualWin && !isZimo && winTile > 0 && from >= 0 && from < 4 && from != winner) {
+                    var hand = seats[winner].hand;
+                    if (hand.size() % 3 == 1) hand.add(winTile);
+                    boolean useRiver = channel.equals("GB") && !bool(j, "is_qianggang")
+                            && (!j.has("recycle_discard") || bool(j, "recycle_discard"));
+                    if (useRiver && !seats[from].river.isEmpty() && normal(seats[from].river.getLast()) == normal(winTile)) {
+                        seats[from].river.removeLast();
+                        if (!seats[from].sideways.isEmpty()) seats[from].sideways.removeLast();
+                        int index = hand.lastIndexOf(winTile);
+                        if (index >= 0) {
+                            hand.add(hand.remove(index));
+                            seats[winner].draw = true;
+                            win.addProperty("hand_key", handKey(winner, hand.size() - 1));
+                        }
+                    }
+                }
             }
             if (j.has("tenpai_hands"))
                 for (var row : j.getAsJsonObject("tenpai_hands").entrySet()) {
@@ -527,6 +610,7 @@ final class PlayBoard {
         if (type.endsWith("/update_dora") || packet.has("dora_info") || packet.has("kan_dora_indicators")) {
             List<Integer> nextDora = new ArrayList<>();
             if (packet.has("dora_indicators")) nextDora.addAll(ints(packet, "dora_indicators"));
+            else if (packet.has("kan_dora_indicators") && !dora.isEmpty()) nextDora.add(dora.getFirst());
             if (packet.has("kan_dora_indicators")) nextDora.addAll(ints(packet, "kan_dora_indicators"));
             if (packet.has("dora_info") && packet.get("dora_info").isJsonObject()) {
                 int newInd = number(packet.getAsJsonObject("dora_info"), "new_indicator", 0);
@@ -608,6 +692,15 @@ final class PlayBoard {
         if (client.library.table == null) scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
                 ++version, layout(wallFrame), center, reactionDiscardKey(), wallFrame, events, now, snapshot);
+    }
+
+    private void applyReady(JsonObject ready) {
+        waitingForReady = true;
+        if (ready != null) for (int i = 0; i < 4; i++) {
+            String key = Integer.toString(i);
+            if (ready.has(key)) readySeats.set(i, bool(ready, key));
+        }
+        options = readySeats.get(viewer) ? List.of() : List.of("ready");
     }
 
     private static JsonObject cue(JsonArray events, String name, int actor, int target) {
@@ -768,7 +861,9 @@ final class PlayBoard {
             if (i < 0 || i > 3) continue;
             Seat s = seats[i];
             s.name = text(p, "username");
+            s.emptySeat = s.name.isEmpty();
             s.uid = number(p, "user_id", -1);
+            if (p.has("local_bot_kind")) s.localBotKind = number(p, "local_bot_kind", -1);
             s.original = number(p, "original_player_index", i);
             s.score = number(p, "score", 0);
             s.hand = ints(p, "hand_tiles");
@@ -799,8 +894,8 @@ final class PlayBoard {
                     s.melds.add(mask);
                 }
         }
-        restoreWall(completedReplacements());
-        firstActionAfterSnapshot = true;
+        restoreWall(number(j, "replacement_draws", completedReplacements()));
+        firstActionAfterSnapshot = !j.has("replacement_draws");
         if (turn == viewer && separateDraw(seats[viewer]) && !client.spectator && client.library.table == null)
             waitingForAskSince = System.nanoTime();
     }
@@ -938,6 +1033,9 @@ final class PlayBoard {
     private void meld(JsonObject j, Seat s, String action) {
         List<Integer> mask = ints(j, "combination_mask");
         if (mask.size() < 2) return;
+        int actor = number(j, "action_player", -1);
+        int source = number(j, "cut_from_player", -1);
+        if (action.startsWith("chi_")) mask = SalasasaTableLayout.orientChiMask(mask, actor, source);
         boolean added = action.equals("jiagang");
         if (added) {
             int val = 0;
@@ -958,10 +1056,9 @@ final class PlayBoard {
             for (int i = 0; i + 1 < mask.size(); i += 2) {
                 if (concealed || mask.get(i) != 1) remove(s, mask.get(i + 1), false);
             }
-            int from = number(j, "cut_from_player", -1);
-            if (!concealed && from >= 0 && from < 4 && !seats[from].river.isEmpty()) {
-                seats[from].river.removeLast();
-                seats[from].sideways.removeLast();
+            if (!concealed && source >= 0 && source < 4 && !seats[source].river.isEmpty()) {
+                seats[source].river.removeLast();
+                seats[source].sideways.removeLast();
             }
         }
         s.melds.add(mask);
@@ -1185,7 +1282,11 @@ final class PlayBoard {
             autoSort = !autoSort;
             long now = scene.now();
             TableCenter center = scene.center(now);
-            if (center != null) updateScene(center, new JsonArray(), now, false);
+            if (center != null) {
+                JsonArray ev = new JsonArray();
+                cue(ev, "settle", viewer, -1);
+                updateScene(center, ev, now, false);
+            }
         });
         y += step;
         if (channel.equals("GB") && hasFlowers) {
@@ -1294,9 +1395,9 @@ final class PlayBoard {
         int n = normal(tgt);
         if (n < 11 || n > 39) return List.of();
         return switch (opt) {
-            case "chi_left" -> List.of(n + 1, n + 2);
+            case "chi_left" -> List.of(n - 2, n - 1);
             case "chi_mid" -> List.of(n - 1, n + 1);
-            case "chi_right" -> List.of(n - 2, n - 1);
+            case "chi_right" -> List.of(n + 1, n + 2);
             default -> List.of();
         };
     }
@@ -1667,6 +1768,7 @@ final class PlayBoard {
                 hoveredHandIndex = index;
                 presentation.hovering(handKey(viewer, index), face(hand.hand.get(index)));
             }
+            syncLocalHover();
             return;
         }
         Tile hit = pointedTile(x, y, width, height, -1);
@@ -1693,6 +1795,16 @@ final class PlayBoard {
         msg.addProperty("gamestate_id", id);
         msg.addProperty("hand_index", hoveredHandIndex);
         client.action(msg);
+    }
+
+    void clearHover() {
+        presentation.hovering(null, -1);
+        hoveredHandIndex = -1;
+        syncLocalHover();
+    }
+
+    boolean scrollResult(double motion) {
+        return roundResult != null && roundResult.scroll(motion);
     }
 
     private void sendLocalHandOrder() {
@@ -1832,6 +1944,19 @@ final class PlayBoard {
                     });
             return;
         }
+        if (roundResult != null && finalRanks.isEmpty()) {
+            boolean hasReady = waitingForReady || options.contains("ready");
+            boolean selfReady = hasReady && readySeats.get(viewer);
+            Runnable confirm = hasReady ? () -> {
+                respond("ready", 0, 0, null);
+            } : () -> {
+                roundResult = null;
+                client.update();
+            };
+            roundResult.populate(screen, confirm, hasReady, selfReady);
+            // When the round result panel is open and visible, suppress background hand/quick widgets so nothing overlaps it!
+            if (roundResult.isReadyToShow() && !roundResult.hidden) return;
+        }
         Seat s = seats[viewer];
         int w = Math.min(35, (screen.width - 12) / Math.max(1, s.hand.size()));
         quickWidgets(screen);
@@ -1848,18 +1973,6 @@ final class PlayBoard {
                 button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffffd45a));
             }
             x += w;
-        }
-        if (roundResult != null && finalRanks.isEmpty()) {
-            boolean hasReady = options.contains("ready");
-            Runnable confirm = hasReady ? () -> {
-                respond("ready", 0, 0, null);
-                roundResult = null;
-                client.update();
-            } : () -> {
-                roundResult = null;
-                client.update();
-            };
-            roundResult.populate(screen, confirm, hasReady);
         }
         var choices = choices();
         if (roundResult != null && finalRanks.isEmpty()) {
@@ -2014,12 +2127,12 @@ final class PlayBoard {
         if (face > 0 && face < visible.length) visible[face]++;
     }
 
-    void render(GuiGraphics g, Font font, int width, int height) {
+    void render(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
         if (!active) return;
         syncTenhouHighlights();
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
         calls.tick(scene, true);
-        if (actionDeadline > 0 && !options.isEmpty()) {
+        if (client.online && actionDeadline > 0 && !options.isEmpty()) {
             long sec = Math.max(0, (actionDeadline - actionClockNow() + 999999999L) / 1000000000L);
             // Casual mode uses 0 or a 24h sentinel timer (no time limit), so don't display countdown.
             if (sec > 0 && sec <= 1800) {
@@ -2049,7 +2162,7 @@ final class PlayBoard {
                 8,
                 7,
                 -1);
-        renderSeats(g, font, width, height);
+        renderSeats(g, font, width, height, mouseX, mouseY);
         if (!dora.isEmpty()) {
             int dx = 6 + font.width(client.tools.menuLabel()) + 18;
             String doraLbl = tr("salasasa.ui.dora_indicators");
@@ -2063,14 +2176,7 @@ final class PlayBoard {
             }
         }
         String sichuanInfo = sichuanStatus();
-        if (!finalRanks.isEmpty()) {
-            FinalStandingsHud.layout(font, finalRanks, width, height).render(g, font);
-            return;
-        }
-        if (roundResult != null) {
-            roundResult.render(g, font, width, height);
-            return;
-        }
+        if (!finalRanks.isEmpty() || roundResult != null) return;
         // Show active prompt for Sichuan phase, Riichi discard selection, or Tenhou claim guidance
         String prompt = choosingRiichi
                 ? "请选择立直宣言牌（金色高亮可立直）"
@@ -2101,23 +2207,55 @@ final class PlayBoard {
         stickers.show(current, cn.salasasa.platform.TurtleSticker.number(text(info, "sticker")));
     }
 
+    void renderTopOverlay(GuiGraphics g, Font font, int width, int height) {
+        if (!active) return;
+        if (!finalRanks.isEmpty()) {
+            FinalStandingsHud.layout(font, finalRanks, width, height).render(g, font);
+            return;
+        }
+        if (roundResult != null) {
+            roundResult.render(g, font, width, height, readySeats);
+        }
+    }
+
+    boolean hasBlockingResultOverlay() {
+        return active && (!finalRanks.isEmpty() || (roundResult != null && roundResult.isReadyToShow() && !roundResult.hidden));
+    }
+
     void renderSeats(GuiGraphics g, Font font, int width, int height) {
+        renderSeats(g, font, width, height, -1, -1);
+    }
+
+    void renderSeats(GuiGraphics g, Font font, int width, int height, int mouseX, int mouseY) {
+        boolean allowHover = !client.spectator && roundResult == null && finalRanks.isEmpty();
         for (int i = 0; i < 4; i++) {
             var seat = seats[i];
-            String name = tr("salasasa.ui.eswn").charAt(i) + " " + seat.displayName();
-            String value = Integer.toString(seat.score);
-            if (!seat.flowers.isEmpty()) {
+            String disp = seat.emptySeat ? "空位" : seat.displayName();
+            String name = tr("salasasa.ui.eswn").charAt(i) + " " + disp;
+            String value = seat.emptySeat ? "点击添加机器人" : Integer.toString(seat.score);
+            if (!seat.emptySeat && !seat.flowers.isEmpty()) {
                 String count = channel.equals("sichuan") ? "salasasa.hud.wins" : "salasasa.ui.flowers";
                 value += tr(count) + seat.flowers.size();
             }
-            if (seat.peida) {
+            if (!seat.emptySeat && seat.peida) {
                 value += " [陪打]";
             }
-            if (channel.equals("sichuan") && seat.missingSuit > 0) {
+            if (!seat.emptySeat && channel.equals("sichuan") && seat.missingSuit > 0) {
                 value += " [缺" + SichuanBoard.suit(seat.missingSuit - 1) + "]";
             }
             var slot = scoreSlot(i, width, height);
             SeatCompass.score(g, font, slot, name, value, i == turn, i == viewer);
+            boolean hovered = allowHover
+                    && mouseX >= slot.x() && mouseX <= slot.x() + slot.width()
+                    && mouseY >= slot.y() && mouseY <= slot.y() + 24;
+            if (hovered || seatMenuOpen == i) {
+                int border = seatMenuOpen == i ? 0xffffa63a : 0xffffd875;
+                g.fill(slot.x(), slot.y(), slot.x() + slot.width(), slot.y() + 1, border);
+                g.fill(slot.x(), slot.y() + 22, slot.x() + slot.width(), slot.y() + 23, border);
+                g.fill(slot.x(), slot.y(), slot.x() + 1, slot.y() + 23, border);
+                g.fill(slot.x() + slot.width() - 1, slot.y(), slot.x() + slot.width(), slot.y() + 23, border);
+                g.fill(slot.x() + 1, slot.y() + 1, slot.x() + slot.width() - 1, slot.y() + 22, 0x22ffd875);
+            }
             stickers.draw(g, i, viewer, slot, width, height);
         }
     }

@@ -1,5 +1,6 @@
 package cn.satori.mahjong.protocol;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntUnaryOperator;
 
@@ -9,6 +10,40 @@ public final class SalasasaTableLayout {
     private static final float GROUP_GAP = .014f;
 
     private SalasasaTableLayout() {}
+
+    // Masks run left to right from the caller's view. A record without a prior
+    // discard keeps its historical first-slot fallback.
+    public static int claimedTileSlot(int actor, int source, int groupSize) {
+        if (source < 0) return 0;
+        return switch (Math.floorMod(source - actor, 4)) {
+            case 1 -> groupSize - 1;
+            case 2 -> 1;
+            default -> 0;
+        };
+    }
+
+    /** Move the flagged tile as a pair with its exact tile ID, including red fives. */
+    public static List<Integer> orientChiMask(List<Integer> mask, int actor, int source) {
+        if (mask.size() != 6 || actor < 0 || actor > 3 || source < 0 || source > 3 || source == actor)
+            return mask;
+        int claimed = -1;
+        for (int i = 0; i < mask.size(); i += 2) {
+            int flag = mask.get(i);
+            if (flag == 1) {
+                if (claimed >= 0) return mask;
+                claimed = i;
+            } else if (flag != 0) {
+                return mask;
+            }
+        }
+        int desired = 2 * claimedTileSlot(actor, source, 3);
+        if (claimed < 0 || claimed == desired) return mask;
+        var result = new ArrayList<>(mask);
+        int tile = result.remove(claimed + 1);
+        result.remove(claimed);
+        result.addAll(desired, List.of(1, tile));
+        return result;
+    }
 
     public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds, IntUnaryOperator face) {
         melds(output, seat, melds, face, false);

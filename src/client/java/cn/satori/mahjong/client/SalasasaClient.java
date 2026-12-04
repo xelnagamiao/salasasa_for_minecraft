@@ -245,6 +245,10 @@ final class SalasasaClient {
             WorldLocalBoards.clear(packet.dimension(), packet.pos());
             return;
         }
+        if (type.equals("worldHover")) {
+            WorldLocalBoards.hover(packet.dimension(), packet.pos(), j.getAsJsonObject("body"));
+            return;
+        }
         boolean changed = !packet.pos().equals(pos);
         String grant = str(j, "watchGrant", "");
         if (type.equals("localView") || type.equals("localWatchEnd")
@@ -744,7 +748,7 @@ final class SalasasaClient {
                     boolean hasBot = ((table.botSeats() >>> (chair * 4)) & 0xF) != 0;
                     mc.player.displayClientMessage(
                             net.minecraft.network.chat.Component.literal(
-                                    hasBot ? "§e右键：移除该座位机器人（空出座位）" : "§a右键：落座 ｜ §e潜行+右键：添加机器人"),
+                                    hasBot ? "§e右键：移除该座位机器人（空出座位）" : "§a右键：落座"),
                             true);
                 }
             }

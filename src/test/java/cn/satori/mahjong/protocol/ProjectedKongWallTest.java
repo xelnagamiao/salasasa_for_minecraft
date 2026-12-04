@@ -61,6 +61,41 @@ class ProjectedKongWallTest {
     }
 
     @Test
+    void openingFlowerReplacementUsesTheWallSlotEvenWithoutADrawnHandKey() {
+        var wall = new ProjectedWall();
+        wall.restore(PAIRED_TAIL, 5, 0);
+        var before = tiles(wall.frame(5));
+        var survivor = TableLayout.handTile("hand-1-0", 1, 20, 0, 1, false, false);
+        before.add(survivor);
+        wall.draw(true);
+        var current = wall.frame(4);
+        var after = tiles(current);
+        var replacement = TableLayout.handTile("hand-1-1", 1, 20, 1, 1, false, false);
+        after.add(survivor);
+        after.add(replacement);
+        var cues = new JsonArray();
+        var cue = new JsonObject();
+        cue.addProperty("type", "tsumo");
+        cue.addProperty("actor", 1);
+        cue.addProperty("hand_key", replacement.key());
+        cues.add(cue);
+        var motion = new TableTransition(before, after, cues, 0, current);
+        var source = TableLayout.wall(current.drawnSlot(1), 0);
+        for (long ms : List.of(0L, 12L, 40L, 85L, 140L)) {
+            var frame = motion.sample(ms * 1_000_000L);
+            assertEquals(0, frame.stream().filter(t -> t.key().equals(source.key())).count());
+            assertEquals(1, frame.stream().filter(t -> t.key().equals(replacement.key())).count());
+            var flight = frame.stream().filter(t -> t.key().equals(replacement.key())).findFirst().orElseThrow();
+            if (ms == 0) {
+                assertEquals(source.x(), flight.x());
+                assertEquals(source.y(), flight.y());
+                assertEquals(source.z(), flight.z());
+            } else if (ms > 12) assertNotEquals(source.x(), flight.x());
+        }
+        assertEquals(after, motion.sample(170_000_000L));
+    }
+
+    @Test
     void flowersAdvanceTheSameTailAndAnOrdinaryDrawLeavesItsParityAlone() {
         var live = new ProjectedWall();
         live.restore(PAIRED_TAIL, 7, 0);

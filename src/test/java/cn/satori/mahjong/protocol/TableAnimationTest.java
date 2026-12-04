@@ -10,6 +10,27 @@ import java.util.*;
 
 class TableAnimationTest {
     @Test
+    void guobiaoRonReusesThePhysicalRiverTileAndTipsOverTheWinningHand() {
+        var claimed = TableLayout.tile("river-1-4", 1, 4, .20f, .52f, false, false);
+        var retained = TableLayout.tile("river-1-3", 1, 4, .08f, .52f, false, false);
+        var standing = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, false);
+        var lying = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, true);
+        var win = TableLayout.handTile("hand-0-drawn", 0, 4, 1, 1, true, true);
+        var motion = new TableTransition(List.of(claimed, retained, standing), List.of(retained, lying, win),
+                events("[{\"type\":\"hu\",\"actor\":0,\"target\":1,\"hand_key\":\"hand-0-drawn\"}]"), 0, null);
+        var initial = motion.sample(0);
+        assertEquals(claimed.x(), initial.getLast().x());
+        assertEquals(claimed.z(), initial.getLast().z());
+        assertEquals(0f, initial.get(1).pitch());
+        assertTrue(initial.stream().noneMatch(t -> t.key().equals(claimed.key())));
+        var middle = motion.sample(110_000_000L);
+        assertNotEquals(claimed.x(), middle.getLast().x());
+        assertTrue(middle.get(1).pitch() < 0 && middle.get(1).pitch() > -90);
+        assertEquals(List.of(retained, lying, win), motion.sample(900_000_000L));
+        assertEquals(List.of("call.hu"), motion.sounds().stream().map(TableScene.Sound::name).toList());
+    }
+
+    @Test
     void instantClaimPresentsTheOpeningDiscardToARealFrameBeforeCatchingUp() {
         var scene = new TableScene();
         UUID game = UUID.randomUUID();

@@ -9,6 +9,40 @@ import org.junit.jupiter.api.Test;
 class SalasasaTableLayoutTest {
     private static final float EPSILON = .0001f;
 
+    @Test void eachViewPlacesTheActualClaimedTileOnTheSuppliersSide() {
+        var sequences = List.of(List.of(13, 14), List.of(14, 16), List.of(16, 17));
+        for (int actor = 0; actor < 4; actor++) {
+            for (int relative = 1; relative <= 3; relative++) {
+                int source = (actor + relative) % 4;
+                for (var hand : sequences) {
+                    for (int originalSlot = 0; originalSlot < 3; originalSlot++) {
+                        var wireMask = new ArrayList<>(List.of(0, hand.get(0), 0, hand.get(1)));
+                        wireMask.addAll(originalSlot * 2, List.of(1, 105));
+                        var before = List.copyOf(wireMask);
+                        var oriented = SalasasaTableLayout.orientChiMask(wireMask, actor, source);
+                        var tiles = new ArrayList<>(layout(actor, oriented));
+                        tiles.sort(java.util.Comparator.comparingDouble(SalasasaTableLayoutTest::along));
+                        int expectedSlot = 3 - relative;
+                        assertEquals(1, tiles.stream().filter(TableScene.Tile::sideways).count());
+                        assertTrue(tiles.get(expectedSlot).sideways());
+                        assertEquals(105, tiles.get(expectedSlot).face());
+                        assertEquals(hand, tiles.stream().filter(t -> !t.sideways()).map(TableScene.Tile::face).toList());
+                        assertEquals(before, wireMask);
+                        assertEquals(oriented, SalasasaTableLayout.orientChiMask(oriented, actor, source));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test void chowKeepsTheWireOrderWhenThereIsNoUsableSourceOrClaimFlag() {
+        var mask = List.of(0, 13, 1, 14, 0, 15);
+        assertEquals(mask, SalasasaTableLayout.orientChiMask(mask, 0, -1));
+        assertEquals(mask, SalasasaTableLayout.orientChiMask(mask, 0, 0));
+        var missingFlag = List.of(0, 13, 0, 14, 0, 15);
+        assertEquals(missingFlag, SalasasaTableLayout.orientChiMask(missingFlag, 0, 3));
+    }
+
     @Test void allOneToFourGroupLayoutsKeepTheFirstGroupFlushAndTheOthersClear() {
         for (int seat = 0; seat < 4; seat++) {
             var masks = new ArrayList<List<Integer>>();

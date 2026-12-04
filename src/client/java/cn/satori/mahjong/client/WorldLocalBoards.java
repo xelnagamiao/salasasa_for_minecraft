@@ -4,6 +4,7 @@ import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.TableLayout;
+import cn.satori.mahjong.protocol.TableOrientation;
 import cn.satori.mahjong.protocol.TableScene.Tile;
 import cn.satori.mahjong.protocol.TileGeometry;
 
@@ -22,7 +23,7 @@ import java.util.*;
  * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
  */
 final class WorldLocalBoards {
-    record Snapshot(List<Tile> tiles, TableCenter center) {}
+    record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual, int[] hover) {}
 
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
 
@@ -39,6 +40,21 @@ final class WorldLocalBoards {
         TABLES.remove(new Key(dimension, pos.immutable()));
     }
 
+    static void hover(ResourceKey<Level> dimension, BlockPos pos, JsonObject packet) {
+        var snapshot = TABLES.get(new Key(dimension, pos));
+        if (snapshot == null || !snapshot.casual || !snapshot.game.equals(PlayBoard.text(packet, "gamestate_id"))) return;
+        int seat = PlayBoard.number(packet, "player_index", -1);
+        if (seat >= 0 && seat < 4) snapshot.hover[seat] = PlayBoard.number(packet, "hand_index", -1);
+    }
+
+    static int hint(ResourceKey<Level> dimension, BlockPos pos, Tile tile) {
+        if (!tile.key().startsWith("world-hand-") || tile.face() == 37) return 0;
+        var snapshot = TABLES.get(new Key(dimension, pos));
+        if (snapshot == null || !snapshot.casual) return 0;
+        int index = snapshot.hover[tile.seat()];
+        return index >= 0 && tile.key().equals("world-hand-" + tile.seat() + "-" + index) ? PlayHints.REMOTE_HOVER : 0;
+    }
+
     static void clearAll() {
         TABLES.clear();
     }
@@ -50,6 +66,7 @@ final class WorldLocalBoards {
 
     private static Snapshot build(JsonObject j) {
         String rule = PlayBoard.text(j, "room_rule");
+        boolean guobiao = rule.equals("guobiao") || rule.equals("GB");
         boolean casual = PlayBoard.bool(j, "casual");
         int round = PlayBoard.number(j, "current_round", 1);
         int dealer = rule.equals("sichuan") ? Math.clamp(PlayBoard.number(j, "dealer_index", 0), 0, 3) : 0;
@@ -57,11 +74,13 @@ final class WorldLocalBoards {
         int remaining = PlayBoard.number(j, "tile_count", 0);
         int honba = PlayBoard.number(j, "honba", 0);
         int sticks = PlayBoard.number(j, "riichi_sticks", 0);
-        List<Integer> dora = PlayBoard.ints(j, "dora_indicators");
+        List<Integer> dora = new ArrayList<>(PlayBoard.ints(j, "dora_indicators"));
+        dora.addAll(PlayBoard.ints(j, "kan_dora_indicators"));
 
         List<Tile> list = new ArrayList<>();
         List<TableCenter.Seat> centerSeats = new ArrayList<>(4);
         JsonObject[] players = new JsonObject[4];
+        int[] hover = {-1, -1, -1, -1};
         for (JsonElement el : j.getAsJsonArray("players_info")) {
             JsonObject p = el.getAsJsonObject();
             int idx = PlayBoard.number(p, "player_index", -1);
@@ -81,6 +100,7 @@ final class WorldLocalBoards {
                     score, Math.floorMod(seat - dealer, 4), seat == dealer, stick, turn == seat, missing - 1, won));
 
             List<Integer> hand = PlayBoard.ints(p, "hand_tiles");
+            if (casual) hover[seat] = PlayBoard.number(p, "hovered_index", -1);
             boolean draw = PlayBoard.bool(p, "has_draw_slot")
                     || (hand.size() == 14 && hand.size() % 3 == 2 && !p.has("has_draw_slot"));
             for (int i = 0; i < hand.size(); i++) {
@@ -131,10 +151,26 @@ final class WorldLocalBoards {
                 list.add(TableLayout.tile("world-stick-" + seat, seat, -2, 0, .31f, false, false));
             }
         }
-        // Simple live wall representation for bystanders
-        int wallTotal = rule.equals("sichuan") ? 108 : rule.equals("riichi") ? 136 : 144;
-        int startIdx = Math.max(0, Math.min(wallTotal, wallTotal - remaining - (rule.equals("riichi") ? 14 : 0)));
-        for (int i = startIdx; i < wallTotal; i++) {
+        // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
+        int wallCount = Math.clamp(remaining + (rule.equals("riichi") ? 14 : 0), 0, 136);
+        int completedKans = 0;
+        for (JsonObject p : players) {
+            if (p == null) continue;
+            completedKans += PlayBoard.ints(p, "huapai_list").size();
+            if (p.has("combination_mask")) {
+                for (JsonElement m : p.getAsJsonArray("combination_mask"))
+                    if (m.getAsJsonArray().size() == 8) completedKans++;
+            }
+        }
+        var projected = new cn.salasasa.platform.ProjectedWall();
+        var replacementRule =
+                guobiao
+                        ? cn.salasasa.platform.ProjectedWall.Replacement.PAIRED_TAIL
+                        : rule.equals("riichi")
+                                ? cn.salasasa.platform.ProjectedWall.Replacement.RINSHAN
+                                : cn.salasasa.platform.ProjectedWall.Replacement.FRONT;
+        projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans));
+        for (int i : projected.frame(wallCount).remaining) {
             Tile t = TableLayout.wall(i, 0);
             int indicator = (i - 4) / 2;
             if (rule.equals("riichi") && i >= 4 && i % 2 == 0 && indicator < dora.size()) {
@@ -144,7 +180,7 @@ final class WorldLocalBoards {
         }
         TableCenter center = new TableCenter(
                 0,
-                rule.equals("GB") ? "guobiao" : rule,
+                guobiao ? "guobiao" : rule,
                 "",
                 round,
                 Math.floorMod(Math.max(0, round - 1) / 4, 4),
@@ -153,6 +189,8 @@ final class WorldLocalBoards {
                 honba,
                 sticks,
                 List.copyOf(centerSeats));
-        return new Snapshot(List.copyOf(list), center);
+        return new Snapshot(List.copyOf(list), center,
+                TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
+                PlayBoard.text(j, "gamestate_id"), casual, hover);
     }
 }

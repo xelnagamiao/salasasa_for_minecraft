@@ -1,5 +1,6 @@
 package cn.salasasa.platform;
 
+import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import com.google.gson.*;
 import java.util.*;
 
@@ -288,12 +289,7 @@ public final class RecordedTable {
             needed[n] = remove(h.hand, needed[n], false);
           }
           var mask = new JsonArray();
-          int relative = Math.floorMod(lastDiscard - turn, 4);
-          int at = lastDiscard < 0 ? 0 : switch (relative) {
-            case 3 -> 0;
-            case 1 -> needed.length;
-            default -> 1;
-          };
+          int at = SalasasaTableLayout.claimedTileSlot(turn, lastDiscard, needed.length + 1);
           for (int i = 0, j = 0; i < needed.length + 1; i++) {
             mask.add(i == at ? 1 : 0);
             mask.add(i == at ? tile : needed[j++]);

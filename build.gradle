@@ -171,14 +171,14 @@ tasks.register('runProductionServerTest', net.fabricmc.loom.task.prod.ServerProd
 tasks.register('runDistributionServerPreflight', net.fabricmc.loom.task.prod.ServerProductionRunTask) {
     group = 'verification'
     description = 'Load the published JAR on a clean dedicated server and verify initialization before the EULA prompt.'
-    dependsOn tasks.named('assembleDistribution')
+    def distribution = tasks.named('assembleDistribution', Sync)
+    dependsOn distribution
     def versions = [mod: project.version.toString(), minecraft: project.minecraft_version.toString(),
                     loader: project.loader_version.toString(), api: project.fabric_api_version.toString()]
-    def releaseDir = layout.buildDirectory.dir("distributions/${versions.mod}")
     def releaseJar = tasks.named('remapJar').flatMap { it.archiveFile }
     def staging = layout.buildDirectory.dir("run/distribution-preflight/${versions.mod}")
     runDir = staging
-    mods.setFrom(releaseDir.map { it.file(releaseJar.get().asFile.name) })
+    mods.setFrom(distribution.zip(releaseJar) { task, jar -> new File(task.destinationDir, jar.asFile.name) })
     programArgs.add 'nogui'
     jvmArgs.add '-Xlog:class+init=info:file=class-init.log'
     doFirst {

@@ -7,6 +7,7 @@ final class LocalWall {
     final List<Integer> dora = new ArrayList<>(), ura = new ArrayList<>();
     private final boolean riichi, sichuan;
     private boolean secondLast = true;
+    private int replacements;
     private int indicators = 1;
 
     LocalWall(String rule, boolean flowers, boolean red, TableRandom random) {
@@ -36,10 +37,15 @@ final class LocalWall {
     int draw(boolean replacement) {
         if (remaining() <= 0) throw new IllegalStateException("Empty wall");
         if (!replacement || sichuan) return tiles.removeFirst();
+        replacements++;
         int index =
                 riichi || !secondLast || tiles.size() == 1 ? tiles.size() - 1 : tiles.size() - 2;
         secondLast = !secondLast;
         return tiles.remove(index);
+    }
+
+    int replacements() {
+        return replacements;
     }
 
     void revealIndicator() {

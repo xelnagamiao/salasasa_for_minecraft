@@ -12,230 +12,179 @@ import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
 
 /**
- * Majsoul-style 3D reaction aura for claimable discards (Chi/Peng/Gang/Hu):
- * a pulsing golden base halo on the felt with 3 rising swirling light rings and vertical energy wisps.
+ * A rectangular pool of light and rising particles mark a claimable discard.
  */
 final class ReactionTileAura {
-    private static final int SEGMENTS = 24;
+    /** 0 = A (Champagne Gold), 1 = B (Ethereal Cyan-White), 2 = C (Warm Amber + Wisps), 3 = D (Minimalist). */
+    static volatile int activeVariant = 0;
 
     private ReactionTileAura() {}
 
     static void submit(
             TableScene.Tile tile, double timeSeconds, PoseStack pose, MultiBufferSource buffers) {
         pose.pushPose();
-        // Anchor directly at the tile's table-space footprint (flat on the felt, rising along +Y)
         float scale = tile.scale();
         float halfW = (TileGeometry.WIDTH * scale) * 0.5f;
         float halfH = (TileGeometry.HEIGHT * scale) * 0.5f;
-        float baseY = tile.y() - (TileGeometry.THICKNESS * scale) * 0.5f + 0.0025f;
+        float baseY = tile.y() - (TileGeometry.THICKNESS * scale) * 0.5f + 0.0018f;
         pose.translate(tile.x(), baseY, tile.z());
         pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(tile.yaw()));
 
         Matrix4f mat = pose.last().pose();
         VertexConsumer vc = buffers.getBuffer(RenderType.lightning());
 
-        float pulse = 0.78f + 0.22f * (float) Math.sin(timeSeconds * 5.2);
-        // 1. Pulsing golden base halo around the tile footprint
-        float rxIn = halfW * 0.92f;
-        float rzIn = halfH * 0.92f;
-        float rxOut = halfW * (1.58f + 0.14f * pulse);
-        float rzOut = halfH * (1.48f + 0.14f * pulse);
-        drawFlatHalo(vc, mat, rxIn, rzIn, rxOut, rzOut, 0.001f, 1.0f, 0.84f, 0.22f, 0.72f * pulse);
+        float pulse = 0.84f + 0.16f * (float) Math.sin(timeSeconds * 3.8);
+        PlayPreferences.auraStyle(); // ensure saved preference is loaded
+        int variant = activeVariant;
 
-        // 2. Three rising, swirling golden-white aura rings
-        for (int ring = 0; ring < 3; ring++) {
-            float phase = (float) ((timeSeconds * 0.78 + ring / 3.0) % 1.0);
-            float y = 0.004f + phase * 0.115f;
-            float alpha = (float) Math.sin(phase * Math.PI) * 0.78f;
-            float expand = 1.08f + phase * 0.42f;
-            float twist = phase * (float) Math.PI * 1.4f + ring * 2.094f;
-            float bandH = 0.011f * (1.0f - 0.35f * phase);
-            float r = 1.0f;
-            float g = 0.80f + 0.18f * phase;
-            float b = 0.22f + 0.52f * phase;
-            drawSwirlRing(vc, mat, halfW * expand, halfH * expand, y, bandH, twist, r, g, b, alpha);
+        float r1, g1, b1; // primary light color
+        float r2, g2, b2; // highlight / particle core color
+        float rise, baseAlpha;
+        int particleCount;
+        boolean wisps = false;
+
+        switch (variant) {
+            case 1 -> { // B: Ethereal Cyan-White
+                r1 = 0.45f; g1 = 0.88f; b1 = 1.00f;
+                r2 = 0.88f; g2 = 0.98f; b2 = 1.00f;
+                rise = 0.095f;
+                baseAlpha = 0.55f;
+                particleCount = 18;
+            }
+            case 2 -> { // C: Warm Amber + Fine Rising Light Wisps
+                r1 = 1.00f; g1 = 0.72f; b1 = 0.24f;
+                r2 = 1.00f; g2 = 0.94f; b2 = 0.68f;
+                rise = 0.105f;
+                baseAlpha = 0.60f;
+                particleCount = 16;
+                wisps = true;
+            }
+            case 3 -> { // D: Minimalist Subtle Warm-White
+                r1 = 1.00f; g1 = 0.90f; b1 = 0.66f;
+                r2 = 1.00f; g2 = 0.97f; b2 = 0.86f;
+                rise = 0.055f;
+                baseAlpha = 0.42f;
+                particleCount = 10;
+            }
+            default -> { // A: Majsoul Classic Champagne Gold
+                r1 = 1.00f; g1 = 0.84f; b1 = 0.42f;
+                r2 = 1.00f; g2 = 0.96f; b2 = 0.76f;
+                rise = 0.085f;
+                baseAlpha = 0.54f;
+                particleCount = 18;
+            }
         }
 
-        // 3. Four ascending spiral light ribbons hugging the tile perimeter
-        for (int strand = 0; strand < 4; strand++) {
-            float baseAngle = strand * ((float) Math.PI * 0.5f) + (float) (timeSeconds * 2.2);
-            drawAscendingStrand(vc, mat, halfW * 1.18f, halfH * 1.16f, baseAngle, 0.095f, pulse);
+        // Fill the visible perimeter under the tile, then soften the outer edge on the felt.
+        float inW = halfW * 1.02f;
+        float inH = halfH * 1.02f;
+        float midW = halfW * 1.24f;
+        float midH = halfH * 1.20f;
+        float outW = halfW * 1.50f;
+        float outH = halfH * 1.42f;
+        flatQuad(vc, mat, -inW, 0, -inH, inW, 0, -inH, inW, 0, inH, -inW, 0, inH,
+                r1, g1, b1, baseAlpha * .48f * pulse);
+        // Inner crisp rim fading into soft outer skirt
+        drawFeatheredRectRing(vc, mat, inW, inH, midW, midH, 0.0006f, r2, g2, b2, baseAlpha * pulse, baseAlpha * 0.36f * pulse);
+        drawFeatheredRectRing(vc, mat, midW, midH, outW, outH, 0.0003f, r1, g1, b1, baseAlpha * 0.36f * pulse, 0.0f);
+
+        // Each emitter rises in place so no sweep crosses the printed tile face.
+        for (int i = 0; i < particleCount; i++) {
+            float seed = i / (float) particleCount;
+            float speed = (variant == 3 ? 0.32f : 0.48f) + (i % 4) * 0.07f;
+            float phase = (float) ((timeSeconds * speed + seed * 4.37) % 1.0);
+            float edge = seed * 4.0f;
+            float spread = 1.06f + (i % 3) * 0.07f + phase * 0.08f;
+            float rw = halfW * spread;
+            float rz = halfH * spread;
+            float px;
+            float pz;
+            if (edge < 1.0f) {
+                px = -rw + edge * 2.0f * rw;
+                pz = -rz;
+            } else if (edge < 2.0f) {
+                px = rw;
+                pz = -rz + (edge - 1.0f) * 2.0f * rz;
+            } else if (edge < 3.0f) {
+                px = rw - (edge - 2.0f) * 2.0f * rw;
+                pz = rz;
+            } else {
+                px = -rw;
+                pz = rz - (edge - 3.0f) * 2.0f * rz;
+            }
+            float py = 0.004f + phase * (rise * 1.25f);
+            float fade = (float) Math.sin(phase * Math.PI);
+            float alpha = fade * fade * (variant == 3 ? 0.62f : 0.85f);
+            float pr = (i % 2 == 0) ? r2 : r1;
+            float pg = (i % 2 == 0) ? g2 : g1;
+            float pb = (i % 2 == 0) ? b2 : b1;
+            if (wisps) {
+                float w = 0.0018f * (1.0f - 0.3f * phase);
+                float h = (0.014f + (i % 3) * 0.005f) * (1.0f - 0.25f * phase);
+                drawWisp(vc, mat, px, py, pz, w, h, pr, pg, pb, alpha);
+            } else {
+                float s = (0.0022f + (i % 3) * 0.0007f) * (1.0f - 0.35f * phase);
+                drawSoftMote(vc, mat, px, py, pz, s, pr, pg, pb, alpha);
+            }
         }
 
         pose.popPose();
     }
 
-    private static void drawFlatHalo(
+    private static void drawFeatheredRectRing(
             VertexConsumer vc,
             Matrix4f mat,
-            float rxIn,
-            float rzIn,
-            float rxOut,
-            float rzOut,
+            float iw,
+            float ih,
+            float ow,
+            float oh,
             float y,
             float r,
             float g,
             float b,
-            float alpha) {
-        for (int i = 0; i < SEGMENTS; i++) {
-            double a0 = (i * Math.PI * 2.0) / SEGMENTS;
-            double a1 = ((i + 1) * Math.PI * 2.0) / SEGMENTS;
-            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
-            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-            quad(
-                    vc,
-                    mat,
-                    c0 * rxIn,
-                    y,
-                    s0 * rzIn,
-                    c1 * rxIn,
-                    y,
-                    s1 * rzIn,
-                    c1 * rxOut,
-                    y,
-                    s1 * rzOut,
-                    c0 * rxOut,
-                    y,
-                    s0 * rzOut,
-                    r,
-                    g,
-                    b,
-                    alpha,
-                    0.0f);
-        }
+            float aIn,
+            float aOut) {
+        // 4 trapezoidal strips with smooth alpha gradient from inner edge (aIn) to outer edge (aOut)
+        gradQuad(vc, mat, -iw, y, -ih, iw, y, -ih, ow, y, -oh, -ow, y, -oh, r, g, b, aIn, aOut);
+        gradQuad(vc, mat, iw, y, ih, -iw, y, ih, -ow, y, oh, ow, y, oh, r, g, b, aIn, aOut);
+        gradQuad(vc, mat, -iw, y, ih, -iw, y, -ih, -ow, y, -oh, -ow, y, oh, r, g, b, aIn, aOut);
+        gradQuad(vc, mat, iw, y, -ih, iw, y, ih, ow, y, oh, ow, y, -oh, r, g, b, aIn, aOut);
     }
 
-    private static void drawSwirlRing(
+    private static void drawSoftMote(
             VertexConsumer vc,
             Matrix4f mat,
-            float rx,
-            float rz,
+            float x,
             float y,
-            float bandH,
-            float twist,
+            float z,
+            float s,
             float r,
             float g,
             float b,
-            float alpha) {
-        for (int i = 0; i < SEGMENTS; i++) {
-            double a0 = twist + (i * Math.PI * 2.0) / SEGMENTS;
-            double a1 = twist + ((i + 1) * Math.PI * 2.0) / SEGMENTS;
-            float c0 = (float) Math.cos(a0), s0 = (float) Math.sin(a0);
-            float c1 = (float) Math.cos(a1), s1 = (float) Math.sin(a1);
-            // Gentle wave height modulation for Majsoul-like swirling ribbon feel
-            float w0 = 0.006f * (float) Math.sin(a0 * 2.0);
-            float w1 = 0.006f * (float) Math.sin(a1 * 2.0);
-            float aMod0 = alpha * (0.55f + 0.45f * (float) Math.sin(a0 * 2.0 + 1.0));
-            float aMod1 = alpha * (0.55f + 0.45f * (float) Math.sin(a1 * 2.0 + 1.0));
-            float x0 = c0 * rx, z0 = s0 * rz;
-            float x1 = c1 * rx, z1 = s1 * rz;
-            quadDoubleSided(
-                    vc,
-                    mat,
-                    x0,
-                    y + w0,
-                    z0,
-                    x1,
-                    y + w1,
-                    z1,
-                    x1,
-                    y + w1 + bandH,
-                    z1,
-                    x0,
-                    y + w0 + bandH,
-                    z0,
-                    r,
-                    g,
-                    b,
-                    aMod0,
-                    aMod1);
-        }
+            float a) {
+        // Two ultra-fine crossed vertical diamonds (soft luminous speck from any 3D angle)
+        flatQuad(vc, mat, x, y + s, z, x + s, y, z, x, y - s, z, x - s, y, z, r, g, b, a);
+        flatQuad(vc, mat, x, y + s, z, x, y, z + s, x, y - s, z, x, y, z - s, r, g, b, a);
     }
 
-    private static void drawAscendingStrand(
+    private static void drawWisp(
             VertexConsumer vc,
             Matrix4f mat,
-            float rx,
-            float rz,
-            float baseAngle,
-            float height,
-            float pulse) {
-        int steps = 8;
-        float ribbonW = 0.0055f;
-        for (int i = 0; i < steps; i++) {
-            float t0 = i / (float) steps;
-            float t1 = (i + 1) / (float) steps;
-            float a0 = baseAngle + t0 * 1.45f;
-            float a1 = baseAngle + t1 * 1.45f;
-            float y0 = 0.003f + t0 * height;
-            float y1 = 0.003f + t1 * height;
-            float rad0 = 1.0f + t0 * 0.25f;
-            float rad1 = 1.0f + t1 * 0.25f;
-            float x0 = (float) Math.cos(a0) * rx * rad0;
-            float z0 = (float) Math.sin(a0) * rz * rad0;
-            float x1 = (float) Math.cos(a1) * rx * rad1;
-            float z1 = (float) Math.sin(a1) * rz * rad1;
-            float al0 = (float) Math.sin(t0 * Math.PI) * 0.65f * pulse;
-            float al1 = (float) Math.sin(t1 * Math.PI) * 0.65f * pulse;
-            float nx0 = -(float) Math.sin(a0) * ribbonW;
-            float nz0 = (float) Math.cos(a0) * ribbonW;
-            float nx1 = -(float) Math.sin(a1) * ribbonW;
-            float nz1 = (float) Math.cos(a1) * ribbonW;
-            quadDoubleSided(
-                    vc,
-                    mat,
-                    x0 - nx0,
-                    y0,
-                    z0 - nz0,
-                    x0 + nx0,
-                    y0,
-                    z0 + nz0,
-                    x1 + nx1,
-                    y1,
-                    z1 + nz1,
-                    x1 - nx1,
-                    y1,
-                    z1 - nz1,
-                    1.0f,
-                    0.90f,
-                    0.42f,
-                    al0,
-                    al1);
-        }
-    }
-
-    private static void quad(
-            VertexConsumer vc,
-            Matrix4f mat,
-            float x0,
-            float y0,
-            float z0,
-            float x1,
-            float y1,
-            float z1,
-            float x2,
-            float y2,
-            float z2,
-            float x3,
-            float y3,
-            float z3,
+            float x,
+            float y,
+            float z,
+            float w,
+            float h,
             float r,
             float g,
             float b,
-            float aInner,
-            float aOuter) {
-        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, aInner);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, aInner);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, aOuter);
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, aOuter);
-        // Backface so it's visible from every camera angle
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, aOuter);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, aOuter);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, aInner);
-        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, aInner);
+            float a) {
+        // Slender ascending vertical light filament (bright core fading at top and bottom)
+        gradQuad(vc, mat, x - w, y, z, x + w, y, z, x + w * 0.4f, y + h, z, x - w * 0.4f, y + h, z, r, g, b, a, 0.0f);
+        gradQuad(vc, mat, x, y, z - w, x, y, z + w, x, y + h, z + w * 0.4f, x, y + h, z - w * 0.4f, r, g, b, a, 0.0f);
     }
 
-    private static void quadDoubleSided(
+    private static void gradQuad(
             VertexConsumer vc,
             Matrix4f mat,
             float x0,
@@ -256,12 +205,35 @@ final class ReactionTileAura {
             float a0,
             float a1) {
         vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a0);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a1);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1 * 0.4f);
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a0 * 0.4f);
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a0 * 0.4f);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1 * 0.4f);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a1);
+        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a0);
+        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1);
+        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a1);
+        // Backface for full 3D visibility
+        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a1);
+        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1);
+        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a0);
         vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a0);
+    }
+
+    private static void flatQuad(
+            VertexConsumer vc,
+            Matrix4f mat,
+            float x0,
+            float y0,
+            float z0,
+            float x1,
+            float y1,
+            float z1,
+            float x2,
+            float y2,
+            float z2,
+            float x3,
+            float y3,
+            float z3,
+            float r,
+            float g,
+            float b,
+            float a) {
+        gradQuad(vc, mat, x0, y0, z0, x1, y1, z1, x2, y2, z2, x3, y3, z3, r, g, b, a, a);
     }
 }

@@ -6,7 +6,8 @@ import org.joml.Matrix4f;
 public final class TileGeometry {
     public static final float WIDTH = 1.82f / 16;
     public static final float HEIGHT = WIDTH * 1.34f;
-    public static final float THICKNESS = WIDTH * .83f;
+    // Match Unity Salasasa 3DCardNew thickness ratio (0.65 vs width) instead of bloated 0.83
+    public static final float THICKNESS = WIDTH * .65f;
     public static final float GAP = .0015f;
     public static final float PITCH = WIDTH + GAP;
     public static final int RIVER_COLUMNS = 6;

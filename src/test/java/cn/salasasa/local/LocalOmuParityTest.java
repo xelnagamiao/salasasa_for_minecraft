@@ -136,6 +136,51 @@ class LocalOmuParityTest {
     }
 
     @Test
+    void untimedCompetitivePlayKeepsItsConcealmentAndHasNoPlayerActionAlarm() {
+        var game = createMatch("beginner", obj("local_mode", "competitive", "roundTimerValue", 0,
+                "stepTimerValue", 0, "use_flowers", false));
+        assertTrue(game.untimed);
+        assertFalse(game.casual);
+        assertTrue(game.alarms.isEmpty());
+        for (var player : game.publicSnapshot().getAsJsonArray("players_info"))
+            assertTrue(ints(player.getAsJsonObject().getAsJsonArray("hand_tiles")).stream().allMatch(t -> t == 0));
+    }
+
+    @Test
+    void preparedPlayersAndBotsAreRestoredToPlayersAndWatchers() {
+        var game = createMatch("beginner", obj("local_mode", "casual", "use_flowers", false));
+        var first = game.seats.get(0);
+        game.seats.get(2).bot = 3;
+        game.seats.get(3).bot = 3;
+        game.drawEnd("liuju");
+        assertEquals(List.of(first, game.seats.get(1)), List.copyOf(game.asks.keySet()));
+        game.action(first.id, SalasasaProtocol.action("GB", game.id, "ready", 0, 0, null, null, game.tick, null));
+        var snapshot = game.snapshot(first);
+        var ready = snapshot.getAsJsonObject("settlement_sync");
+        assertEquals("{\"0\":true,\"1\":false,\"2\":true,\"3\":true}", ready.get("player_to_ready").toString());
+        assertEquals(0, ready.get("remaining_ms").getAsInt());
+        assertFalse(snapshot.getAsJsonArray("settlement_restore").isEmpty());
+        var observer = UUID.randomUUID();
+        game.watch(observer, first.id);
+        assertEquals(ready, events.getLast().getAsJsonObject("packet").get("settlement_sync"));
+    }
+
+    @Test
+    void hoverReachesTheAuthorizedSpectatorByPhysicalIndexAndCanClear() {
+        var game = createMatch("beginner", obj("local_mode", "casual", "use_flowers", false));
+        var player = game.seats.getFirst();
+        var observer = UUID.randomUUID();
+        game.watch(observer, player.id);
+        events.clear();
+        for (int index : List.of(2, -1, 999))
+            game.action(player.id, obj("type", "gamestate/local_hover_tile", "gamestate_id", game.id, "hand_index", index));
+        var received = events.stream().filter(e -> observer.toString().equals(str(e, "player", "")))
+                .map(e -> e.getAsJsonObject("packet")).toList();
+        assertEquals(List.of(2, -1), received.stream().map(e -> e.get("hand_index").getAsInt()).toList());
+        assertTrue(received.stream().allMatch(e -> e.size() == 4 && num(e, "player_index", -1) == 0));
+    }
+
+    @Test
     void casualModeHasUnlimitedTimeOpenWorldViewAndSurvivesHumanLeave() {
         var opts = obj("local_mode", "casual", "round_timer", 0, "step_timer", 0, "use_flowers", false);
         var match = createMatch("beginner", opts);

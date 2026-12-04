@@ -137,7 +137,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.tiles = localWorld.tiles();
             state.center = localWorld.center();
             state.indicatorPulse = 0.5f + 0.5f * (float) Math.cos(state.time * (2.0 * Math.PI / 1.4));
-            state.rotation = 0f;
+            state.rotation = localWorld.rotation();
             return;
         }
         if (c == null) return;
@@ -339,8 +339,6 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         if (state.selected != null)
             HandTileOutline.submit(state.selected, state.selectedEdges, pose, buffers);
         if (state.reaction != null) {
-            HandTileOutline.submit(
-                    state.reaction, state.reactionEdges, pose, buffers, 0xFFFFDF00, 3.5f);
             ReactionTileAura.submit(state.reaction, state.time, pose, buffers);
         }
         pose.popPose();

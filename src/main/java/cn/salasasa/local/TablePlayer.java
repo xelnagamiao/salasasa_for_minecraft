@@ -10,6 +10,7 @@ final class TablePlayer {
     UUID id;
     final int uid;
     int bot;
+    int hoveredIndex = -1;
     String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
     boolean disconnected,
@@ -53,6 +54,7 @@ final class TablePlayer {
         passedRonFan = -1;
         drawn = won = riichi = ippatsu = temporaryFuriten = permanentFuriten = wrongWin = false;
         missing = 0;
+        hoveredIndex = -1;
         baseScore = score;
         bank = time;
         declareTenpai = true;
@@ -81,6 +83,8 @@ final class TablePlayer {
                 obj(
                         "user_id",
                         uid,
+                        "local_bot_kind",
+                        bot,
                         "username",
                         name,
                         "player_index",

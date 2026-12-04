@@ -117,15 +117,16 @@ final class PlayHints {
         int normalized = normalizedFace(face);
         if (!tile.key().startsWith("wall-") && doraEnabled && (doraFaces.contains(normalized) || red && face >= 34 && face <= 36))
             hint |= DORA;
-        if (tenhouActive && seat == tenhouSeat && tile.key().startsWith("hand-")) {
+        boolean hand = tile.key().startsWith("hand-");
+        if (tile.key().equals(hoveredTile)) hint |= POINTER;
+        if (tenhouActive && seat == tenhouSeat && hand) {
             if (tenhouRed.contains(tile.key())) hint |= RED;
             else if (!tenhouBright.contains(tile.key())) hint |= DIM;
             return hint;
         }
-        if (tile.key().equals(hoveredTile)) hint |= POINTER;
-        else if (pointerEnabled
+        if ((hint & POINTER) == 0 && pointerEnabled && !hand && !tile.faceDownMeld()
                 && hoveredFace == normalized
-                && !(tile.key().startsWith("hand-") && hoveredTile != null && hoveredTile.startsWith("hand-")))
+                && hoveredTile != null)
             hint |= MATCH;
         return hint;
     }

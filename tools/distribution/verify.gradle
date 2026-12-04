@@ -43,6 +43,7 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
     def packFile = new File(directory, manifest.modpack.file)
     require(jarFile.isFile() && packFile.isFile(), 'JAR or mrpack file missing')
     require(directory.listFiles().count { it.name.endsWith('.jar') } == 1, 'expected one installable JAR')
+    require(directory.listFiles().count { it.name.endsWith('.mrpack') } == 1, 'expected one client MRPACK')
     require(manifest.version == versions.mod && manifest.minecraft == versions.minecraft &&
         manifest.loaderVersion == versions.loader && manifest.fabricAPI == versions.api &&
         manifest.embeddedFabricAPI && manifest.requiredOnClient && manifest.requiredOnServer &&
@@ -159,8 +160,4 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
         def packedHash = pack.getInputStream(pack.getEntry(installedPath)).withCloseable { digest(it.readAllBytes()) }
         require(packedHash == jarHash, 'mrpack contains different mod bytes')
     }
-
-    def compose = new File(directory, 'server/compose.yaml').getText('UTF-8')
-    require(compose.contains("source: ../${jarFile.name}") && compose.contains("VERSION: \"${versions.minecraft}\"") &&
-        compose.contains("FABRIC_LOADER_VERSION: \"${versions.loader}\""), 'dedicated-server configuration does not match the release')
 }

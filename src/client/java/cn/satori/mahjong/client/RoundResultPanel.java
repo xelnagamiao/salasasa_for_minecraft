@@ -10,6 +10,7 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 
@@ -17,9 +18,11 @@ import java.util.List;
 final class RoundResultPanel {
     record SeatScore(int seat, String wind, String name, int total, int delta, boolean winner, boolean tsumoLoss) {}
 
-    private static final long WIN_REVEAL_DELAY_NS = 1_050_000_000L;
+    private static final long WIN_REVEAL_DELAY_NS = 1_700_000_000L;
     private static final long DRAW_REVEAL_DELAY_NS = 450_000_000L;
-    private static final long POPUP_DURATION_NS = 220_000_000L;
+    private static final long POPUP_DURATION_NS = 350_000_000L;
+    private static final long FAN_STEP_NS = 500_000_000L;
+    private static final long FAN_FADE_NS = 140_000_000L;
 
     final String heading;
     final String summary;
@@ -36,6 +39,8 @@ final class RoundResultPanel {
     final boolean isWin;
     private long createdAt = System.nanoTime();
     private boolean widgetsRevealed;
+    private boolean confirmRevealed;
+    private int fanPage = -1;
     boolean hidden;
 
     boolean isReadyToShow() {
@@ -48,11 +53,16 @@ final class RoundResultPanel {
             widgetsRevealed = true;
             return true;
         }
+        if (widgetsRevealed && !confirmRevealed && revealFinished(System.nanoTime())) {
+            confirmRevealed = true;
+            return true;
+        }
         return false;
     }
 
     void skipAnimation() {
-        createdAt = System.nanoTime() - WIN_REVEAL_DELAY_NS - POPUP_DURATION_NS - 1_000_000L;
+        createdAt = System.nanoTime() - WIN_REVEAL_DELAY_NS - POPUP_DURATION_NS
+                - (fans.size() + 2L) * FAN_STEP_NS;
     }
 
     RoundResultPanel(String heading, String summary, String channel, int viewer,
@@ -202,7 +212,7 @@ final class RoundResultPanel {
                 + 8;
     }
 
-    void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady) {
+    void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady, boolean selfReady) {
         if (!isReadyToShow()) return;
         widgetsRevealed = true;
         int w = panelWidth(screen.width);
@@ -220,13 +230,34 @@ final class RoundResultPanel {
         if (hidden) return;
         if (confirmAction != null) {
             // Place Confirm/Ready on the bottom-right side so the 4-player compass keeps full vertical space
-            String btnLabel = hasReady ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
+            String btnLabel = selfReady ? tr("salasasa.ui.round_ready")
+                    : hasReady ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
             int btnW = Math.max(76, Math.min(108, (w - 30) / 3 - 8));
-            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction);
+            confirmRevealed = revealFinished(System.nanoTime());
+            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction).active = !selfReady && confirmRevealed;
         }
     }
 
-    void render(GuiGraphics g, Font font, int screenWidth, int screenHeight) {
+    boolean scroll(double motion) {
+        if (hidden || !isReadyToShow() || fans.size() <= 12 || motion == 0) return false;
+        int newestPage = Math.max(0, (visibleFans(System.nanoTime()) - 1) / 12);
+        fanPage = Math.clamp((fanPage < 0 ? newestPage : fanPage) + (motion < 0 ? 1 : -1), 0, newestPage);
+        return true;
+    }
+
+    private int visibleFans(long now) {
+        return (int) Math.clamp(sincePopup(now) / FAN_STEP_NS, 0, fans.size());
+    }
+
+    private long sincePopup(long now) {
+        return now - createdAt - (isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS) - POPUP_DURATION_NS;
+    }
+
+    private boolean revealFinished(long now) {
+        return sincePopup(now) >= (fans.size() + 1L) * FAN_STEP_NS;
+    }
+
+    void render(GuiGraphics g, Font font, int screenWidth, int screenHeight, BitSet readySeats) {
         if (hidden || !isReadyToShow()) return;
         long delay = isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
         float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) POPUP_DURATION_NS, 0f, 1f);
@@ -314,31 +345,46 @@ final class RoundResultPanel {
             y += dh + 5;
         }
 
-        // 2-column fan list: {name}*# on left, X番 on right
+        // 2-column fan list: staggered one-by-one reveal matching Unity settlement animation
+        long frameTime = System.nanoTime();
+        long sincePopup = sincePopup(frameTime);
+        int shownFans = visibleFans(frameTime);
+        int firstFan = (fanPage < 0 ? Math.max(0, (shownFans - 1) / 12) : fanPage) * 12;
         if (!fans.isEmpty()) {
             int fanRows = Math.min(6, (fans.size() + 1) / 2);
             int colW = (w - 28) / 2;
             g.fill(left + 8, y - 2, right - 8, y + fanRows * 14 + 3, 0x55101b24);
-            for (int i = 0; i < Math.min(fans.size(), 12); i++) {
-                int col = i % 2;
-                int row = i / 2;
-                int fx = left + 12 + col * (colW + 8);
+            for (int i = firstFan; i < Math.min(shownFans, firstFan + 12); i++) {
+                long fanElapsed = sincePopup - (i + 1L) * FAN_STEP_NS;
+                if (fanElapsed < 0) continue;
+                float fk = Math.clamp(fanElapsed / (float) FAN_FADE_NS, 0f, 1f);
+                float fease = fk * fk * (3f - 2f * fk);
+                int alpha = Math.clamp(Math.round(fease * 255f), 24, 255);
+                int slideX = Math.round((1f - fease) * 8f);
+                int col = (i - firstFan) % 2;
+                int row = (i - firstFan) / 2;
+                int fx = left + 12 + col * (colW + 8) + slideX;
                 int fy = y + row * 14 + 2;
                 var entry = fans.get(i);
                 int valW = entry.value().isEmpty() ? 0 : font.width(entry.value());
                 String name = font.plainSubstrByWidth(entry.name(), Math.max(16, colW - valW - 6));
-                g.drawString(font, name, fx, fy, 0xfff3eee4, false);
+                g.drawString(font, name, fx, fy, (alpha << 24) | 0xf3eee4, false);
                 if (!entry.value().isEmpty()) {
-                    g.drawString(font, entry.value(), fx + colW - valW, fy, 0xffffc468, false);
+                    g.drawString(font, entry.value(), fx + colW - valW, fy, (alpha << 24) | 0xffc468, false);
                 }
             }
             y += fanRows * 14 + 7;
         }
 
-        // Fan / score summary sits ABOVE the 4-player compass layout
+        // Fan / score summary appears right after all fan entries finish revealing
         int centerX = left + w / 2;
         if (!summary.isEmpty()) {
-            g.drawCenteredString(font, Component.literal(summary), centerX, y + 2, 0xffffc468);
+            long sumElapsed = sincePopup - (fans.size() + 1L) * FAN_STEP_NS;
+            if (sumElapsed >= 0 || fans.isEmpty()) {
+                float sk = fans.isEmpty() ? 1f : Math.clamp(sumElapsed / (float) FAN_FADE_NS, 0f, 1f);
+                int sAlpha = Math.clamp(Math.round(sk * 255f), 24, 255);
+                g.drawCenteredString(font, Component.literal(summary), centerX, y + 2, (sAlpha << 24) | 0xffc468);
+            }
             y += 16;
         }
 
@@ -366,11 +412,15 @@ final class RoundResultPanel {
                 cx = centerX - cardW / 2;
                 cy = botRowY;
             }
-            int bg = s.winner ? 0xff29425a : 0xff1e303d;
+            boolean ready = readySeats.get(s.seat);
+            int bg = ready ? 0xff21483e : s.winner ? 0xff29425a : 0xff1e303d;
             g.fill(cx, cy, cx + cardW, cy + cardH, bg);
-            g.fill(cx, cy, cx + cardW, cy + 2, s.winner ? 0xffffa63a : 0xff466273);
-            String label = font.plainSubstrByWidth(s.wind + " " + s.name, cardW - 6);
+            g.fill(cx, cy, cx + cardW, cy + 2, ready ? 0xff63d7a4 : s.winner ? 0xffffa63a : 0xff466273);
+            String readyLabel = ready ? tr("salasasa.ui.round_ready") : "";
+            int readyWidth = ready ? font.width(readyLabel) + 5 : 0;
+            String label = font.plainSubstrByWidth(s.wind + " " + s.name, Math.max(0, cardW - 8 - readyWidth));
             g.drawString(font, label, cx + 4, cy + 4, 0xffe4ede9, false);
+            if (ready) g.drawString(font, readyLabel, cx + cardW - readyWidth, cy + 4, 0xff9af0b8, false);
             String totalStr = Integer.toString(s.total);
             g.drawString(font, totalStr, cx + 4, cy + 15, 0xffc6d4d8, false);
             String deltaStr = s.delta > 0 ? "+" + s.delta : Integer.toString(s.delta);

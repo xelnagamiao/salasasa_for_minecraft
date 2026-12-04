@@ -23,6 +23,25 @@ final class PlayPreferences {
         }
     }
 
+    enum AuraStyle {
+        CHAMPAGNE_GOLD("香槟金（标准）", 0),
+        ICE_BLUE("冰蓝光点", 1),
+        AMBER_WISPS("琥珀细光", 2),
+        MINIMALIST_GLOW("暖白微光（极简）", 3);
+
+        final String label;
+        final int variantId;
+
+        AuraStyle(String label, int variantId) {
+            this.label = label;
+            this.variantId = variantId;
+        }
+
+        AuraStyle next() {
+            return values()[(ordinal() + 1) % values().length];
+        }
+    }
+
     enum MouseShortcut {
         DOUBLE_CLICK("双击"),
         RIGHT_CLICK("右键"),
@@ -62,6 +81,7 @@ final class PlayPreferences {
     private static final Path FILE =
             FabricLoader.getInstance().getConfigDir().resolve("salasasa-play-prefs.json");
     private static ClaimStyle claimStyle = ClaimStyle.MAJSOUL;
+    private static AuraStyle auraStyle = AuraStyle.CHAMPAGNE_GOLD;
     private static MouseShortcut moqieShortcut = MouseShortcut.DOUBLE_CLICK;
     private static MouseShortcut passShortcut = MouseShortcut.RIGHT_CLICK;
     private static boolean showGiveUpButton = false;
@@ -72,23 +92,29 @@ final class PlayPreferences {
     private static void ensureLoaded() {
         if (loaded) return;
         loaded = true;
-        if (!Files.exists(FILE)) return;
-        try {
-            JsonObject o = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
-            if (o.has("claim_style")) {
-                String s = o.get("claim_style").getAsString();
-                claimStyle = "TENHOU".equalsIgnoreCase(s) ? ClaimStyle.TENHOU : ClaimStyle.MAJSOUL;
-            }
-            if (o.has("moqie_shortcut")) {
-                moqieShortcut = MouseShortcut.parse(o.get("moqie_shortcut").getAsString(), MouseShortcut.DOUBLE_CLICK);
-            }
-            if (o.has("pass_shortcut")) {
-                passShortcut = MouseShortcut.parse(o.get("pass_shortcut").getAsString(), MouseShortcut.RIGHT_CLICK);
-            }
-            if (o.has("show_give_up_button")) {
-                showGiveUpButton = o.get("show_give_up_button").getAsBoolean();
-            }
-        } catch (Exception ignored) {}
+        if (Files.exists(FILE)) {
+            try {
+                JsonObject o = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+                if (o.has("claim_style")) {
+                    String s = o.get("claim_style").getAsString();
+                    claimStyle = "TENHOU".equalsIgnoreCase(s) ? ClaimStyle.TENHOU : ClaimStyle.MAJSOUL;
+                }
+                if (o.has("aura_style")) {
+                    String s = o.get("aura_style").getAsString();
+                    for (var style : AuraStyle.values()) if (style.name().equalsIgnoreCase(s)) auraStyle = style;
+                }
+                if (o.has("moqie_shortcut")) {
+                    moqieShortcut = MouseShortcut.parse(o.get("moqie_shortcut").getAsString(), MouseShortcut.DOUBLE_CLICK);
+                }
+                if (o.has("pass_shortcut")) {
+                    passShortcut = MouseShortcut.parse(o.get("pass_shortcut").getAsString(), MouseShortcut.RIGHT_CLICK);
+                }
+                if (o.has("show_give_up_button")) {
+                    showGiveUpButton = o.get("show_give_up_button").getAsBoolean();
+                }
+            } catch (Exception ignored) {}
+        }
+        ReactionTileAura.activeVariant = auraStyle.variantId;
     }
 
     private static void save() {
@@ -96,6 +122,7 @@ final class PlayPreferences {
             Files.createDirectories(FILE.getParent());
             JsonObject o = new JsonObject();
             o.addProperty("claim_style", claimStyle.name());
+            o.addProperty("aura_style", auraStyle.name());
             o.addProperty("moqie_shortcut", moqieShortcut.name());
             o.addProperty("pass_shortcut", passShortcut.name());
             o.addProperty("show_give_up_button", showGiveUpButton);
@@ -118,6 +145,18 @@ final class PlayPreferences {
         ensureLoaded();
         if (style == null) return;
         claimStyle = style;
+        save();
+    }
+
+    static AuraStyle auraStyle() {
+        ensureLoaded();
+        return auraStyle;
+    }
+
+    static void toggleAuraStyle() {
+        ensureLoaded();
+        auraStyle = auraStyle.next();
+        ReactionTileAura.activeVariant = auraStyle.variantId;
         save();
     }
 

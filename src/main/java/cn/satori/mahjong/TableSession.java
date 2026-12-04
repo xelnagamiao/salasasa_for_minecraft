@@ -31,7 +31,7 @@ public final class TableSession implements AutoCloseable {
     private record Bot(UUID id, int kind) {
         String name() {
             return switch (kind) {
-                case 0 -> "麻雀罗伯特";
+                case 0 -> "摸切罗伯特";
                 case 2 -> "牌效罗伯特";
                 case 3 -> "高性能罗伯特";
                 default -> throw new IllegalStateException("Unknown bot");
@@ -41,6 +41,7 @@ public final class TableSession implements AutoCloseable {
     private static final List<Integer> BOT_KINDS = List.of(0, 2, 3);
     private final Map<Integer, Bot> bots = new HashMap<>();
     private final Map<UUID, Integer> matchSeats = new HashMap<>();
+    private final List<UUID> originalMatchSeats = new ArrayList<>(4);
     private Map<Integer, UUID> last = Map.of();
     private long rosterRevision;
     private String preset = "beginner";
@@ -56,6 +57,7 @@ public final class TableSession implements AutoCloseable {
     private final Map<UUID, Long> nearbyViewVersions = new HashMap<>();
     private JsonObject lastWorldView;
     private long worldViewVersion;
+    private int sceneChairOffset;
     private static final long SECOND = 1_000_000_000L;
 
     private boolean canWatch(ServerPlayer p) {
@@ -166,6 +168,14 @@ public final class TableSession implements AutoCloseable {
         return engine != null ? matchSeats.get(id) : null;
     }
 
+    public boolean hasBotAtChair(int chair) {
+        return !mixed.published() && bots.containsKey(chair);
+    }
+
+    public boolean isOpenMatchSeat(int chair) {
+        return engine != null && !bots.containsKey(chair) && !seated().containsKey(chair);
+    }
+
     public boolean allowsSeat(ServerPlayer p, int seat) {
         if (!mixed.allows(p, seat)) return false;
         if (launching && !Objects.equals(matchSeats.get(p.getUUID()), seat)) return false;
@@ -177,7 +187,10 @@ public final class TableSession implements AutoCloseable {
         }
         if (engine != null && !Objects.equals(matchSeats.get(p.getUUID()), seat)) {
             if (!bots.containsKey(seat) && occupant == null) {
-                // Seat is open (e.g. a bot was kicked or a player left) -> allow human to sit & take over mid-match!
+                if (matchSeats.containsKey(p.getUUID())) {
+                    error(p, "请右键自己原来的座位");
+                    return false;
+                }
                 UUID oldId = null;
                 for (var entry : matchSeats.entrySet()) {
                     if (entry.getValue() == seat) {
@@ -186,8 +199,7 @@ public final class TableSession implements AutoCloseable {
                     }
                 }
                 if (oldId != null) {
-                    matchSeats.remove(oldId);
-                    matchSeats.put(p.getUUID(), seat);
+                    replaceMatchSeat(oldId, p.getUUID(), seat);
                     engine.humanTakeOver(oldId, p.getUUID(), p.getGameProfile().getName());
                     return true;
                 }
@@ -731,17 +743,14 @@ public final class TableSession implements AutoCloseable {
                 return;
             }
             case "kickLocalBot" -> {
-                if (engine == null) return;
-                String targetName = j.has("name") ? j.get("name").getAsString() : "";
-                Integer targetChair = null;
-                for (var entry : bots.entrySet()) {
-                    if (entry.getValue().name().equals(targetName)) {
-                        targetChair = entry.getKey();
-                        break;
-                    }
-                }
-                if (targetChair == null) return;
-                kickBotAtChair(p, targetChair);
+                Integer chair = requestedMatchChair(j);
+                if (engine != null && chair != null) kickBotAtChair(p, chair);
+                return;
+            }
+            case "addLocalMatchBot" -> {
+                Integer chair = requestedMatchChair(j);
+                int kind = j.has("botKind") ? j.get("botKind").getAsInt() : -1;
+                if (engine != null && chair != null && BOT_KINDS.contains(kind)) addBotAtChair(chair, kind);
                 return;
             }
             default -> {
@@ -775,8 +784,10 @@ public final class TableSession implements AutoCloseable {
         String selected = preset;
         JsonObject config = LobbyRules.tableConfig(preset, options);
         config.add("game_round", config.remove("gameround"));
-        config.add("step_timer", config.remove("stepTimerValue"));
-        config.add("round_timer", config.remove("roundTimerValue"));
+        config.remove("stepTimerValue");
+        config.remove("roundTimerValue");
+        config.addProperty("step_timer", 0);
+        config.addProperty("round_timer", 0);
         Thread.ofVirtual()
                 .name("Salasasa table startup")
                 .start(
@@ -859,11 +870,13 @@ public final class TableSession implements AutoCloseable {
         if (order.size() != 4 || matchSeats.size() != 4) return;
         var players = order.asList().stream().map(x -> UUID.fromString(x.getAsString())).toList();
         if (!new HashSet<>(players).equals(matchSeats.keySet())) return;
+        if (originalMatchSeats.isEmpty()) originalMatchSeats.addAll(players);
         int[] votes = new int[4];
         for (int index = 0; index < 4; index++)
             votes[(matchSeats.get(players.get(index)) + index) % 4]++;
         int offset = 0;
         for (int i = 1; i < 4; i++) if (votes[i] > votes[offset]) offset = i;
+        sceneChairOffset = offset;
         var live = seated();
         var nextBots = new HashMap<Integer, Bot>();
         for (int index = 0; index < 4; index++) {
@@ -929,8 +942,16 @@ public final class TableSession implements AutoCloseable {
             case "started" -> marker("salasasa:local");
             case "worldView" -> {
                 lastWorldView = e.getAsJsonObject("packet");
+                lastWorldView.addProperty("chair_offset", sceneChairOffset);
                 worldViewVersion++;
                 syncNearbyWorldView();
+            }
+            case "worldHover" -> {
+                var packet = e.getAsJsonObject("packet");
+                for (UUID observer : nearbyViewVersions.keySet()) {
+                    var player = server.getPlayerList().getPlayer(observer);
+                    if (player != null) send(player, "worldHover", packet, false);
+                }
             }
             case "relay" -> {
                 UUID id = UUID.fromString(e.get("player").getAsString());
@@ -969,10 +990,7 @@ public final class TableSession implements AutoCloseable {
         }
     }
 
-    /**
-     * Outside-table chair interaction: right-clicking a bot chair removes the bot;
-     * shift+right-clicking an empty chair adds a bot (works in local waiting room AND live local match!).
-     */
+    /** Outside-table right-click on a bot chair only removes its occupant. */
     public static boolean tryToggleChairBot(TableBlockEntity table, ServerPlayer player, int chair) {
         if (table == null || player == null || player.isPassenger()) return false;
         var session = table.session;
@@ -980,10 +998,6 @@ public final class TableSession implements AutoCloseable {
         if (!session.lobby.created() && session.engine == null) return false;
         if (session.bots.containsKey(chair)) {
             session.kickBotAtChair(player, chair);
-            return true;
-        }
-        if (player.isShiftKeyDown() && !session.seated().containsKey(chair)) {
-            session.addBotAtChair(player, chair);
             return true;
         }
         return false;
@@ -1002,29 +1016,30 @@ public final class TableSession implements AutoCloseable {
         }
     }
 
-    private void addBotAtChair(ServerPlayer actor, int chair) {
-        if (bots.containsKey(chair) || seated().containsKey(chair)) return;
-        var added = new Bot(UUID.randomUUID(), 3); // 高性能罗伯特
+    private Integer requestedMatchChair(JsonObject request) {
+        int index = request.has("seat_original_index") ? request.get("seat_original_index").getAsInt() : -1;
+        return index >= 0 && index < originalMatchSeats.size() ? matchSeats.get(originalMatchSeats.get(index)) : null;
+    }
+
+    private void replaceMatchSeat(UUID oldId, UUID newId, int chair) {
+        matchSeats.remove(oldId);
+        matchSeats.put(newId, chair);
+        int index = originalMatchSeats.indexOf(oldId);
+        if (index >= 0) originalMatchSeats.set(index, newId);
+    }
+
+    private void addBotAtChair(int chair, int kind) {
+        if (!isOpenMatchSeat(chair)) return;
+        UUID oldId = matchSeats.entrySet().stream().filter(e -> e.getValue() == chair)
+                .map(Map.Entry::getKey).findFirst().orElse(null);
+        if (oldId == null) return;
+        var added = new Bot(UUID.randomUUID(), kind);
+        replaceMatchSeat(oldId, added.id(), chair);
         bots.put(chair, added);
         rosterRevision++;
-        if (engine != null) {
-            UUID oldId = null;
-            for (var entry : matchSeats.entrySet()) {
-                if (entry.getValue() == chair) {
-                    oldId = entry.getKey();
-                    break;
-                }
-            }
-            if (oldId != null) matchSeats.remove(oldId);
-            matchSeats.put(added.id(), chair);
-            engine.addBotAtSeat(oldId, added.id(), added.name(), added.kind());
-        }
+        engine.addBotAtSeat(oldId, added.id(), added.name(), added.kind());
         syncBots();
         broadcast();
-        if (actor != null) {
-            actor.displayClientMessage(
-                    Component.literal("已在座位添加机器人 " + added.name()), true);
-        }
     }
 
     public static void stop(MinecraftServer server) {
@@ -1049,6 +1064,8 @@ public final class TableSession implements AutoCloseable {
         ready.clear();
         bots.clear();
         matchSeats.clear();
+        originalMatchSeats.clear();
+        sceneChairOffset = 0;
         last = Map.of();
         arrival.clear();
         host = null;

@@ -9,7 +9,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LocalRoomSettingsTest {
     @Test void preservesAllUnitySpeedChoicesAndTheLegacyFastAlias() {
         var form = new JsonObject();
-        assertEquals("fast", LocalRoomSettings.read("beginner", form).get("bot_speed").getAsString());
+        assertEquals("medium", LocalRoomSettings.read("beginner", form).get("bot_speed").getAsString());
         for (String speed : List.of("instant", "fast", "medium", "slow", "standard")) {
             form.addProperty("bot_speed", speed);
             assertEquals(speed.equals("standard") ? "fast" : speed,

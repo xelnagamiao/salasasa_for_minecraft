@@ -123,6 +123,7 @@
   "salasasa.ui.hide_panel": "隐藏面板",
   "salasasa.ui.show_panel": "显示面板",
   "salasasa.ui.confirm": "确定",
+  "salasasa.ui.round_ready": "已准备",
   "salasasa.ui.cuohe_distribute": "扣30/各+10",
   "salasasa.ui.cuohe_penalty_only": "扣40/不加分",
   "salasasa.scoreboard.round": "局数",

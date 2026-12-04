@@ -1,11 +1,10 @@
 import groovy.json.JsonOutput
 import java.security.MessageDigest
-import org.apache.tools.ant.filters.ReplaceTokens
 
 apply from: 'tools/distribution/verify.gradle'
 
 def releaseJar = tasks.named('remapJar').flatMap { it.archiveFile }
-def releaseDir = layout.buildDirectory.dir("distributions/${project.version}")
+def releaseDir = layout.buildDirectory.dir("releases/${project.version}")
 def packDir = layout.buildDirectory.dir('intermediates/distribution')
 def indexFile = packDir.map { it.file('modrinth.index.json') }
 def versions = [
@@ -65,27 +64,21 @@ def writeInventory = tasks.register('writeDistributionInventory') {
 
 def stage = tasks.register('assembleDistribution', Sync) {
     group = 'distribution'
-    description = 'Stage and verify the Fabric universal JAR, portable Modrinth pack and dedicated-server configuration.'
+    description = 'Stage and verify the shared client/server JAR and Modrinth pack in one release folder.'
     dependsOn writeInventory
     from(releaseJar)
     from(pack.flatMap { it.archiveFile })
     from(packDir) { include 'manifest.json', 'SHA256SUMS' }
-    from('tools/distribution/compose.yaml') {
-        into 'server'
-        filter(ReplaceTokens, tokens: [
-            minecraft: versions.minecraft, loader: versions.loader,
-            jarFile: releaseJar.get().asFile.name
-        ])
-    }
     inputs.properties(versions)
-    filteringCharset = 'UTF-8'
     into releaseDir
     doLast { project.ext.verifySalasasaDistribution(destinationDir, versions) }
 }
 
+tasks.named('build') { dependsOn stage }
+
 tasks.register('verifyDistribution') {
     group = 'verification'
-    description = 'Check the staged client/server entrypoints, nested API, checksums and modpack contents.'
+    description = 'Check the shared client/server JAR, nested API, checksums and modpack contents.'
     dependsOn stage
     doLast { project.ext.verifySalasasaDistribution(releaseDir.get().asFile, versions) }
 }

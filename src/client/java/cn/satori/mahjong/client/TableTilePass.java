@@ -163,7 +163,8 @@ public final class TableTilePass {
                     instances.add(
                             tile, new Matrix4f(pose.last().pose()), lamp, up, voidTile, visibility,
                             SalasasaClient.INSTANCE.board.active && table.pos.equals(SalasasaClient.INSTANCE.pos)
-                                    ? SalasasaClient.INSTANCE.board.presentation.style(tile) : 0);
+                                    ? SalasasaClient.INSTANCE.board.presentation.style(tile)
+                                    : WorldLocalBoards.hint(mc.level.dimension(), table.pos, tile));
                     pose.popPose();
                 }
                 pose.popPose();

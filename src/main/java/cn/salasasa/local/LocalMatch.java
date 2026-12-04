@@ -11,6 +11,7 @@ import cn.salasasa.local.riichi.RiichiRound;
 import cn.salasasa.local.sichuan.SichuanSettlement;
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.TurtleSticker;
+import cn.satori.mahjong.protocol.SalasasaTableLayout;
 
 import com.google.gson.*;
 
@@ -46,7 +47,7 @@ final class LocalMatch {
     final RiichiTableFlow riichiFlow = new RiichiTableFlow(this);
     final BigInteger seed;
     final int maxRound, stepTime, roundTime, minimum, delay;
-    final boolean gb, riichi, sichuan, exchange, casual;
+    final boolean gb, riichi, sichuan, exchange, casual, untimed;
     LocalWall wall;
     int round = 1,
             serial = 1,
@@ -131,14 +132,15 @@ final class LocalMatch {
         maxRound = num(config, "gameround", 1);
         stepTime = num(config, "stepTimerValue", 5);
         roundTime = num(config, "roundTimerValue", 20);
-        casual = "casual".equals(str(config, "local_mode", "")) || (roundTime == 0 && stepTime == 0);
+        casual = "casual".equals(str(config, "local_mode", ""));
+        untimed = casual || roundTime == 0 && stepTime == 0;
         minimum = num(config, "hepai_limit", gb ? 8 : riichi ? 1 : 0);
         delay =
-                switch (str(config, "bot_speed", "fast")) {
+                switch (str(config, "bot_speed", "medium")) {
                     case "instant" -> 0;
-                    case "medium" -> 1000;
+                    case "fast" -> 500;
                     case "slow" -> 1500;
-                    default -> 500;
+                    default -> 1000;
                 };
         String hex = str(config, "random_seed", "0").strip().replaceFirst("^(0x|0X)", "");
         seed =
@@ -215,6 +217,7 @@ final class LocalMatch {
             seats.get(turn).hand.add(wall.draw(false));
             seats.get(turn).drawn = true;
         }
+        for (var p : seats) if (p.bot >= 0) sortBotHand(p);
         output.accept(
                 obj(
                         "event",
@@ -269,6 +272,7 @@ final class LocalMatch {
             var other = seats.get(i);
             // Casual mode reveals all hands openly to bystanders; competitive mode masks concealed hands as blank tiles (0).
             var row = other.view(i, casual);
+            if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (!casual) {
                 var blanks = new JsonArray();
                 for (int k = 0; k < other.hand.size(); k++) blanks.add(0);
@@ -283,18 +287,24 @@ final class LocalMatch {
             if (riichi) riichiFlow.updateSnapshot(row, other, null);
             rows.add(row);
         }
+        var allDora = wall == null ? List.<Integer>of() : wall.indicators(false);
+        var baseDora = allDora.isEmpty() ? List.<Integer>of() : allDora.subList(0, 1);
+        var kanDora = allDora.size() > 1 ? allDora.subList(1, allDora.size()) : List.<Integer>of();
         return obj(
                 "gamestate_id", id,
                 "room_rule", rule,
                 "casual", casual,
                 "current_round", round,
+                "hand_serial", serial,
                 "max_round", maxRound,
                 "dealer_index", dealer,
                 "current_player_index", turn,
                 "tile_count", wall == null ? 0 : wall.remaining(),
+                "replacement_draws", wall == null ? 0 : wall.replacements(),
                 "riichi_sticks", sticks,
                 "honba", honba,
-                "dora_indicators", wall == null ? List.of() : wall.indicators(false),
+                "dora_indicators", baseDora,
+                "kan_dora_indicators", kanDora,
                 "players_info", rows);
     }
 
@@ -322,6 +332,9 @@ final class LocalMatch {
                     .getAsJsonObject()
                     .add("sbr_received_tiles", obj("v", received.get(p)).get("v"));
         var info = config.deepCopy();
+        var allDora = wall.indicators(false);
+        var baseDora = allDora.isEmpty() ? List.<Integer>of() : allDora.subList(0, 1);
+        var kanDora = allDora.size() > 1 ? allDora.subList(1, allDora.size()) : List.<Integer>of();
         for (var e :
                 obj(
                                 "gamestate_id",
@@ -334,6 +347,8 @@ final class LocalMatch {
                                 "1",
                                 "current_round",
                                 round,
+                                "hand_serial",
+                                serial,
                                 "max_round",
                                 maxRound,
                                 "dealer_index",
@@ -357,13 +372,18 @@ final class LocalMatch {
                                 "honba",
                                 honba,
                                 "dora_indicators",
-                                wall.indicators(false),
+                                baseDora,
+                                "replacement_draws",
+                                wall.replacements(),
+                                "kan_dora_indicators",
+                                kanDora,
                                 "sbr_exchange_direction",
                                 direction)
                         .entrySet()) info.add(e.getKey(), e.getValue());
         var msg = packet("game_start", "game_info", info);
         msg.addProperty("timeout_auto_moqie", p.hosted);
         if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
+        if (phase == Phase.READY) msg.add("settlement_sync", settlementSync());
         return msg;
     }
 
@@ -378,6 +398,8 @@ final class LocalMatch {
             throw new IllegalArgumentException("无效观战席位");
         watchers.put(observer, player);
         deliver("packet", observer, snapshot(player));
+        for (var occupant : seats) if (occupant.hoveredIndex >= 0)
+            deliver("packet", observer, hoverPacket(occupant));
     }
 
     void unwatch(UUID observer) {
@@ -404,6 +426,7 @@ final class LocalMatch {
         boolean wasOnline = !p.disconnected;
         boolean voteChanged = wasOnline != online && votePhase.endsWith("voting");
         p.disconnected = !online;
+        if (!online) updateHover(p, -1);
         if (!online) {
             relays.remove(uuid);
             // Casual mode allows players to freely leave and rejoin the table without ending the match.
@@ -434,6 +457,20 @@ final class LocalMatch {
         }
     }
 
+    void vacateSeat(UUID humanId, UUID replacementId) {
+        if (phase == Phase.FINISHED || humanId == null) return;
+        var p = identities.get(humanId);
+        if (p == null || p.bot >= 0) return;
+        connection(humanId, false);
+        if (replacementId != null) humanTakeOver(humanId, replacementId, "玩家");
+    }
+
+    private static void sortBotHand(TablePlayer p) {
+        if (p == null || p.bot < 0 || p.hand.size() <= 1) return;
+        int end = p.drawn ? p.hand.size() - 1 : p.hand.size();
+        if (end > 1) p.hand.subList(0, end).sort(Comparator.comparingInt(t -> normal(t)));
+    }
+
     void kickBot(UUID botId) {
         if (phase == Phase.FINISHED || botId == null) return;
         var p = identities.get(botId);
@@ -442,23 +479,27 @@ final class LocalMatch {
         if (alarm != null) alarm.cancel(false);
         p.bot = -1;
         p.disconnected = true;
-        p.name = "空位";
-        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendSnapshot(s);
+        p.name = "";
+        int idx = seats.indexOf(p);
+        var update = obj(
+                "type", "gamestate/local_seat_update",
+                "gamestate_id", id,
+                "player_index", idx,
+                "name", "",
+                "bot_kind", -1,
+                "empty", true);
+        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update, false);
         emitWorldView();
+        if (phase == Phase.CLAIM && asks.containsKey(p) && !answers.containsKey(p)) {
+            var pass = choices(asks.get(p)).contains("force_pass") ? "force_pass" : "pass";
+            accept(p, obj("action", pass));
+        } else if (asks.containsKey(p)) arm(p);
     }
 
     void addBotAtSeat(UUID oldId, UUID botId, String botName, int botKind) {
         if (phase == Phase.FINISHED || botId == null) return;
-        var p = oldId != null ? identities.get(oldId) : null;
-        if (p == null) {
-            for (var s : seats) {
-                if (s.bot < 0 && s.disconnected) {
-                    p = s;
-                    break;
-                }
-            }
-        }
-        if (p == null) return;
+        var p = identities.get(oldId);
+        if (p == null || p.bot >= 0 || !p.disconnected) return;
         var alarm = alarms.remove(p);
         if (alarm != null) alarm.cancel(false);
         identities.remove(p.id);
@@ -467,9 +508,23 @@ final class LocalMatch {
         p.bot = botKind;
         p.disconnected = false;
         p.hosted = false;
+        sortBotHand(p);
         identities.put(botId, p);
-        if (asks.containsKey(p)) arm(p);
-        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendSnapshot(s);
+        int idx = seats.indexOf(p);
+        var update = obj(
+                "type", "gamestate/local_seat_update",
+                "gamestate_id", id,
+                "player_index", idx,
+                "name", botName,
+                "bot_kind", botKind,
+                "empty", false);
+        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update, false);
+        if (phase == Phase.READY && asks.containsKey(p)) {
+            accept(p, obj("action", "ready"));
+        } else if (asks.containsKey(p)) {
+            deadlines.remove(p);
+            arm(p);
+        }
         emitWorldView();
     }
 
@@ -575,7 +630,8 @@ final class LocalMatch {
         if (old != null) old.cancel(false);
         if (frozen()) return;
         // Casual mode has no time limit and pauses cleanly when a human leaves their seat.
-        if (p.bot < 0 && casual) return;
+        if (p.bot < 0 && !p.name.isEmpty() && !p.hosted
+                && (casual || untimed && !p.disconnected)) return;
         boolean recheck = asks.get(p) != null && flag(asks.get(p), "is_tactical_recheck", false);
         long ms = p.bot >= 0 ? delay : Math.max(300, (p.bank + stepTime) * 1000L);
         if (recheck) ms = p.bot >= 0 ? Math.min(delay, tacticalClaims.graceSeconds() * 1000L)
@@ -659,12 +715,8 @@ final class LocalMatch {
         }
         if (type.equals("gamestate/local_hover_tile")) {
             int handIdx = num(msg, "hand_index", -1);
-            var info = obj(
-                    "type", "gamestate/local_hover_tile",
-                    "gamestate_id", id,
-                    "player_index", seats.indexOf(p),
-                    "hand_index", handIdx);
-            for (var other : seats) if (other != p) send(other, info, false);
+            if (handIdx < -1 || handIdx >= p.hand.size()) return;
+            updateHover(p, handIdx);
             return;
         }
         if (type.equals("gamestate/local_reorder_hand")) {
@@ -677,6 +729,7 @@ final class LocalMatch {
             Collections.sort(expected);
             Collections.sort(actual);
             if (!expected.equals(actual)) return;
+            updateHover(p, -1);
             p.hand.clear();
             p.hand.addAll(next);
             int idx = seats.indexOf(p);
@@ -740,6 +793,20 @@ final class LocalMatch {
                                 : type.equals(prefix + "send_action") ? str(msg, "action", "") : "";
         msg.addProperty("action", a);
         accept(p, msg);
+    }
+
+    private JsonObject hoverPacket(TablePlayer p) {
+        return obj("type", "gamestate/local_hover_tile", "gamestate_id", id,
+                "player_index", seats.indexOf(p), "hand_index", p.hoveredIndex);
+    }
+
+    private void updateHover(TablePlayer p, int index) {
+        if (p.hoveredIndex == index) return;
+        p.hoveredIndex = index;
+        var packet = hoverPacket(p);
+        for (var other : seats) if (other != p) send(other, packet, false);
+        for (UUID observer : watchers.keySet()) deliver("packet", observer, packet);
+        if (casual) output.accept(obj("event", "worldHover", "packet", packet));
     }
 
     JsonObject context(TablePlayer p, int tile, boolean self) {
@@ -1201,7 +1268,7 @@ final class LocalMatch {
                                     tick,
                                     "tile_count",
                                     wall.remaining());
-                    if (viewer == p) data.addProperty("deal_tile", tile);
+                    if (viewer == p || casual) data.addProperty("deal_tile", tile);
                     send(viewer, packet("do_action", "do_action_info", data), true);
                 }
                 openingFlowers(turn);
@@ -1248,7 +1315,7 @@ final class LocalMatch {
     }
 
     void consumeClock(TablePlayer p) {
-        if (p.bot >= 0 || p.hosted || p.disconnected) return;
+        if (untimed || p.bot >= 0 || p.hosted || p.disconnected) return;
         long left = deadlines.getOrDefault(p, nanoTime.getAsLong()) - nanoTime.getAsLong();
         p.bank = Math.min(p.bank, (int) Math.max(0, TimeUnit.NANOSECONDS.toSeconds(left) + 1));
     }
@@ -1355,7 +1422,8 @@ final class LocalMatch {
                             tick,
                             "tile_count",
                             wall.remaining());
-            if (viewer == p) data.addProperty("deal_tile", tile);
+            if (p.bot >= 0) sortBotHand(p);
+            if (viewer == p || casual) data.addProperty("deal_tile", tile);
             send(viewer, packet("do_action", "do_action_info", data), true);
         }
         emitWorldView();
@@ -1363,6 +1431,7 @@ final class LocalMatch {
     }
 
     void activity(int actor, String a, JsonObject info) {
+        updateHover(seats.get(actor), -1);
         info.addProperty("action_player", actor);
         info.addProperty("action_tick", ++tick);
         info.add("action_list", obj("v", List.of(a)).get("v"));
@@ -1431,6 +1500,7 @@ final class LocalMatch {
         int tile = p.hand.remove(i);
         boolean drawn = hadDraw && i == p.hand.size();
         p.drawn = false;
+        if (p.bot >= 0) sortBotHand(p);
         p.forbidden.clear();
         p.river.add(tile);
         p.oldRiver.add(tile);
@@ -1597,21 +1667,16 @@ final class LocalMatch {
         from.sideways.removeLast();
         List<Integer> pair = ints(answer.getAsJsonArray("pair"));
         if (a.startsWith("chi_")) {
-            mask.addAll(List.of(1, lastTile));
             for (int tile : pair) {
                 p.hand.remove(Integer.valueOf(tile));
                 mask.add(0);
                 mask.add(tile);
             }
+            int sideways = SalasasaTableLayout.claimedTileSlot(i, source, 3) * 2;
+            mask.addAll(sideways, List.of(1, lastTile));
         } else {
-            int claimed = (source - i + 4) % 4;
             int groupSize = a.equals("gang") ? 4 : 3;
-            int sideways =
-                    switch (claimed) {
-                        case 3 -> 0;
-                        case 2 -> 1;
-                        default -> groupSize - 1;
-                    };
+            int sideways = SalasasaTableLayout.claimedTileSlot(i, source, groupSize);
             for (int j = 0; j < groupSize; j++) {
                 mask.add(j == sideways ? 1 : 0);
                 mask.add(j == sideways ? lastTile : p.take(face));
@@ -1620,6 +1685,7 @@ final class LocalMatch {
         breakFirstTurn();
         p.melds.add(mask);
         p.drawn = false;
+        if (p.bot >= 0) sortBotHand(p);
         turn = i;
         if (riichi) {
             flip(policy.called(i, source, a, lastTile, obj("m", p.melds).getAsJsonArray("m")));
@@ -1668,6 +1734,7 @@ final class LocalMatch {
         }
         rob = false;
         p.drawn = false;
+        if (p.bot >= 0) sortBotHand(p);
         p.forbidden.clear();
         turn = source;
         breakFirstTurn();
@@ -1692,6 +1759,7 @@ final class LocalMatch {
 
     void revealDora() {
         wall.revealIndicator();
+        var indicators = wall.indicators(false);
         var packet =
                 obj(
                         "type",
@@ -1699,9 +1767,9 @@ final class LocalMatch {
                         "gamestate_id",
                         id,
                         "dora_indicators",
-                        wall.indicators(false),
+                        indicators.subList(0, 1),
                         "kan_dora_indicators",
-                        List.of());
+                        indicators.subList(1, indicators.size()));
         broadcast(packet);
     }
 
@@ -1825,10 +1893,7 @@ final class LocalMatch {
                         else if (resumeRob) ownKong();
                         else draw(nextActive(resumeFrom), "deal_tile");
                     };
-                    window(Phase.READY);
-                    resultId = UUID.randomUUID().toString();
-                    for (var seatPlayer : seats) ask(seatPlayer, List.of("ready"), new JsonObject());
-                    readyStatus();
+                    beginReady();
                     return;
                 }
                 throw new IllegalArgumentException("未达到起和条件");
@@ -2042,10 +2107,15 @@ final class LocalMatch {
             p.rounds.add(round);
         }
         if (phase == Phase.FINISHED) return;
+        beginReady();
+    }
+
+    private void beginReady() {
         window(Phase.READY);
         resultId = UUID.randomUUID().toString();
-        for (var p : seats) ask(p, List.of("ready"), new JsonObject());
+        for (var p : seats) if (p.bot < 0) ask(p, List.of("ready"), new JsonObject());
         readyStatus();
+        if (asks.isEmpty()) nextRound();
     }
 
     void settleDeferred() {
@@ -2070,12 +2140,16 @@ final class LocalMatch {
     }
 
     void readyStatus() {
+        var sync = settlementSync();
+        var msg = packet("ready_status", "ready_status_info", obj("player_to_ready", sync.get("player_to_ready")));
+        msg.add("settlement_sync", sync);
+        broadcast(msg);
+    }
+
+    private JsonObject settlementSync() {
         var ready = new JsonObject();
         for (int i = 0; i < 4; i++) ready.addProperty("" + i, !asks.containsKey(seats.get(i)));
-        var msg = packet("ready_status", "ready_status_info", obj("player_to_ready", ready));
-        msg.add(
-                "settlement_sync",
-                obj(
+        return obj(
                         "phase",
                         "waiting_ready",
                         "gamestate_id",
@@ -2083,10 +2157,9 @@ final class LocalMatch {
                         "result_id",
                         resultId,
                         "remaining_ms",
-                        (roundTime + stepTime) * 1000,
+                        untimed ? 0 : (roundTime + stepTime) * 1000,
                         "player_to_ready",
-                        ready));
-        broadcast(msg);
+                        ready);
     }
 
     void nextRound() {

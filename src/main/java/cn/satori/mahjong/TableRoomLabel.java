@@ -131,13 +131,13 @@ final class TableRoomLabel {
                     case "4" -> "全庄";
                     default -> room.get("gameround") + "圈";
                 };
-        lines.add(
-                length
+        lines.add(online
+                ? length
                         + " · 每步 "
                         + room.get("stepTimerValue")
                         + " 秒 · 每局 "
                         + room.get("roundTimerValue")
-                        + " 秒");
+                        + " 秒" : length);
         List<String> entries = new ArrayList<>();
         for (var field : room.entrySet()) {
             String key = field.getKey();

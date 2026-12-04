@@ -216,9 +216,12 @@ public final class TableBlock extends BaseEntityBlock {
             player.displayClientMessage(Component.translatable("satori.table.incomplete"), true);
             return InteractionResult.SUCCESS;
         }
-        if (player instanceof ServerPlayer serverPlayer)
+        if (player instanceof ServerPlayer serverPlayer) {
+            if (!player.isPassenger() && level.getBlockEntity(center) instanceof TableBlockEntity table
+                    && !table.isSatoriTable() && table.session.localPlaying()) return InteractionResult.SUCCESS;
             TableSeating.sit(
                     serverPlayer, center, TableSeating.direction(center, player.position()));
+        }
         return InteractionResult.SUCCESS;
     }
 }

@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Tick-driven real-client visual verification harness for Minecraft 1.21.1.
@@ -45,6 +46,10 @@ public final class Verify1211Capture implements ClientModInitializer {
     private int shotsTaken = 0;
     private int boardWaits = 0;
     private int dealFrame = 0;
+    private int auraFrame;
+    private int replacedSeat;
+    private int replacedOriginal;
+    private int replacementWait;
     private long dealStartNanos = 0L;
     private final java.util.List<Double> dealFrameTimes = new java.util.ArrayList<>();
     private final BlockPos tablePos = new BlockPos(0, -60, 0);
@@ -55,8 +60,31 @@ public final class Verify1211Capture implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         if (TAG.isEmpty()) return;
+        verifyPointerPolicy();
         LOG.info("Verify1211Capture armed with tag={}", TAG);
         ClientTickEvents.END_CLIENT_TICK.register(this::onTick);
+    }
+
+    private static void verifyPointerPolicy() {
+        var hints = new PlayHints();
+        hints.snapshot(JsonParser.parseString("""
+                {"room_rule":"GB","pointer_tips":true,"players_info":[]}
+                """).getAsJsonObject());
+        var own = cn.satori.mahjong.protocol.TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, false);
+        var copy = cn.satori.mahjong.protocol.TableLayout.handTile("hand-0-1", 0, 4, 1, 1, false, false);
+        var other = cn.satori.mahjong.protocol.TableLayout.handTile("hand-2-0", 2, 4, 0, 1, false, false);
+        var river = cn.satori.mahjong.protocol.TableLayout.tile("river-1-0", 1, 4, 0, .5f, false, false);
+        hints.hovering(own.key(), own.face());
+        if (hints.style(own) != PlayHints.POINTER || hints.style(copy) != 0 || hints.style(other) != 0
+                || hints.style(river) != PlayHints.MATCH) throw new IllegalStateException("Hand pointer leaks to another tile");
+        hints.tenhouState(true, 0, List.of(own.key()), List.of());
+        if (hints.style(own) != PlayHints.POINTER) throw new IllegalStateException("Tenhou pointer is not blue");
+        hints.tenhouState(false, -1, List.of(), List.of());
+        hints.hovering(river.key(), river.face());
+        hints.remoteHover(2, other.key());
+        if (hints.style(own) != 0 || hints.style(copy) != 0 || hints.style(other) != PlayHints.REMOTE_HOVER)
+            throw new IllegalStateException("Remote hover did not mark one physical tile");
+        LOG.info("VERIFY_POINTER_POLICY_PASSED");
     }
 
     private void onTick(Minecraft mc) {
@@ -295,7 +323,9 @@ public final class Verify1211Capture implements ClientModInitializer {
                     hoverPkt.addProperty("player_index", (c.board.viewer + 3) % 4);
                     hoverPkt.addProperty("hand_index", 2);
                     c.onGame(hoverPkt);
-                    // Screenshot 4b: Majsoul-style visual tile-face Chi selector + 3D reaction aura!
+                    // Screenshot 4b: Majsoul-style visual tile-face Chi selector + real 3D reaction aura!
+                    int realRiverTile = c.board.anyOtherRiverTile();
+                    int cutCode = realRiverTile > 0 ? realRiverTile : 15;
                     PlayPreferences.setClaimStyle(PlayPreferences.ClaimStyle.MAJSOUL);
                     var chiAsk = new JsonObject();
                     chiAsk.addProperty("type", "gamestate/GB/ask_other_action");
@@ -303,7 +333,7 @@ public final class Verify1211Capture implements ClientModInitializer {
                     var info = new JsonObject();
                     info.addProperty("player_index", c.board.viewer);
                     info.addProperty("action_tick", 999);
-                    info.addProperty("cut_tile", 15);
+                    info.addProperty("cut_tile", cutCode);
                     info.add("action_list", JsonParser.parseString("[\"chi_left\",\"chi_mid\",\"chi_right\",\"pass\"]"));
                     info.add("chi_candidates", JsonParser.parseString(
                             "{\"chi_left\":[[16,17]],\"chi_mid\":[[14,16]],\"chi_right\":[[13,14]]}"));
@@ -319,10 +349,22 @@ public final class Verify1211Capture implements ClientModInitializer {
                             }
                         }
                     }
-                    waitTicks = 8;
+                    ReactionTileAura.activeVariant = 0;
+                    waitTicks = 6;
                     step = 91;
                 }
                 case 91 -> {
+                    if (Boolean.getBoolean("salasasa.verifyAuras")) {
+                        var board = SalasasaClient.INSTANCE.board;
+                        var reaction = board.reactionDiscardKey();
+                        if (reaction == null || board.tiles().stream().noneMatch(tile -> tile.key().equals(reaction)))
+                            throw new IllegalStateException("No eligible river tile for effect capture");
+                        ReactionTileAura.activeVariant = 0;
+                        if (Boolean.getBoolean("salasasa.verifyGameplayOnly")) auraFrame = 143;
+                        waitTicks = 2;
+                        step = 916;
+                        break;
+                    }
                     snap(mc, "04b-majsoul-chi-cards-1211");
                     // Screenshot 4d: Tenhou-style Chi/Peng (direct hand tile selection + lifted gold candidates)
                     var c = SalasasaClient.INSTANCE;
@@ -414,6 +456,50 @@ public final class Verify1211Capture implements ClientModInitializer {
                     waitTicks = 35;
                     step = 94;
                 }
+                case 916 -> {
+                    int variant = auraFrame / 36;
+                    int frame = auraFrame % 36;
+                    snap(mc, "aura-%d-%03d".formatted(variant, frame));
+                    auraFrame++;
+                    if (auraFrame == 144) {
+                        LOG.info("VERIFY_AURAS_PASSED frames={}", auraFrame);
+                        var c = SalasasaClient.INSTANCE;
+                        replacedSeat = (c.board.viewer + 3) % 4;
+                        replacedOriginal = c.board.seatOriginalIndex(replacedSeat);
+                        if (!c.board.isBotSeat(replacedSeat)) throw new IllegalStateException("Expected a robot");
+                        openSeatMenu(mc, replacedSeat);
+                        press(mc, "踢出机器人");
+                        waitTicks = 4;
+                        step = 917;
+                    } else if (auraFrame % 36 == 0) {
+                        ReactionTileAura.activeVariant = auraFrame / 36;
+                        waitTicks = 2;
+                    }
+                }
+                case 917 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!c.board.isEmptySeat(replacedSeat)) throw new IllegalStateException("Bot seat did not clear");
+                    snap(mc, "bot-seat-empty");
+                    openSeatMenu(mc, replacedSeat);
+                    press(mc, "+高性能罗伯特");
+                    if (c.board.seatMenuOpen() >= 0) throw new IllegalStateException("Add-bot button click missed its callback");
+                    waitTicks = 5;
+                    step = 918;
+                }
+                case 918 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    if (!c.board.isBotSeat(replacedSeat) || c.board.seatOriginalIndex(replacedSeat) != replacedOriginal
+                            || !c.board.seatName(replacedSeat).equals("高性能罗伯特")) {
+                        if (++replacementWait < 50) break;
+                        throw new IllegalStateException("Replacement bot did not occupy the same seat: seat=" + replacedSeat
+                                + " original=" + replacedOriginal + " current=" + c.board.seatOriginalIndex(replacedSeat)
+                                + " name=" + c.board.seatName(replacedSeat) + " bot=" + c.board.isBotSeat(replacedSeat)
+                                + " physical=" + c.seat.get("seats") + " notice=" + c.message);
+                    }
+                    snap(mc, "bot-seat-refilled");
+                    LOG.info("VERIFY_BOT_REPLACEMENT_PASSED seat={} original={}", replacedSeat, replacedOriginal);
+                    step = 10;
+                }
                 case 94 -> {
                     if (mc.player != null) {
                         mc.player.setYRot(0.0f);
@@ -449,10 +535,29 @@ public final class Verify1211Capture implements ClientModInitializer {
                     res.add("player_to_score", JsonParser.parseString("{\"0\":30200,\"1\":23700,\"2\":22400,\"3\":23700}"));
                     res.add("score_changes", JsonParser.parseString("{\"0\":5200,\"1\":-1300,\"2\":-2600,\"3\":-1300}"));
                     win.add("show_result_info", res);
+                    win.add("settlement_sync", JsonParser.parseString("""
+                            {"gamestate_id":"verify-1211-riichi","phase":"waiting_ready","result_id":"verify-ready",
+                             "player_to_ready":{"0":false,"1":true,"2":true,"3":false}}
+                            """));
                     c.onGame(win);
                     c.update();
-                    waitTicks = 10;
+                    waitTicks = 57;
+                    if (Boolean.getBoolean("salasasa.verifyAuras")) {
+                        step = 101;
+                        break;
+                    }
                     step = 11;
+                }
+                case 101 -> {
+                    snap(mc, "result-first-fan");
+                    waitTicks = 30;
+                    step = 102;
+                }
+                case 102 -> {
+                    snap(mc, "result-final-fans-ready");
+                    LOG.info("VERIFY_RESULT_PASSED");
+                    waitTicks = 15;
+                    step = 14;
                 }
                 case 11 -> {
                     snap(mc, "05-riichi-hu-dora-1211");
@@ -525,10 +630,10 @@ public final class Verify1211Capture implements ClientModInitializer {
         root.addProperty("type", "gamestate/riichi/game_info");
         var game = new JsonObject();
         game.addProperty("gamestate_id", "verify-1211-riichi");
-        game.addProperty("rule", "riichi");
+        game.addProperty("room_rule", "riichi");
         game.addProperty("current_round", 1);
         game.addProperty("max_round", 4);
-        game.addProperty("remaining_tiles", 42);
+        game.addProperty("tile_count", 42);
         game.addProperty("current_player_index", 0);
         game.addProperty("self_index", 0);
         game.add("dora_indicators", JsonParser.parseString("[14, 26]"));
@@ -561,6 +666,22 @@ public final class Verify1211Capture implements ClientModInitializer {
         var block = feltColor.isEmpty() ? SatoriMahjong.TABLE : SatoriMahjong.SATORI_TABLE;
         level.setBlock(pos, block.defaultBlockState(), 3);
         TableAssembly.assemble(level, pos);
+    }
+
+    private static void openSeatMenu(Minecraft mc, int seat) {
+        var screen = (SalasasaScreen) mc.screen;
+        var board = SalasasaClient.INSTANCE.board;
+        var slot = board.scoreSlot(seat, screen.width, screen.height);
+        if (!screen.mouseClicked(slot.x() + slot.width() / 2d, slot.y() + 10, 0)
+                || board.seatMenuOpen() != seat)
+            throw new IllegalStateException("Could not open the bot nameplate for seat " + seat);
+    }
+
+    private static void press(Minecraft mc, String label) {
+        var button = mc.screen.children().stream().filter(widget -> widget instanceof net.minecraft.client.gui.components.Button b
+                && b.active && b.getMessage().getString().equals(label)).findFirst().orElseThrow();
+        var target = (net.minecraft.client.gui.components.Button) button;
+        mc.screen.mouseClicked(target.getX() + target.getWidth() / 2d, target.getY() + target.getHeight() / 2d, 0);
     }
 
     private void snap(Minecraft mc, String name) {

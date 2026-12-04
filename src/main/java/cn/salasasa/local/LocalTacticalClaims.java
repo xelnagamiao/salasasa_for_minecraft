@@ -168,7 +168,7 @@ final class LocalTacticalClaims {
         Map<TablePlayer, List<String>> out = new LinkedHashMap<>();
         for (var entry : opening.entrySet()) {
             TablePlayer player = entry.getKey();
-            if (player == lead.player || forced.contains(player) || locked.contains(player))
+            if (player == lead.player || player.name.isEmpty() || forced.contains(player) || locked.contains(player))
                 continue;
             var choices = new ArrayList<String>();
             for (String action : LocalMatch.choices(entry.getValue())) {

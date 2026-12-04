@@ -48,7 +48,7 @@ class RoundedTileMeshTest {
                 vertices.stream().anyMatch(v -> Math.abs(v.nz()) > .1 && Math.abs(v.nz()) < .9),
                 "Missing curved front/back edges");
         assertEquals(1.34f, TileGeometry.HEIGHT / TileGeometry.WIDTH, 1e-6);
-        assertEquals(.83f, TileGeometry.THICKNESS / TileGeometry.WIDTH, 1e-6);
+        assertEquals(.65f, TileGeometry.THICKNESS / TileGeometry.WIDTH, 1e-6);
         assertEquals(6, RoundedTileMesh.faces().size());
         assertTrue(vertices.size() <= 2400, "Web tile mesh exceeds the rendering budget");
     }

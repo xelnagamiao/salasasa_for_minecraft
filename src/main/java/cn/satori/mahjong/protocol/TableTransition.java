@@ -25,6 +25,7 @@ final class TableTransition {
     private final List<Path> paths = new ArrayList<>();
     private final List<Tile> removed = new ArrayList<>();
     private final List<Cue> cues = new ArrayList<>();
+    private final Set<String> changedTiles = new HashSet<>();
     private final long start;
     private final float duration;
     private final boolean opening;
@@ -108,6 +109,9 @@ final class TableTransition {
                                 next.pitch(),
                                 next.face());
             if (origin == null) origin = next;
+            if (!origin.equals(next)) changedTiles.add(next.key());
+            if ((cue.type.equals("hu") || cue.type.equals("hora")) && origin.key().startsWith("river-"))
+                cue = new Cue(cue.type, cue.actor, cue.target, cue.start, .20f);
             used.add(origin.key());
             float distance = Math.abs(origin.x() - next.x()) + Math.abs(origin.z() - next.z());
             boolean slidingRiver =
@@ -175,10 +179,15 @@ final class TableTransition {
             if (cue.actor != tile.seat() && cue.actor != -1) continue;
             if (tile.key().startsWith("river") && origin == null && cue.type.equals("dahai"))
                 return cue;
+            if (tile.key().startsWith("flower") && origin == null && cue.type.equals("buhua"))
+                return cue;
             if (tile.key().startsWith("meld")
                     && Set.of("chi", "pon", "daiminkan", "ankan", "kakan").contains(cue.type))
                 return cue;
             if (tile.key().startsWith("stick") && cue.type.startsWith("reach")) return cue;
+            if (tile.key().startsWith("hand")
+                    && (cue.type.equals("hora") || cue.type.equals("hu")))
+                return new Cue(cue.type, cue.actor, cue.target, cue.start, .55f);
             if (tile.key().startsWith("hand")
                     && (origin == null ? cue.type.equals("tsumo") : !cue.type.startsWith("reach")))
                 return cue;
@@ -319,6 +328,17 @@ final class TableTransition {
         return true;
     }
 
+    boolean changesTile(String key) {
+        return changedTiles.contains(key);
+    }
+
+    boolean hasProtectedPresentation() {
+        return cues.stream().anyMatch(cue -> switch (cue.type) {
+            case "buhua", "hu", "hora", "dora" -> true;
+            default -> false;
+        });
+    }
+
     int primaryActor() {
         return cues.isEmpty() ? -1 : cues.getFirst().actor;
     }
@@ -330,7 +350,7 @@ final class TableTransition {
         Map<String, Tile> moving = new LinkedHashMap<>();
         for (Path path : paths) {
             if (path.from.equals(path.to)) continue;
-            if (time < path.start || time >= path.start + path.duration) continue;
+            if (time >= path.start + path.duration) continue;
             float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
             float t = path.direct ? raw : path.tidy ? tidyEase(raw) : ease(raw);
             Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);

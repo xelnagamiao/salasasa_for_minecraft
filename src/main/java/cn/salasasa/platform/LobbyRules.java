@@ -154,7 +154,7 @@ public final class LobbyRules {
                         : TIERS.contains(preset)
                                 ? createGuobiao("Minecraft", preset, "dongfeng")
                                 : createRiichi("Minecraft", preset);
-        room.addProperty("bot_speed", "fast");
+        room.addProperty("bot_speed", "medium");
         room.addProperty("local_mode", "competitive");
         for (var entry : options.entrySet()) {
             String key =

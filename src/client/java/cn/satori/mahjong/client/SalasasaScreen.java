@@ -41,12 +41,14 @@ final class SalasasaScreen extends Screen {
     private int panelBottom;
     private int panelTop, panelInset, titleY, seatButtonHeight;
     private final List<String> labels = new ArrayList<>();
+    private final List<Button> seatMenuButtons = new ArrayList<>();
     private final LobbyRoomBrowser roomBrowser = new LobbyRoomBrowser();
     private final StickerPicker stickerPicker = new StickerPicker();
     private EditBox roomName, createPassword;
     private String draftName, draftPassword = "";
     private String ruleError = "";
     private boolean settingsOpen;
+    private int settingsTab;
     private boolean voteOpen;
     private boolean riichiAdvancedOpen;
     private boolean leaveConfirmOpen;
@@ -106,6 +108,7 @@ final class SalasasaScreen extends Screen {
     @Override
     protected void init() {
         choices.close(this);
+        seatMenuButtons.clear();
         if (roomName != null) draftName = roomName.getValue();
         if (createPassword != null) draftPassword = createPassword.getValue();
         w = Math.min(width - 24, switch (c.page) {
@@ -167,6 +170,7 @@ final class SalasasaScreen extends Screen {
             }
             case GAME -> {
                 c.board.widgets(this);
+                if (c.board.hasBlockingResultOverlay()) break;
                 String menu = c.tools.menuLabel();
                 button(menu, 6, 22, font.width(menu) + 14, c.tools::open);
                 if (c.board.active) {
@@ -273,82 +277,121 @@ final class SalasasaScreen extends Screen {
                         if (mx + mw > width - 6) mx = Math.max(6, slot.x() - mw - 4);
                         int my = Math.clamp(slot.y(), 28, height - 92);
                         int rowY = my + 16;
-                        boolean hasProfile = c.userId > 0 && c.board.seatUid(menuSeat) > 10;
-                        var profBtn = button("查看个人数据", mx + 5, rowY, mw - 10, () -> {
-                            int uid = c.board.seatUid(menuSeat);
-                            c.board.closeSeatMenu();
-                            c.tools.openProfile(uid);
-                        });
-                        profBtn.active = hasProfile;
-                        if (!hasProfile) profBtn.setTooltip(Tooltip.create(Component.literal("仅已登录的平台玩家可查看资料")));
-                        rowY += 21;
-                        if (menuSeat != c.board.viewer) {
-                            boolean muted = c.board.isStickerMuted(menuSeat);
-                            button(muted ? "取消屏蔽表情" : "屏蔽表情", mx + 5, rowY, mw - 10, () -> {
-                                c.board.toggleMuteSticker(menuSeat);
+                        if (!c.online && c.board.isEmptySeat(menuSeat)) {
+                            int[] kinds = {0, 2, 3};
+                            String[] names = {"摸切罗伯特", "牌效罗伯特", "高性能罗伯特"};
+                            for (int bi = 0; bi < kinds.length; bi++) {
+                                int k = kinds[bi];
+                                seatMenuButtons.add(button("+" + names[bi], mx + 5, rowY, mw - 10, () -> {
+                                    var req = new JsonObject();
+                                    req.addProperty("seat_original_index", c.board.seatOriginalIndex(menuSeat));
+                                    req.addProperty("botKind", k);
+                                    c.board.closeSeatMenu();
+                                    c.local("addLocalMatchBot", req);
+                                    rebuildWidgets();
+                                }));
+                                rowY += 21;
+                            }
+                        } else {
+                            boolean hasProfile = c.online && c.userId > 0 && c.board.seatUid(menuSeat) > 10;
+                            var profBtn = button("查看个人数据", mx + 5, rowY, mw - 10, () -> {
+                                int uid = c.board.seatUid(menuSeat);
                                 c.board.closeSeatMenu();
-                                rebuildWidgets();
+                                c.tools.openProfile(uid);
                             });
+                            profBtn.active = hasProfile;
+                            seatMenuButtons.add(profBtn);
+                            if (!hasProfile) profBtn.setTooltip(Tooltip.create(Component.literal("仅已登录的平台玩家可查看资料")));
                             rowY += 21;
-                        }
-                        if (!c.online && c.board.isBotSeat(menuSeat)) {
-                            var kickBtn = button("踢出机器人", mx + 5, rowY, mw - 10, () -> {
-                                var req = new JsonObject();
-                                req.addProperty("name", c.board.seatName(menuSeat));
-                                c.board.closeSeatMenu();
-                                c.local("kickLocalBot", req);
-                                rebuildWidgets();
-                            });
-                            kickBtn.setMessage(Component.literal("踢出机器人").withColor(0xffff8a8a));
+                            if (menuSeat != c.board.viewer) {
+                                boolean muted = c.board.isStickerMuted(menuSeat);
+                                seatMenuButtons.add(button(muted ? "取消屏蔽表情" : "屏蔽表情", mx + 5, rowY, mw - 10, () -> {
+                                    c.board.toggleMuteSticker(menuSeat);
+                                    c.board.closeSeatMenu();
+                                    rebuildWidgets();
+                                }));
+                                rowY += 21;
+                            }
+                            if (!c.online && c.board.isBotSeat(menuSeat)) {
+                                var kickBtn = button("踢出机器人", mx + 5, rowY, mw - 10, () -> {
+                                    var req = new JsonObject();
+                                    req.addProperty("seat_original_index", c.board.seatOriginalIndex(menuSeat));
+                                    c.board.closeSeatMenu();
+                                    c.local("kickLocalBot", req);
+                                    rebuildWidgets();
+                                });
+                                kickBtn.setMessage(Component.literal("踢出机器人").withColor(0xffff8a8a));
+                                seatMenuButtons.add(kickBtn);
+                            }
                         }
                     }
                     if (!c.spectator && settingsOpen) {
-                        int pw = 264;
+                        int pw = 276;
                         int px = Math.max(6, width - pw - 6);
                         int py = 28;
                         int rowW = pw - 16;
                         int halfW = (rowW - 4) / 2;
                         int rightW = rowW - halfW - 4;
-                        boolean rackOn = HandViewMode.current().hasRack;
-                        // Top 2x2 grid: 4 rack settings (一排两个)
-                        button("牌面视角：" + HandViewMode.current().label, px + 8, py + 18, halfW, () -> {
-                            HandViewMode.next();
+                        // Unity-style header tab bar switching settings categories
+                        var tab0 = button("画面与牌尺", px + 8, py + 6, halfW, () -> {
+                            settingsTab = 0;
                             rebuildWidgets();
                         });
-                        button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8 + halfW + 4, py + 18, rightW, () -> {
-                            HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
+                        var tab1 = button("对局与操作", px + 8 + halfW + 4, py + 6, rightW, () -> {
+                            settingsTab = 1;
                             rebuildWidgets();
                         });
-                        var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, py + 41, halfW, () -> {
-                            HandViewMode.nextRackShape();
-                            rebuildWidgets();
-                        });
-                        shapeBtn.active = rackOn;
-                        var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8 + halfW + 4, py + 41, rightW, () -> {
-                            HandViewMode.nextRackStyle();
-                            rebuildWidgets();
-                        });
-                        styleBtn.active = rackOn;
-                        // Claim style (full width)
-                        button("鸣牌设置：" + PlayPreferences.claimStyle().label, px + 8, py + 64, rowW, () -> {
-                            PlayPreferences.toggleClaimStyle();
-                            rebuildWidgets();
-                        });
-                        // Unity-exact mouse shortcuts (一排两个)
-                        button("摸切快捷：" + PlayPreferences.moqieShortcut().label, px + 8, py + 87, halfW, () -> {
-                            PlayPreferences.cycleMoqieShortcut();
-                            rebuildWidgets();
-                        });
-                        button("过牌快捷：" + PlayPreferences.passShortcut().label, px + 8 + halfW + 4, py + 87, rightW, () -> {
-                            PlayPreferences.cyclePassShortcut();
-                            rebuildWidgets();
-                        });
-                        // Give-up button toggle + Done
-                        button("开启放弃按钮：" + (PlayPreferences.showGiveUpButton() ? "开" : "关"), px + 8, py + 110, halfW, () -> {
-                            PlayPreferences.toggleShowGiveUpButton();
-                            rebuildWidgets();
-                        });
-                        button("完成", px + 8 + halfW + 4, py + 110, rightW, () -> {
+                        if (settingsTab == 0) tab0.setMessage(Component.literal("画面与牌尺").withColor(0xffffd479));
+                        else tab1.setMessage(Component.literal("对局与操作").withColor(0xffffd479));
+
+                        int bodyY = py + 31;
+                        if (settingsTab == 0) {
+                            boolean rackOn = HandViewMode.current().hasRack;
+                            // Top 2x2 grid: 4 rack settings (一排两个)
+                            button("牌面视角：" + HandViewMode.current().label, px + 8, bodyY, halfW, () -> {
+                                HandViewMode.next();
+                                rebuildWidgets();
+                            });
+                            button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8 + halfW + 4, bodyY, rightW, () -> {
+                                HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
+                                rebuildWidgets();
+                            });
+                            var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, bodyY + 23, halfW, () -> {
+                                HandViewMode.nextRackShape();
+                                rebuildWidgets();
+                            });
+                            shapeBtn.active = rackOn;
+                            var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                                HandViewMode.nextRackStyle();
+                                rebuildWidgets();
+                            });
+                            styleBtn.active = rackOn;
+                            button("响应光效：" + PlayPreferences.auraStyle().label, px + 8, bodyY + 46, rowW, () -> {
+                                PlayPreferences.toggleAuraStyle();
+                                rebuildWidgets();
+                            });
+                        } else {
+                            // Claim style (full width)
+                            button("鸣牌设置：" + PlayPreferences.claimStyle().label, px + 8, bodyY, rowW, () -> {
+                                PlayPreferences.toggleClaimStyle();
+                                rebuildWidgets();
+                            });
+                            // Unity-exact mouse shortcuts (一排两个)
+                            button("摸切快捷：" + PlayPreferences.moqieShortcut().label, px + 8, bodyY + 23, halfW, () -> {
+                                PlayPreferences.cycleMoqieShortcut();
+                                rebuildWidgets();
+                            });
+                            button("过牌快捷：" + PlayPreferences.passShortcut().label, px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                                PlayPreferences.cyclePassShortcut();
+                                rebuildWidgets();
+                            });
+                            // Give-up button toggle
+                            button("开启放弃按钮：" + (PlayPreferences.showGiveUpButton() ? "开" : "关"), px + 8, bodyY + 46, rowW, () -> {
+                                PlayPreferences.toggleShowGiveUpButton();
+                                rebuildWidgets();
+                            });
+                        }
+                        button("完成", px + 8 + halfW + 4, bodyY + 71, rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -609,10 +652,8 @@ final class SalasasaScreen extends Screen {
                     0xff1a2b42, 0xff223857, 0xff4678b4, 0xffffc468,
                     () -> {
                         c.settings.addProperty("local_mode", "competitive");
-                        if (c.settings.has("roundTimerValue") && c.settings.get("roundTimerValue").getAsInt() == 0) {
-                            c.settings.addProperty("roundTimerValue", 20);
-                            c.settings.addProperty("stepTimerValue", 5);
-                        }
+                        c.settings.addProperty("roundTimerValue", 0);
+                        c.settings.addProperty("stepTimerValue", 0);
                         c.choosingLocalMode = false;
                         refresh();
                     });
@@ -664,6 +705,7 @@ final class SalasasaScreen extends Screen {
                             if (excluded.contains(key)) return;
                             if (!RoomRuleSummary.showsOption(c.settings, key)) return;
                             if (key.equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
+                            if (!c.online && (key.equals("roundTimerValue") || key.equals("stepTimerValue"))) return;
                             if (LobbyRules.isSichuanPreset(c.preset)
                                     && Set.of("real_time", "tactical_grace_seconds").contains(key))
                                 return;
@@ -888,6 +930,12 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
+            super.mouseClicked(mx, my, button);
+            return true;
+        }
+        if (c.page == GAME && c.board.seatMenuOpen() >= 0)
+            for (Button item : seatMenuButtons) if (item.mouseClicked(mx, my, button)) return true;
         if (c.page == GAME && stickerPicker.click(this, mx, my, button)) return true;
         if (choices.click(this, mx, my, button)) return true;
         if (c.page == RULES && button == 0 && ruleGrid.press(mx, my)) return true;
@@ -933,6 +981,10 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
+            c.board.scrollResult(vertical);
+            return true;
+        }
         if (choices.open()) return true;
         if (c.page == ROOMS && roomBrowser.scroll(mx, my, vertical)) return true;
         if (c.page == RULES && ruleGrid.scroll(mx, my, vertical)) return true;
@@ -1033,7 +1085,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public void removed() {
-        c.board.presentation.hovering(null, -1);
+        c.board.clearHover();
         super.removed();
     }
 
@@ -1044,16 +1096,27 @@ final class SalasasaScreen extends Screen {
     public void render(GuiGraphics g, int mx, int my, float t) {
         if (c.page == GAME) {
             c.board.hover(mx, my, width, height);
-            c.board.render(g, font, width, height);
-            if (settingsOpen && !c.spectator) {
-                int pw = 264;
-                int ph = 138;
+            c.board.render(g, font, width, height, mx, my);
+            if (c.board.hasBlockingResultOverlay() && !leaveConfirmOpen) {
+                c.board.renderTopOverlay(g, font, width, height);
+                super.render(g, mx, my, t);
+                return;
+            }
+            if (!c.board.hasBlockingResultOverlay()) {
+                if (settingsOpen && !c.spectator) {
+                int pw = 276;
+                int ph = 128;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
+                int rowW = pw - 16;
+                int halfW = (rowW - 4) / 2;
                 g.fill(px - 1, py - 1, px + pw + 1, py + ph + 1, 0xff466273);
                 g.fill(px, py, px + pw, py + ph, 0xf0172530);
                 g.fill(px, py, px + pw, py + 2, 0xffffa63a);
-                g.drawString(font, "对局与操作设置", px + 8, py + 6, 0xffffd479, false);
+                g.fill(px + 8, py + 27, px + pw - 8, py + 28, 0xff364f5e);
+                int ulX = settingsTab == 0 ? (px + 8) : (px + 8 + halfW + 4);
+                int ulW = settingsTab == 0 ? halfW : (rowW - halfW - 4);
+                g.fill(ulX, py + 26, ulX + ulW, py + 28, 0xffffa63a);
             } else if (!c.spectator && c.tools.mayVote() && (voteOpen || c.tools.isVoteActive())) {
                 int vw = 196;
                 String vPhase = str(c.tools.vote, "phase", "idle");
@@ -1082,7 +1145,9 @@ final class SalasasaScreen extends Screen {
             int menuSeat = c.board.seatMenuOpen();
             if (!c.spectator && menuSeat >= 0 && menuSeat < 4) {
                 var slot = c.board.scoreSlot(menuSeat, width, height);
-                int rows = 1 + (menuSeat != c.board.viewer ? 1 : 0) + (!c.online && c.board.isBotSeat(menuSeat) ? 1 : 0);
+                int rows = (!c.online && c.board.isEmptySeat(menuSeat))
+                        ? 3
+                        : 1 + (menuSeat != c.board.viewer ? 1 : 0) + (!c.online && c.board.isBotSeat(menuSeat) ? 1 : 0);
                 int mw = 96;
                 int mh = 18 + rows * 21 + 2;
                 int pmx = slot.x() + slot.width() + 4;
@@ -1091,11 +1156,14 @@ final class SalasasaScreen extends Screen {
                 g.fill(pmx - 1, pmy - 1, pmx + mw + 1, pmy + mh + 1, 0xff466273);
                 g.fill(pmx, pmy, pmx + mw, pmy + mh, 0xf2172530);
                 g.fill(pmx, pmy, pmx + mw, pmy + 2, 0xffffa63a);
-                g.drawString(font, font.plainSubstrByWidth(c.board.seatName(menuSeat), mw - 10), pmx + 5, pmy + 5, 0xffffd479, false);
+                String hdr = (!c.online && c.board.isEmptySeat(menuSeat)) ? "添加机器人" : c.board.seatName(menuSeat);
+                g.drawString(font, font.plainSubstrByWidth(hdr, mw - 10), pmx + 5, pmy + 5, 0xffffd479, false);
             }
             if (!c.spectator && c.board.active && !c.board.finished()) {
                 g.drawString(font, "按下左Shift退出游戏", 6, height - 36, 0xcce4ede9, true);
             }
+            }
+            c.board.renderTopOverlay(g, font, width, height);
             if (leaveConfirmOpen) {
                 g.fill(0, 0, width, height, 0x77000000);
                 int mw = 196;

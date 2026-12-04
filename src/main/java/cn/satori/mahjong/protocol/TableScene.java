@@ -257,6 +257,11 @@ public final class TableScene {
             settled = next;
             settledCenter = center;
             settledReaction = reaction;
+        } else if (events.isEmpty() && next.equals(target)) {
+            var previous = queue.removeLast();
+            var updated = new Frame(previous.motion(), center, previous.previousActive(), reaction);
+            if (firstDiscard == previous) firstDiscard = updated;
+            queue.addLast(updated);
         } else {
             long start;
             if (queue.isEmpty()) {
@@ -277,7 +282,9 @@ public final class TableScene {
                         && lastMotion.primaryActor() != nextActor
                         && now > lastMotion.startsAt() && now < lastEnd) {
                     start = now;
-                } else if (fastNormal && lastEnd - now > 180_000_000L && lastEnd - now < 1_000_000_000L) {
+                } else if (fastNormal && lastMotion.isNormalTurn() && nextActor >= 0
+                        && lastMotion.primaryActor() != nextActor
+                        && lastEnd - now > 180_000_000L && lastEnd - now < 1_000_000_000L) {
                     start = Math.max(now, lastEnd - 90_000_000L);
                 } else {
                     start = Math.max(now, lastEnd);
@@ -324,6 +331,7 @@ public final class TableScene {
         long end = queue.getLast().motion().endsAt();
         // Allow up to 2.2s of queued animations so 0.5s bots never swallow draw/discard motions.
         if (end - queue.getFirst().motion().endsAt() <= 2_200_000_000L) return;
+        if (queue.stream().anyMatch(frame -> frame.motion().hasProtectedPresentation())) return;
         advance(end);
         sounds.removeIf(sound -> sound.at() > now);
     }
@@ -365,10 +373,19 @@ public final class TableScene {
                                 : latest.motion().target().stream().map(op).toList())
                         : latest.motion().sample(now, op);
                 Map<String, Tile> overlays = new LinkedHashMap<>();
-                for (int i = 0; i < started.size() - 1; i++) {
+                for (int i = started.size() - 2; i >= 0; i--) {
                     Frame earlier = started.get(i);
                     if (earlier.motion().endsAt() > now) {
-                        overlays.putAll(earlier.motion().activeMovingTiles(now, op));
+                        for (var entry : earlier.motion().activeMovingTiles(now, op).entrySet()) {
+                            String key = entry.getKey();
+                            boolean replaced = false;
+                            for (int newer = i + 1; newer < started.size(); newer++)
+                                if (started.get(newer).motion().changesTile(key)) {
+                                    replaced = true;
+                                    break;
+                                }
+                            if (!replaced) overlays.putIfAbsent(key, entry.getValue());
+                        }
                     }
                 }
                 if (!overlays.isEmpty()) {
