@@ -16,6 +16,16 @@ public final class TableOrientation {
         return -(viewerSeat + chair) * 90f;
     }
 
+    /** Sanma uses self, right and left relative to the viewer, with no opposite player. */
+    public static int relativeSeat(int viewer, int seat, int players) {
+        int relative = Math.floorMod(seat - viewer, players);
+        return players == 3 && relative == 2 ? 3 : relative;
+    }
+
+    public static int displayedSeat(int viewer, int seat, int players) {
+        return Math.floorMod(viewer + relativeSeat(viewer, seat, players), 4);
+    }
+
     /** Anchor in front of the declaring player's hand, transformed with the physical table. */
     public static org.joml.Vector3f callAnchor(int actor, float rotation) {
         if (actor < -1 || actor > 3) throw new IllegalArgumentException("invalid_call_actor");

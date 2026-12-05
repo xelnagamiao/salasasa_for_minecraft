@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Stable physical slots in platform draw order. The platform supplies the face separately. */
 public final class ProjectedWall {
-    public enum Replacement { PAIRED_TAIL, RINSHAN, FRONT }
+    public enum Replacement { PAIRED_TAIL, RINSHAN, SANMA_RINSHAN, FRONT }
 
     private final List<Integer> slots = new ArrayList<>(136);
     private Replacement rule = Replacement.FRONT;
@@ -22,7 +22,7 @@ public final class ProjectedWall {
         // The four riichi rinshan faces are serialized last-first, starting with the upper tile.
         for (int depth = count + completed; depth > 0; depth--) {
             int slot = (depth - 1) ^ 1; // depth 2 = upper slot 0, depth 1 = lower slot 1
-            if (rule == Replacement.RINSHAN && slot < 4) slot ^= 1;
+            if ((rule == Replacement.RINSHAN || rule == Replacement.SANMA_RINSHAN) && slot < 4) slot ^= 1;
             slots.add(slot);
         }
         tailDraws = 0;
@@ -39,6 +39,7 @@ public final class ProjectedWall {
         if (replacement && rule != Replacement.FRONT) {
             boolean takeSecondLast = rule == Replacement.PAIRED_TAIL && tailDraws % 2 == 0 && slots.size() > 1;
             index = slots.size() - (takeSecondLast ? 2 : 1);
+            if (rule == Replacement.SANMA_RINSHAN && tailDraws >= 4) index = Math.max(0, slots.size() - 11);
             tailDraws++;
         }
         drawn = slots.remove(index);

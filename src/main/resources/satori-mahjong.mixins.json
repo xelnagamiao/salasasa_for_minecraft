@@ -3,6 +3,6 @@
   "minVersion": "0.8.7",
   "package": "cn.satori.mahjong.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["TableTilePassMixin", "TableFrustumMixin", "WatchedPlayerRenderMixin"],
+  "client": ["TableTilePassMixin", "TableFrustumMixin"],
   "injectors": {"defaultRequire": 1}
 }

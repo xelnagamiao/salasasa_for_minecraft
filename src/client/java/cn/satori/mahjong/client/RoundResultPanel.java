@@ -23,6 +23,9 @@ final class RoundResultPanel {
     private static final long POPUP_DURATION_NS = 350_000_000L;
     private static final long FAN_STEP_NS = 500_000_000L;
     private static final long FAN_FADE_NS = 140_000_000L;
+    private static final int SEAT_CARD_HEIGHT = 22;
+    private static final int SEAT_ROW_STEP = SEAT_CARD_HEIGHT + 3;
+    private static final int SEAT_BLOCK_HEIGHT = SEAT_ROW_STEP + SEAT_CARD_HEIGHT;
 
     final String heading;
     final String summary;
@@ -99,19 +102,29 @@ final class RoundResultPanel {
             heading = tr("salasasa.ui.round_result");
         }
 
-        String channel = sichuan ? "sichuan" : board.channel();
+        String channel = sichuan ? "sichuan" : board.resultChannel();
         List<FanValueLookup.FanEntry> fans = new ArrayList<>();
         for (String f : PlayBoard.strings(j, "hu_fan")) {
             fans.add(FanValueLookup.format(channel, board.handPattern(f)));
         }
         String summary = "";
-        if (j.has("han")) {
+        if (j.has("hongque_base") && hasWinner) {
+            summary = tr("salasasa.hongque.score", PlayBoard.number(j, "hongque_base", 0),
+                    PlayBoard.number(j, "hongque_fan", 0), PlayBoard.number(j, "hu_score", 0));
+        } else if (j.has("han")) {
             summary = tr("salasasa.score.riichi", PlayBoard.number(j, "han", 0), PlayBoard.number(j, "fu", 0));
             if (j.has("hu_score") && PlayBoard.number(j, "hu_score", 0) > 0) {
                 summary += "  " + PlayBoard.number(j, "hu_score", 0) + " 点";
             }
         } else if (j.has("hu_score") && hasWinner) {
             summary = tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
+            if (channel.equals("qingque")) {
+                var scoreChanges = j.getAsJsonObject("score_changes");
+                if (scoreChanges != null) {
+                    int delta = PlayBoard.number(scoreChanges, "" + board.seatOriginalIndex(winner), 0);
+                    summary += "  " + tr("salasasa.qingque.score", delta > 0 ? "+" + delta : delta);
+                }
+            }
         }
 
         List<Integer> hand = new ArrayList<>();
@@ -165,7 +178,7 @@ final class RoundResultPanel {
                         ? j.getAsJsonObject("score_history_changes") : null;
         String winds = tr("salasasa.ui.eswn");
         List<SeatScore> seatScores = new ArrayList<>(4);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < board.playerCount(); i++) {
             int currentScore = board.seatScore(i);
             int delta = 0;
             if (prevScores != null && i < prevScores.length && currentScore != prevScores[i]) {
@@ -196,7 +209,7 @@ final class RoundResultPanel {
     }
 
     int panelWidth(int screenWidth) {
-        return Math.min(448, screenWidth - 24);
+        return Math.min(410, screenWidth - 24);
     }
 
     int panelHeight() {
@@ -208,7 +221,7 @@ final class RoundResultPanel {
                 + (hasDora ? 24 : 0)
                 + (fanRows > 0 ? fanRows * 14 + 8 : 0)
                 + (!summary.isEmpty() ? 16 : 0)
-                + 86  // 3-row compass cross for 4 players (top / left-right / bottom)
+                + SEAT_BLOCK_HEIGHT
                 + 8;
     }
 
@@ -229,7 +242,6 @@ final class RoundResultPanel {
         });
         if (hidden) return;
         if (confirmAction != null) {
-            // Place Confirm/Ready on the bottom-right side so the 4-player compass keeps full vertical space
             String btnLabel = selfReady ? tr("salasasa.ui.round_ready")
                     : hasReady ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
             int btnW = Math.max(76, Math.min(108, (w - 30) / 3 - 8));
@@ -255,6 +267,10 @@ final class RoundResultPanel {
 
     private boolean revealFinished(long now) {
         return sincePopup(now) >= (fans.size() + 1L) * FAN_STEP_NS;
+    }
+
+    boolean finishedReveal() {
+        return revealFinished(System.nanoTime() - 650_000_000L);
     }
 
     void render(GuiGraphics g, Font font, int screenWidth, int screenHeight, BitSet readySeats) {
@@ -388,15 +404,15 @@ final class RoundResultPanel {
             y += 16;
         }
 
-        // 4-player compass layout: Top & Bottom occupy center column tightly; Left & Right flank the middle
-        int cardW = Math.min(134, (w - 32) / 3);
-        int cardH = 26;
+        // Keep the relative seats, with the local seat directly below the opposite seat.
+        int cardW = (w - 32) / 3;
+        int cardH = SEAT_CARD_HEIGHT;
         int topRowY = y;
-        int midRowY = y + cardH + 3;
-        int botRowY = y + (cardH + 3) * 2;
+        int midRowY = y + 2;
+        int botRowY = y + SEAT_ROW_STEP;
 
         for (SeatScore s : seats) {
-            int rel = Math.floorMod(s.seat - viewer, 4);
+            int rel = cn.satori.mahjong.protocol.TableOrientation.relativeSeat(viewer, s.seat, seats.size());
             int cx;
             int cy;
             if (rel == 2) { // Opposite (top)
@@ -419,13 +435,13 @@ final class RoundResultPanel {
             String readyLabel = ready ? tr("salasasa.ui.round_ready") : "";
             int readyWidth = ready ? font.width(readyLabel) + 5 : 0;
             String label = font.plainSubstrByWidth(s.wind + " " + s.name, Math.max(0, cardW - 8 - readyWidth));
-            g.drawString(font, label, cx + 4, cy + 4, 0xffe4ede9, false);
-            if (ready) g.drawString(font, readyLabel, cx + cardW - readyWidth, cy + 4, 0xff9af0b8, false);
+            g.drawString(font, label, cx + 4, cy + 3, 0xffe4ede9, false);
+            if (ready) g.drawString(font, readyLabel, cx + cardW - readyWidth, cy + 3, 0xff9af0b8, false);
             String totalStr = Integer.toString(s.total);
-            g.drawString(font, totalStr, cx + 4, cy + 15, 0xffc6d4d8, false);
+            g.drawString(font, totalStr, cx + 4, cy + 13, 0xffc6d4d8, false);
             String deltaStr = s.delta > 0 ? "+" + s.delta : Integer.toString(s.delta);
             int deltaColor = s.delta > 0 ? 0xff66e078 : s.delta < 0 ? (s.tsumoLoss ? 0xff55b8ff : 0xffff6b6b) : 0xff9fb0b5;
-            g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 15, deltaColor, false);
+            g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 13, deltaColor, false);
         }
         if (animating) {
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);

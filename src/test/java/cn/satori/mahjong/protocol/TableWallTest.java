@@ -54,6 +54,30 @@ class TableWallTest {
     }
 
     @Test
+    void dealerExtraOpeningTileLeavesTheWallAndJoinsTheStandingHand() throws IOException {
+        var update = opening();
+        var raw = update.getAsJsonObject("view");
+        var view = new CloudView(raw, UUID.fromString(raw.get("game_id").getAsString()), 0);
+        var target = new ArrayList<>(TableScene.layout(view));
+        var existingDraw = target.stream().filter(tile -> tile.key().endsWith("-drawn")).findFirst().orElseThrow();
+        var standing = TableLayout.handTile("hand-dealer-opening-extra", existingDraw.seat(), existingDraw.face(),
+                13, 1, false, false);
+        target.set(target.indexOf(existingDraw), standing);
+        var events = update.getAsJsonArray("events").deepCopy();
+        for (var event : events) if ("start_kyoku".equals(event.getAsJsonObject().get("type").getAsString())) {
+            event.getAsJsonObject().addProperty("jump_deal", true);
+        }
+        var animation = new TableTransition(List.of(), target, events, 0, view.wall);
+        String source = "wall-" + view.wall.firstDraw;
+        var beforeDeal = animation.sample(2_100_000_000L);
+        assertTrue(beforeDeal.stream().anyMatch(tile -> tile.key().equals(source)));
+        var midDeal = animation.sample(3_100_000_000L);
+        assertTrue(midDeal.stream().anyMatch(tile -> tile.key().equals(standing.key())));
+        assertFalse(midDeal.stream().anyMatch(tile -> tile.key().equals(source)));
+        assertEquals(target, animation.sample(4_300_000_000L));
+    }
+
+    @Test
     void diceSettleBeforeDealingWithTheAuthoritativeTopFaceInEveryDirection() {
         Vector3f[] normals = {
             new Vector3f(0, 1, 0),

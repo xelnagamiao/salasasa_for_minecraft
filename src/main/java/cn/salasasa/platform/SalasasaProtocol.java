@@ -109,6 +109,7 @@ public final class SalasasaProtocol {
         return j;
     }
     public static JsonObject rankedStatus() { return message("match/get_queue_status"); }
+    public static JsonObject partyStatus() { return message("party/get"); }
 
     public static JsonObject spectate(int hostUserId) {
         JsonObject j = message("friend/request_realtime");
@@ -120,20 +121,6 @@ public final class SalasasaProtocol {
         JsonObject j = message("friend/respond_realtime");
         j.addProperty("request_id", requestId);
         j.addProperty("accept", accept);
-        return j;
-    }
-
-    public static JsonObject publishSeat(String gameId, boolean enabled) {
-        JsonObject j = message("friend/minecraft_publish");
-        j.addProperty("gamestate_id", gameId);
-        j.addProperty("enabled", enabled);
-        return j;
-    }
-
-    public static JsonObject watchSeat(int hostId, String gameId) {
-        JsonObject j = message("friend/minecraft_watch");
-        j.addProperty("target_user_id", hostId);
-        j.addProperty("gamestate_id", gameId);
         return j;
     }
 
@@ -179,13 +166,6 @@ public final class SalasasaProtocol {
         return j;
     }
 
-    public static JsonObject transferHost(String roomId, String instance, int uid, long revision) {
-        JsonObject j = room("minecraft_transfer_host", roomId, revision);
-        j.addProperty("instance_id", instance);
-        j.addProperty("target_user_id", uid);
-        return j;
-    }
-
     public static JsonObject vote(String id, String command) {
         JsonObject j = switch (command) {
             case "agree", "refuse" -> message("gamestate/vote_response");
@@ -197,6 +177,13 @@ public final class SalasasaProtocol {
         if (command.equals("agree") || command.equals("refuse")) j.addProperty("vote", command);
         if (command.equals("pause") || command.equals("end")) j.addProperty("vote_type", command);
         return j;
+    }
+
+    public static JsonObject unlimitedEnd(String id, boolean withdrawn) {
+        JsonObject request = message("gamestate/unlimited_end");
+        request.addProperty("gamestate_id", id);
+        request.addProperty("withdrawn", withdrawn);
+        return request;
     }
 
     private static JsonObject game(String channel, String event, String id, Integer actionTick) {

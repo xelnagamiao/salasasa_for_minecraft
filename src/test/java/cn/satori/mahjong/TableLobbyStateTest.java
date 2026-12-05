@@ -1,6 +1,5 @@
 package cn.satori.mahjong;
 
-import cn.salasasa.platform.SalasasaEnvironment;
 import java.util.UUID;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -49,19 +48,4 @@ class TableLobbyStateTest {
         assertTrue(lobby.connect(second));
     }
 
-    @Test void watchTargetsFollowTheirRidersRatherThanLockingTheWholeTable() {
-        lobby.connect(first); lobby.connect(second);
-        lobby.watch(first,"11/a",SalasasaEnvironment.LOCAL);
-        lobby.watch(second,"22/b",SalasasaEnvironment.OFFICIAL);
-        assertEquals("11/a",lobby.watch(first).target());
-        assertEquals(SalasasaEnvironment.OFFICIAL,lobby.watch(second).environment());
-        lobby.leave(first);
-        assertNull(lobby.watch(first));
-        assertTrue(lobby.hasWatch());
-        assertFalse(lobby.createLocal(first,first));
-        lobby.clearWatch(second);
-        assertTrue(lobby.browsing(second));
-        assertFalse(lobby.hasWatch());
-        assertTrue(lobby.createLocal(first,first));
-    }
 }

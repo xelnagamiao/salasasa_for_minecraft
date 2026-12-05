@@ -46,6 +46,8 @@ class LobbyRulesTest {
         assertTrue(LobbyRules.supported(room));
         room.addProperty("sub_rule","riichi/sanma");
         assertFalse(LobbyRules.supported(room));
+        room.addProperty("max_player",3);
+        assertTrue(LobbyRules.supported(room));
         room.addProperty("room_rule","guobiao");
         room.addProperty("sub_rule","guobiao/standard");
         room.addProperty("max_player",3);
@@ -73,7 +75,9 @@ class LobbyRulesTest {
             room.addProperty("max_player", 4);
             assertTrue(LobbyRules.supported(room));
             room.addProperty("sub_rule", "sichuan/xueliu_exchange");
-            assertFalse(LobbyRules.supported(room));
+            assertTrue(LobbyRules.supported(room));
+            room.addProperty("sub_rule", "sichuan/doubles");
+            assertTrue(LobbyRules.supported(room));
             room.addProperty("sub_rule", "sichuan/doubles_duplicate");
             assertFalse(LobbyRules.supported(room));
         }

@@ -34,8 +34,6 @@ def launch(args,out,phase,extra=(),guest_port=None):
                    gameDirectory=str(out), executablePath=str(java), nativesDirectory=str(out / "natives"),
                    jvmArguments=["-Xmx900M", "-Xms128M", "-XX:ActiveProcessorCount=2",
                                  "-Dsalasasa.qa.seatReload=" + phase,*extra])
-    if phase=="neighbor-observer":
-        options.update(username="SeatObserverQA",uuid="c0def00d000030008000000000000125")
     cmd = get_minecraft_command(profile, str(mc), options)
     cmd.extend(["--quickPlayMultiplayer",f"127.0.0.1:{guest_port}"] if guest_port else ["--quickPlaySingleplayer","SeatReload"])
     cmd.extend(["--width","640","--height","360"])
@@ -72,23 +70,11 @@ def run(args):
         extra=[f"-Dsalasasa.qa.report={out}",f"-Dsalasasa.qa.port={port}"]
         if args.ending_on_exit:
             extra.append("-Dsalasasa.qa.endingOnExit=true")
-        observe=getattr(args,"watch_service_port",None)
-        if observe:
-            extra.extend(["-Dsalasasa.qa.endingWitness=true",f"-Dsalasasa.endpoint=ws://127.0.0.1:{observe}/game",
-                          f"-Dsalasasa.watchVerifier=http://127.0.0.1:{observe}/game/local-watch-ticket",
-                          f"-Dsalasasa.qa.watcherAccount={args.watcher_account.resolve(strict=True)}"])
-            if getattr(args,"watch_lifecycle",False):
-                extra.append("-Dsalasasa.qa.watchLifecycle=true")
         children=[launch(args,out,"neighbor-host",extra)]
         try:
             wait_for(out/"listening",children,160)
             guest=out/"guest";guest.mkdir()
             children.append(launch(args,guest,"neighbor-guest",extra,port))
-            if observe:
-                wait_for(out/"run.log",children,360,b"SeatWitnessQA joined the game")
-                spectator=out/"observer";spectator.mkdir()
-                children.append(launch(args,spectator,"neighbor-observer",extra,port))
-                wait_for(out/"observer.json",children,420)
             wait_for(out/"neighbor.json",children,190)
         finally:
             (out/"stop").touch()
@@ -125,18 +111,10 @@ if __name__ == "__main__":
     parser.add_argument("--previous",type=Path)
     parser.add_argument("--ending-on-exit",action="store_true",
                         help="Exercise the live two-player table's simultaneous departure after a confirmed triple ron")
-    parser.add_argument("--watch-service-port",type=int)
-    parser.add_argument("--watcher-account",type=Path)
-    parser.add_argument("--watch-lifecycle",action="store_true",
-                        help="Stop and re-enter a signed spectator session, then disconnect and reconnect before settlement")
     parser.add_argument("--gradle-home",type=Path,default=Path(".work/gradle"))
     settings = parser.parse_args()
     if settings.phase in ("observe","verify") and not settings.previous:
         parser.error("reload requires --previous")
     if settings.ending_on_exit and settings.phase!="neighbor":
         parser.error("--ending-on-exit requires the two-client neighbor phase")
-    if settings.watch_service_port and not (settings.ending_on_exit and settings.watcher_account):
-        parser.error("--watch-service-port requires --ending-on-exit and --watcher-account (isolated service only)")
-    if settings.watch_lifecycle and not settings.watch_service_port:
-        parser.error("--watch-lifecycle requires --watch-service-port")
     run(settings)

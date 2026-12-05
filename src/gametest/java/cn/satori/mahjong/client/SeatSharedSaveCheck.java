@@ -29,9 +29,6 @@ final class SeatSharedSaveCheck {
     private final JsonObject evidence=new JsonObject();
     private final cn.salasasa.local.HostedEndingProbe ending=new cn.salasasa.local.HostedEndingProbe();
     private int leftAt;
-    private boolean invited;
-    private int retryAt,watchRound;
-    private java.util.UUID disconnectedViewer;
 
     void start(boolean host) {
         if(host) ServerTickEvents.END_SERVER_TICK.register(server->{
@@ -86,37 +83,10 @@ final class SeatSharedSaveCheck {
         if(cn.salasasa.local.HostedEndingProbe.ENABLED && step>=7) {
             var table=(TableBlockEntity)owner.level().getBlockEntity(TABLE);
             if(step==7) {
-                if(cn.salasasa.local.HostedEndingProbe.WATCHING) {
-                    var spectator=players.getPlayerByName("SeatObserverQA");
-                    if(spectator==null || spectator.tickCount<18)return;
-                    if(Boolean.getBoolean("salasasa.qa.watchLifecycle")){
-                        if(watchRound==0 && Files.exists(report.resolve("observer-left"))){
-                            if(retryAt==0){retryAt=server.getTickCount()+8;return;}
-                            if(server.getTickCount()<retryAt)return;
-                            invited=false;watchRound=1;
-                        }
-                        if(watchRound==1 && Files.exists(report.resolve("observer-rejoined"))){
-                            disconnectedViewer=spectator.getUUID();
-                            spectator.connection.disconnect(net.minecraft.network.chat.Component.literal("QA connection interruption"));
-                            watchRound=2;return;
-                        }
-                        if(watchRound==2){
-                            if(!Files.exists(report.resolve("observer-disconnected")) || spectator.hasDisconnected())return;
-                            if(!disconnectedViewer.equals(spectator.getUUID()))throw new AssertionError("Reconnected as another player");
-                            invited=false;watchRound=3;
-                        }
-                    }
-                    if(!invited){
-                        spectator.teleportTo(TABLE.getX()+.5,TABLE.getY(),TABLE.getZ()+3.5);
-                        TableSeating.sit(spectator,TABLE,0);invited=true;
-                    }
-                    if(!Files.exists(report.resolve("observer-ready")))return;
-                }
                 ending.start(table.session);step=11;return;
             }
             if(step==11 && ending.awarded && Files.exists(report.resolve("neighbor-host-received-award"))
-                    && Files.exists(report.resolve("neighbor-guest-received-award"))
-                    && (!cn.salasasa.local.HostedEndingProbe.WATCHING || Files.exists(report.resolve("neighbor-observer-received-award")))) {
+                    && Files.exists(report.resolve("neighbor-guest-received-award"))) {
                 if(!owner.isPassenger() || !guest.isPassenger())throw new AssertionError("Real players must still be seated");
                 owner.stopRiding();guest.stopRiding();leftAt=server.getTickCount();table.session.refresh();step=12;return;
             }

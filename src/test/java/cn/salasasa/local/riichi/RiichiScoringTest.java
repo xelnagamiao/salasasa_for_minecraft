@@ -36,6 +36,21 @@ class RiichiScoringTest {
     static final String ORPHANS = "[11,19,21,29,31,39,41,42,43,44,45,46,47]";
 
     @Test
+    void sanmaDoraCyclesManzuEndsAndCountsExtractedNorthTwiceWhenIndicated() {
+        var j = sample("[19,19,22,23,24,33,34,35,36,37,21,22,23]", 38, true);
+        j.addProperty("sub_rule", "riichi/sanma");
+        int baseline = value(Riichi.score(j), "fan");
+        assertTrue(baseline > 0);
+        j.add("dora", tiles(11, 43));
+        j.addProperty("flowers", 2);
+        var result = Riichi.score(j);
+        assertEquals(baseline + 6, value(result, "fan"));
+        assertEquals(11, Riichi.doraFromIndicator(19, true));
+        assertEquals(12, Riichi.doraFromIndicator(11, false));
+        assertTrue(result.getAsJsonArray("names").contains(new com.google.gson.JsonPrimitive("拔北宝牌*2")));
+    }
+
+    @Test
     void openAndClosedHandsHaveDifferentFuAndBonusOnlyNeverQualifies() {
         var j = sample(PINFU, 38, true);
         var result = Riichi.score(j);

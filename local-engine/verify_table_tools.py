@@ -29,7 +29,8 @@ async def run():
             event,data=await asyncio.wait_for(traffic.get(),5)
             if event=="packet" and data["packet"].get("game_info"):
                 break
-        await table.dispatch(dict(op="relay",player=actor,enabled=True))
+        observer = str(uuid.uuid4())
+        await table.dispatch(dict(op="watch", player=observer, target=actor))
         await send(actor,"gamestate/vote_start",vote_type="pause")
         for seat in seats:
             await send(seat["uuid"],"gamestate/vote_response",vote="agree")
@@ -40,11 +41,12 @@ async def run():
             while "paused" not in phases or not saw_snapshot:
                 event,data=await traffic.get()
                 packet=data.get("packet",{})
-                if event=="relay" and (info:=packet.get("game_info")):
+                if event == "packet" and data["player"] == observer and (info := packet.get("game_info")):
                     private=[p["player_index"] for p in info["players_info"] if p.get("hand_tiles")]
                     assert private == [info["view_player_index"]]
-                    assert data["player"]==actor
                     saw_snapshot=True
+                if event == "packet" and data["player"] == observer:
+                    continue
                 if event!="packet": continue
                 if (info:=packet.get("vote_info")):
                     phases.add(info["phase"])
@@ -68,9 +70,9 @@ async def run():
                 info=data.get("packet",{}).get("vote_info")
                 if info: phases.add(info["phase"])
         assert {"paused","resume_voting","resume_countdown"} <= phases, phases
-        await table.dispatch(dict(op="relay",player=actor,enabled=False))
-        assert not table.relays
-        print("Four authenticated game seats paused and resumed at the rule engine checkpoint; single-seat stream opened and closed.",flush=True)
+        await table.dispatch(dict(op="unwatch", player=observer))
+        assert not table.observers
+        print("Four game seats paused and resumed; local single-seat observation opened and closed.", flush=True)
     finally:
         if table.task:
             table.task.cancel()

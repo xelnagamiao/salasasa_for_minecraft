@@ -7,6 +7,7 @@ import cn.satori.mahjong.*;
 
 import com.google.gson.*;
 
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
@@ -23,8 +24,7 @@ final class SalasasaClient {
         ROOMS,
         ROOM,
         RULES,
-        GAME,
-        WATCH
+        GAME
     }
 
     enum LobbyTab {
@@ -40,10 +40,9 @@ final class SalasasaClient {
     BlockPos pos;
     JsonObject seat = new JsonObject(), room = new JsonObject(), settings = new JsonObject();
     JsonArray rooms = new JsonArray();
-    String message = "", watch = "", preset = "beginner", length = "dongfeng";
+    String message = "", preset = "beginner", length = "dongfeng";
     private String rejectedActionMessage = "";
-    int userId, epoch, dismountedTicks, watchChair;
-    String published = "", challenge = "", watchName = "";
+    int userId, epoch, dismountedTicks;
     boolean supported = true, online, spectator, pending, choosingLocalMode;
     Page page = Page.SEAT;
     LobbyTab lobbyTab = LobbyTab.ROOMS;
@@ -57,6 +56,7 @@ final class SalasasaClient {
     final TableTools tools = new TableTools(this);
     final LobbyLibrary library = new LobbyLibrary(this);
     final RankedLobby ranked = new RankedLobby(this);
+    final RankedParty party = new RankedParty(this);
     private final ClientEnvironmentPreference preference =
             new ClientEnvironmentPreference(FabricLoader.getInstance().getConfigDir());
     private final AccountVault vault = new AccountVault(FabricLoader.getInstance().getConfigDir());
@@ -64,15 +64,12 @@ final class SalasasaClient {
     boolean customServerSelected = preferredEnvironment.isCustom();
     String customServerDraft = preferredEnvironment.isCustom() ? preferredEnvironment.displayHost() : "";
     private SalasasaEnvironment sessionEnvironment;
-    private SalasasaEnvironment watchEnvironment;
-    private String localWatchGrant;
-    private boolean localWatchEnded;
     private SalasasaEnvironment seatEnvironment;
     private String sessionName = "", storageNotice = "";
     private AccountVault.Saved candidate;
     private URI credentialEndpoint;
     private boolean triedSeatAccount, editingAccount, seatStateReceived, mounted;
-    boolean seatSessionVerified;
+    boolean handedOffRoom;
 
     private URI endpoint() {
         return URI.create(System.getProperty("salasasa.endpoint",environment().gameEndpoint().toString()));
@@ -93,8 +90,8 @@ final class SalasasaClient {
     }
 
     private boolean fixedSeatIdentity() {
-        return flag(seat,"bound") && (flag(seat,"publicRoom") || flag(seat,"playing")
-                || flag(seat,"platformPlaying") || flag(seat,"publishing"));
+        return handedOffRoom && (room.has("room_id") || board.active)
+                || flag(seat,"bound") && (flag(seat,"playing") || flag(seat,"publishing"));
     }
 
     void openSeatAccount() {
@@ -124,23 +121,17 @@ final class SalasasaClient {
         if(pending || userId==0 && socket!=null) resetConnection();
         mixed.cancelLogin();
         message="";
-        if(spectator) show(Page.WATCH);
-        else if(online && userId>0) show(room.has("room_id")?Page.ROOM:Page.ROOMS);
+        if(online && userId>0) show(room.has("room_id")?Page.ROOM:Page.ROOMS);
         else if(online) command("offline");
         else show(Page.SEAT);
     }
 
     SalasasaEnvironment environment() {
-        if(watchEnvironment!=null) return watchEnvironment;
         return seatEnvironment==null?preferredEnvironment:seatEnvironment;
     }
 
-    boolean watchEnvironmentFixed() {
-        return watchEnvironment != null;
-    }
-
     boolean accountEnvironmentFixed() {
-        return watchEnvironmentFixed() || seatEnvironment!=null || fixedSeatIdentity();
+        return seatEnvironment!=null || fixedSeatIdentity();
     }
 
     String environmentLabel() {
@@ -249,16 +240,38 @@ final class SalasasaClient {
             WorldLocalBoards.hover(packet.dimension(), packet.pos(), j.getAsJsonObject("body"));
             return;
         }
-        boolean changed = !packet.pos().equals(pos);
-        String grant = str(j, "watchGrant", "");
-        if (type.equals("localView") || type.equals("localWatchEnd")
-                || type.equals("localWatch") && !packet.open()) {
-            if (changed || !spectator || localWatchEnded || !grant.equals(localWatchGrant)) return;
+        if (type.equals("handRevealPrompt")) {
+            var body = j.getAsJsonObject("body");
+            confirmHandReveal(accept -> {
+                if (mc.level == null || !mc.level.dimension().equals(packet.dimension())) return;
+                var answer = new JsonObject();
+                answer.addProperty("kind", "handRevealResponse");
+                answer.addProperty("request_id", str(body, "request_id", ""));
+                answer.addProperty("accept", accept);
+                SatoriClient.sendHosted(new HostedPackets.Request(
+                        packet.dimension(), packet.pos(), false, answer.toString()));
+            });
+            return;
         }
-        if ((changed && pos != null) || (localWatchGrant != null && (type.equals("seat") || type.equals("watch"))))
+        if (type.equals("outsideChairBotMenu")) {
+            if (mc.player != null && !mc.player.isPassenger() && mc.screen == null) {
+                mc.setScreen(new OutsideChairBotScreen(packet.dimension(), packet.pos(), j.getAsJsonObject("body")));
+            }
+            return;
+        }
+        boolean changed = !packet.pos().equals(pos);
+        if (type.equals("roomHandoff") && changed) return;
+        if (handedOffRoom) {
+            if (!type.equals("seat") || !packet.open()) return;
+            if (fixedSeatIdentity()) {
+                ClientPlayNetworking.send(new TablePackets.Leave());
+                return;
+            }
+            detachTable();
+        }
+        if (changed && pos != null)
             detachTable();
         pos = packet.pos();
-        if (j.has("chair")) watchChair = Math.floorMod(j.get("chair").getAsInt(), 4);
         var body = j.get("body");
         switch (type) {
             case "seat" -> {
@@ -291,67 +304,34 @@ final class SalasasaClient {
                     room = new JsonObject();
                     show(Page.SEAT);
                 } else if (page == Page.SEAT) update();
-                mixed.state();
-                if ((packet.open() || changed) && !board.active && !flag(seat,"bound")
-                        && flag(seat,"publicRoom") && userId>0) command("seatLogin");
+            }
+            case "roomHandoff" -> {
+                if (userId == 0 || sessionEnvironment == null) return;
+                handedOffRoom = true;
+                online = true;
+                mounted = false;
+                pos = null;
+                seat = new JsonObject();
+                seatStateReceived = false;
+                editingAccount = false;
+                mixed.reset();
+                SeatedCamera.leave();
+                var receipt = body.getAsJsonObject();
+                if (room.has("instance_id") && str(room, "instance_id", "").equals(str(receipt, "instance_id", ""))) {
+                    if (!board.active) show(Page.ROOM);
+                } else {
+                    room = new JsonObject();
+                    var request = new JsonObject();
+                    request.addProperty("type", "room/sync_my_room");
+                    send(request);
+                    show(Page.ROOMS);
+                }
             }
             case "bindSeat" -> mixed.begin(body.getAsJsonObject());
             case "boundSeat" -> {
                 if(userId==0) break;
-                seatSessionVerified=true;
                 message=storageNotice;
                 mixed.bound();
-                mixed.state();
-            }
-            case "localWatch" -> {
-                var request = body.getAsJsonObject();
-                if (packet.open()) {
-                    board.clear();
-                    tools.clearGame();
-                    localWatchGrant = grant;
-                    localWatchEnded = false;
-                }
-                challenge = str(request, "challenge", "");
-                watchName = str(request, "target", "");
-                watch = "";
-                watchEnvironment = null;
-                if (socket != null && sessionEnvironment != environment()) resetConnection();
-                spectator = true;
-                if (userId != 0) ticket();
-                else show(Page.WATCH);
-            }
-            case "localWatchEnd" -> {
-                if (board.finished() && !board.finalRanks().isEmpty()) {
-                    localWatchEnded = true;
-                    challenge = "";
-                    return;
-                }
-                String reason = body.getAsString();
-                closeLocalWatch();
-                if (mc.player != null)
-                    mc.player.displayClientMessage(
-                            net.minecraft.network.chat.Component.literal(reason), false);
-            }
-            case "localView" -> {
-                spectator = true;
-                onGame(body.getAsJsonObject());
-            }
-            case "ownView" -> tools.forward(body.getAsJsonObject());
-            case "watch" -> {
-                challenge = "";
-                watchName = "";
-                var target = body.getAsString();
-                var issuer = SalasasaEnvironment.fromId(str(j, "environment", "official"));
-                if (socket != null && (!java.util.Objects.equals(sessionEnvironment, issuer.orElse(null))
-                        || pending || (!watch.isEmpty() && !watch.equals(target)))) {
-                    resetConnection();
-                    board.clear();
-                }
-                watchEnvironment = issuer.orElse(null);
-                watch = issuer.isPresent() ? target : "";
-                message = issuer.isEmpty() ? tr("salasasa.ui.unknown_platform_environment_for_this_table") : "";
-                spectator = true;
-                show(Page.WATCH);
             }
             case "game" -> {
                 spectator = false;
@@ -393,26 +373,10 @@ final class SalasasaClient {
         local(kind, new JsonObject());
     }
 
-    void ticket() {
-        var j = new JsonObject();
-        j.addProperty("type", "friend/minecraft_local_ticket");
-        j.addProperty("challenge", challenge);
-        send(j);
-    }
-
     void endSpectating() {
-        if (localWatchGrant != null) {
-            if (!localWatchEnded) command("localUnwatch");
-        }
-        else if (socket != null) send(SalasasaProtocol.exitSpectator());
+        if (socket != null) send(SalasasaProtocol.exitSpectator());
         reset();
         mc.setScreen(null);
-    }
-
-    private void closeLocalWatch() {
-        boolean watchingScreen = mc.screen instanceof SalasasaScreen || tools.visible();
-        reset();
-        if (watchingScreen) mc.setScreen(null);
     }
 
     void authenticate(JsonObject credentials) {
@@ -453,26 +417,10 @@ final class SalasasaClient {
                         why -> {
                             if (current == epoch) {
                                 ++epoch;
-                                if (localWatchEnded) {
-                                    resetConnection();
-                                    return;
-                                }
                                 boolean lostOnlineGame = board.active && (online || spectator);
-                                if (online && !spectator && !published.isEmpty())
-                                    command("watchClear");
-                                if (spectator && !challenge.isEmpty() && board.active) {
-                                    command("localUnwatch");
-                                    closeLocalWatch();
-                                    if (mc.player != null)
-                                        mc.player.displayClientMessage(
-                                                net.minecraft.network.chat.Component.literal(
-                                                        why + tr("salasasa.ui.click_the_table_again_to_spectate")),
-                                                false);
-                                    return;
-                                }
-                                published = "";
                                 // Local rules and the private MC seat connection outlive the optional platform login.
                                 if (online || spectator) board.clear();
+                                spectator = false;
                                 tools.clearSession();
                                 pending = false;
                                 userId = 0;
@@ -561,11 +509,37 @@ final class SalasasaClient {
         finishRoomJoin(join, message);
     }
 
+    private void confirmHandReveal(java.util.function.Consumer<Boolean> answer) {
+        if (mc.screen instanceof net.minecraft.client.gui.screens.ConfirmScreen) return;
+        var parent = mc.screen;
+        mc.setScreen(new net.minecraft.client.gui.screens.ConfirmScreen(
+                accepted -> {
+                    mc.setScreen(parent);
+                    answer.accept(accepted);
+                },
+                net.minecraft.network.chat.Component.literal("公开当前手牌？"),
+                net.minecraft.network.chat.Component.literal("桌边所有玩家都能看到你的当前手牌。之后的摸牌不会自动公开。")));
+    }
+
     void receive(JsonObject j) {
-        if(pos==null) return;
+        if (pos == null && !handedOffRoom) return;
+        if ("room/minecraft_reveal_prompt".equals(str(j, "type", ""))) {
+            confirmHandReveal(accept -> {
+                var answer = new JsonObject();
+                answer.addProperty("type", "room/minecraft_reveal_response");
+                answer.addProperty("request_id", str(j, "request_id", ""));
+                answer.addProperty("accept", accept);
+                send(answer);
+            });
+            return;
+        }
         if(mixed.receive(j)) return;
         String type = str(j, "type", "");
         if(library.receive(j,type))return;
+        if (party.receive(type, j)) {
+            ranked.receive(type, j);
+            return;
+        }
         if(ranked.receive(type,j))return;
         if (type.equals("pong") || type.equals("ping")) return;
         // The platform returns an untagged error_message for a rejected join. Keep only one
@@ -594,6 +568,7 @@ final class SalasasaClient {
             userId = info.get("user_id").getAsInt();
             sessionName=str(info,"username","");
             ranked.setLoginInfo(info);
+            send(SalasasaProtocol.partyStatus());
             message = "";
             storageNotice="";
             if(candidate!=null && credentialEndpoint!=null && sessionEnvironment!=null) {
@@ -602,42 +577,21 @@ final class SalasasaClient {
             }
             candidate=null;
             editingAccount=false;
-            if (spectator) {
-                show(Page.WATCH);
-                if (!challenge.isEmpty()) ticket();
-                else watchRemote();
-                return;
-            }
             if(mixed.loggedIn()) return;
             if (online) {
-                if(flag(seat,"publicRoom")) {
-                    command("seatLogin");
-                } else {
-                    show(Page.ROOMS);
-                    send(SalasasaProtocol.rooms());
-                    if (flag(seat,"personalLobby")) command("seatLogin");
-                }
+                show(Page.ROOMS);
+                send(SalasasaProtocol.rooms());
+                if (flag(seat,"personalLobby")) command("seatLogin");
             } else if(seatStateReceived) {
                 command("seatLogin");
                 if(page==Page.LOGIN || page==Page.REGISTER) show(Page.SEAT);
                 else if(page==Page.SEAT) update();
             }
-        } else if (type.equals("friend/minecraft_local_ticket")
-                && flag(j, "success")
-                && sessionEnvironment != null
-                && !challenge.isEmpty()
-                && challenge.equals(str(j, "challenge", ""))) {
-            var proof = new JsonObject();
-            proof.addProperty("challenge", challenge);
-            proof.addProperty("ticket", str(j, "ticket", ""));
-            proof.addProperty("environment", sessionEnvironment.id());
-            local("localWatchTicket", proof);
         } else if (type.equals("friend/realtime_ended") || type.equals("friend/realtime_kicked")) {
-            if (spectator && localWatchGrant == null) {
+            if (spectator) {
                 board.clear();
-                watch = "";
                 spectator = false;
-                show(online ? Page.ROOMS : Page.WATCH);
+                show(online ? (room.has("room_id") ? Page.ROOM : Page.ROOMS) : Page.SEAT);
             }
         } else if (str(j, "message", "").equals("reconnect_ask") && online && !spectator) {
             show(Page.RECONNECT);
@@ -655,26 +609,20 @@ final class SalasasaClient {
             boolean same=!previous.isEmpty() && previous.equals(str(room,"instance_id",str(room,"room_id","")));
             if (tools.visible()) tools.refresh();
             else if (same && page==Page.ROOM) update();
-            else if (online && page != Page.GAME && !editingAccount) show(Page.ROOM);
+            else if (online && page != Page.GAME && !editingAccount && !flag(seat, "publishing")) show(Page.ROOM);
         } else if (type.contains("leave_room") && flag(j, "success")) {
             room = new JsonObject();
             if (online) {
                 show(Page.ROOMS);
                 send(SalasasaProtocol.rooms());
             }
-        } else if (type.equals("friend/minecraft_publish")
-                && flag(j, "success")
-                && sessionEnvironment != null
-                && !published.isEmpty()) {
-            var target = new JsonObject();
-            target.addProperty("id", userId + "/" + published);
-            target.addProperty("environment", sessionEnvironment.id());
-            local("watchTarget", target);
         } else if (type.startsWith("gamestate/") && (online || spectator)) onGame(j);
     }
 
     void onGame(JsonObject j) {
-        if (board.active && !j.has("game_info") && j.has("gamestate_id")
+        var hongque = HongqueWire.object(j, "hongque_state");
+        boolean hongqueSnapshot = hongque != null && hongque.has("players");
+        if (board.active && !j.has("game_info") && !hongqueSnapshot && j.has("gamestate_id")
                 && !board.id.equals(str(j,"gamestate_id",""))) return;
         if (str(j, "type", "").equals("gamestate/broadcast_sticker")) {
             if (library.table == null) board.receiveSticker(j);
@@ -692,18 +640,12 @@ final class SalasasaClient {
         }
         tools.game(j);
         board.accept(j);
-        if (str(j, "type", "").endsWith("/game_end") && online && !spectator) {
-            local("watchClear", new JsonObject());
-        }
         if (!board.active) return;
         if(ranked.open)ranked.reset();
-        if (online && !spectator && !board.id.equals(published)) {
-            published = board.id;
-            send(SalasasaProtocol.publishSeat(published, true));
-        }
         if (page != Page.GAME) show(Page.GAME);
         else if (tools.visible()) {
-            if (j.has("vote_info") || j.has("game_info") || j.has("show_result_info") || j.has("game_end_info")) tools.refresh();
+            if (j.has("vote_info") || j.has("game_info") || j.has("hongque_state")
+                    || j.has("show_result_info") || j.has("game_end_info")) tools.refresh();
         }
         else update();
     }
@@ -718,13 +660,6 @@ final class SalasasaClient {
         }
     }
 
-    void watchRemote() {
-        if (!java.util.Objects.equals(sessionEnvironment, watchEnvironment) || userId == 0) return;
-        var target = watch.split("/", 2);
-        if (target.length == 2)
-            send(SalasasaProtocol.watchSeat(Integer.parseInt(target[0]), target[1]));
-    }
-
     JsonObject defaults() {
         if (LobbyRules.isSichuanPreset(preset)) return LobbyRules.createSichuan("Minecraft", preset);
         return preset.equals("majsoul") || preset.equals("tenhou")
@@ -734,34 +669,18 @@ final class SalasasaClient {
 
     void tick() {
         tools.tick();
-        if (mc.player != null && mc.level != null && !mc.player.isPassenger() && mc.screen == null
-                && mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult hit
-                && hit.getType() == net.minecraft.world.phys.HitResult.Type.BLOCK) {
-            var hitPos = hit.getBlockPos();
-            var hitState = mc.level.getBlockState(hitPos);
-            if (hitState.getBlock() instanceof cn.satori.mahjong.ChairBlock) {
-                var center = hitPos.relative(hitState.getValue(cn.satori.mahjong.ChairBlock.FACING), 2);
-                if (mc.level.getBlockEntity(center) instanceof TableBlockEntity table
-                        && !table.isOnlineProtected()
-                        && (!table.roomLabel().isEmpty() || WorldLocalBoards.forTable(table) != null)) {
-                    int chair = cn.satori.mahjong.TableSeating.direction(center, hitPos.getCenter());
-                    boolean hasBot = ((table.botSeats() >>> (chair * 4)) & 0xF) != 0;
-                    mc.player.displayClientMessage(
-                            net.minecraft.network.chat.Component.literal(
-                                    hasBot ? "§e右键：移除该座位机器人（空出座位）" : "§a右键：落座"),
-                            true);
-                }
-            }
+        if (handedOffRoom) {
+            board.tickQuickActions();
+            if (page == Page.GAME && board.active && !board.finished() && mc.screen == null)
+                show(Page.GAME);
+            return;
         }
         if (pos == null) return;
         boolean present =
                 mc.player != null
                         && mc.level != null
-                        && (spectator
-                                ? mc.player.distanceToSqr(pos.getCenter()) <= 64
-                                        && mc.level.getBlockEntity(pos) instanceof TableBlockEntity
-                                : mc.player.getVehicle() instanceof TableSeatEntity seat
-                                        && seat.center().equals(pos));
+                        && mc.player.getVehicle() instanceof TableSeatEntity seat
+                        && seat.center().equals(pos);
         if (present) {
             board.tickQuickActions();
             dismountedTicks = 0;
@@ -789,16 +708,15 @@ final class SalasasaClient {
         finishRoomJoin(pendingRoomJoin, null);
         library.reset();
         ranked.reset();
+        party.reset();
         ++epoch;
         tools.clearSession();
-        published = "";
         if (socket != null) socket.close();
         socket = null;
         sessionEnvironment = null;
         sessionName = "";
         candidate=null;
         credentialEndpoint=null;
-        seatSessionVerified=false;
         userId = 0;
         pending = false;
         room = new JsonObject();
@@ -810,6 +728,7 @@ final class SalasasaClient {
     }
 
     void detachTable() {
+        handedOffRoom = false;
         rejectedActionMessage = "";
         resetConnection();
         mixed.reset();
@@ -824,13 +743,7 @@ final class SalasasaClient {
         online = false;
         spectator = false;
         supported = true;
-        watch = "";
-        watchName = "";
-        watchEnvironment = null;
         seatEnvironment = null;
-        challenge = "";
-        localWatchGrant = null;
-        localWatchEnded = false;
         dismountedTicks = 0;
         choosingLocalMode = false;
         page = Page.SEAT;

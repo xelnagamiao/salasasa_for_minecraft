@@ -91,6 +91,7 @@ final class FanValueLookup {
     static FanEntry format(String channel, String rawName) {
         if (rawName == null || rawName.isBlank()) return new FanEntry("", "");
         String trimmed = rawName.trim();
+        if (channel.equals("qingque")) return new FanEntry(trimmed, cn.salasasa.platform.PlatformText.tr("salasasa.qingque.calculated"));
         int mult = 1;
         String baseName = trimmed;
 

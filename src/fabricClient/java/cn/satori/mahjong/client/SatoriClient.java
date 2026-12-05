@@ -86,6 +86,8 @@ public final class SatoriClient implements ClientModInitializer {
                     SeatedCamera.tick();
                 });
         BlockEntityRenderers.register(SatoriMahjong.tableEntityType(), TableRenderer::new);
+        net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register(
+                (graphics, tickCounter) -> OutsideChairBotScreen.renderHint(graphics));
         ClientPlayNetworking.registerGlobalReceiver(
                 TablePackets.Open.TYPE, (packet, context) -> TABLES.open(packet));
         ClientPlayNetworking.registerGlobalReceiver(
@@ -97,7 +99,7 @@ public final class SatoriClient implements ClientModInitializer {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) ->
                 dispatcher.register(literal("salasasa").executes(ctx -> {
                     var session = SalasasaClient.INSTANCE;
-                    if (session.pos != null) session.show(session.page);
+                    if (session.pos != null || session.handedOffRoom) session.show(session.page);
                     return 1;
                 })));
     }

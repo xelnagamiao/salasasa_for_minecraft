@@ -136,8 +136,16 @@ final class HandHints {
             int tile = row.get("tile").getAsInt();
             int normal = PlayBoard.normal(tile);
             String name = PlayBoard.label(tile);
-            if (count) name += " · " + tr("salasasa.wait.remaining", Math.max(0, 4 - visible[normal]));
-            if (fan && row.has("reason"))
+            if (count && normal >= 0 && normal < visible.length)
+                name += " · " + tr("salasasa.wait.remaining", Math.max(0, 4 - visible[normal]));
+            if (fan && row.has("qingqueFan")) {
+                String value = java.math.BigDecimal.valueOf(row.get("qingqueFan").getAsDouble())
+                        .setScale(5, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
+                name += " · " + tr(row.has("only") ? "salasasa.wait.only_tsumo" : "salasasa.wait.qingque_fan", value);
+            } else if (fan && row.has("points")) {
+                name += " · " + tr(row.has("only") ? "salasasa.wait.hongque_self" : "salasasa.wait.hongque_points",
+                        row.get("points").getAsInt());
+            } else if (fan && row.has("reason"))
                 name += " · " + tr("salasasa.wait." + row.get("reason").getAsString());
             else if (fan && row.has("only")) {
                 String mode = row.get("only").getAsString();

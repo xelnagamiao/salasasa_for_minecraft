@@ -5,7 +5,6 @@ import static cn.salasasa.platform.PlatformText.tr;
 import static cn.satori.mahjong.client.SalasasaClient.*;
 
 import cn.salasasa.platform.SalasasaEnvironment;
-import cn.satori.mahjong.protocol.TableOrientation;
 
 import com.google.gson.JsonObject;
 
@@ -20,7 +19,6 @@ final class MixedSeatControls {
     private JsonObject lobbyCreation;
     private int pendingProfile;
     private SalasasaEnvironment profileEnvironment;
-    private String synced = "";
 
     MixedSeatControls(SalasasaClient client) {
         c = client;
@@ -30,8 +28,7 @@ final class MixedSeatControls {
         var c = screen.c;
         int half = width / 2 - 2;
         boolean host = flag(c.seat, "host"),
-                created = flag(c.seat, "created"),
-                publicRoom = flag(c.seat, "publicRoom");
+                created = flag(c.seat, "created");
         screen.button(
                 flag(c.seat, "bound") ? tr("salasasa.ui.signed_in_label2") : tr("salasasa.ui.sign_in_to_this_seat"),
                 x,
@@ -39,11 +36,8 @@ final class MixedSeatControls {
                 half,
                 c::openSeatAccount);
         var publish = screen.button(
-                publicRoom ? tr("salasasa.ui.online_room") + str(c.seat, "roomId", "") : tr("salasasa.ui.publish_this_table_to_salasasa"),
-                x + half + 4, y, width - half - 4, () -> {
-                    if (publicRoom) c.mixed.openRoom();
-                    else c.command("publishRoom");
-                });
+                tr("salasasa.ui.publish_this_table_to_salasasa"),
+                x + half + 4, y, width - half - 4, () -> c.command("publishRoom"));
         boolean everyone = true;
         if (c.seat.has("seats"))
             for (var e : c.seat.getAsJsonArray("seats")) {
@@ -51,9 +45,7 @@ final class MixedSeatControls {
                 if (s.has("uuid") && !s.has("platformId")) everyone = false;
             }
         publish.active =
-                publicRoom
-                        ? c.online
-                        : host
+                flag(c.seat, "retryPublish") || host
                                 && created
                                 && everyone
                                 && !flag(c.seat, "publishing")
@@ -61,31 +53,17 @@ final class MixedSeatControls {
     }
 
 
-    static void movePlatform(
-            SalasasaClient c, String room, String instance, long revision, int source, int target) {
-        var request = new JsonObject();
-        request.addProperty("type", "room/minecraft_move_seat");
-        request.addProperty("room_id", room);
-        request.addProperty("instance_id", instance);
-        request.addProperty("roster_revision", revision);
-        request.addProperty("source_seat", source);
-        request.addProperty("target_seat", target);
-        c.send(request);
-    }
-
     static void member(SalasasaScreen screen, JsonObject seat, int chair) {
         var c = screen.c;
         String name = WaitingSeat.label(chair) + " · " + str(seat, "profileName", str(seat, "name", tr("salasasa.ui.empty")));
         var state = c.seat.deepCopy();
         int mine = state.has("myChair") ? state.get("myChair").getAsInt() : -1;
         long revision = state.get("roster_revision").getAsLong();
-        boolean isPublic = flag(state, "publicRoom");
         boolean canMove =
                 mine >= 0
                         && !flag(state, "playing")
-                        && !flag(state, "platformPlaying")
                         && !flag(state, "publishing")
-                        && (isPublic ? c.online && flag(state, "bound") : !flag(state, "remote"));
+                        && !flag(state, "remote");
         c.mc.setScreen(
                 new Screen(Component.literal(name)) {
                     private void destination(int x, int y, int source, int target, String label) {
@@ -93,21 +71,11 @@ final class MixedSeatControls {
                                 Button.builder(
                                                 Component.literal(label),
                                                 b -> {
-                                                    if (isPublic)
-                                                        movePlatform(
-                                                                c,
-                                                                str(state, "roomId", ""),
-                                                                str(state, "instanceId", ""),
-                                                                revision,
-                                                                TableOrientation.cloudSeat(source),
-                                                                TableOrientation.cloudSeat(target));
-                                                    else {
-                                                        JsonObject j = new JsonObject();
-                                                        j.addProperty("source", source);
-                                                        j.addProperty("target", target);
-                                                        j.addProperty("roster_revision", revision);
-                                                        c.local("moveWaitingSeat", j);
-                                                    }
+                                                    JsonObject j = new JsonObject();
+                                                    j.addProperty("source", source);
+                                                    j.addProperty("target", target);
+                                                    j.addProperty("roster_revision", revision);
+                                                    c.local("moveWaitingSeat", j);
                                                     onClose();
                                                 })
                                         .bounds(x, y, 160, 20)
@@ -139,7 +107,6 @@ final class MixedSeatControls {
                                         && !flag(seat, "bot")
                                         && (!seat.has("platformId") || uid > 10)
                                         && !flag(c.seat, "playing")
-                                        && !flag(c.seat, "platformPlaying")
                                         && (seat.has("uuid") || uid > 10);
                         y += 23;
                         if (canMove && !seat.has("name")) {
@@ -266,37 +233,11 @@ final class MixedSeatControls {
         return true;
     }
 
-    void state() {
-        if (!flag(c.seat, "publicRoom") || !c.online || c.userId <= 0 || !c.seatSessionVerified) {
-            synced = "";
-            return;
-        }
-        String instance = str(c.seat, "instanceId", "");
-        if (!instance.equals(synced)) {
-            synced = instance;
-            if (flag(c.seat, "platformPlaying") && !c.board.active)
-                c.send(cn.salasasa.platform.SalasasaProtocol.reconnect(true));
-            else openRoom();
-        }
-    }
-
-    void openRoom() {
-        if (c.room.has("instance_id")
-                && str(c.seat, "instanceId", "").equals(str(c.room, "instance_id", ""))) {
-            if (!c.board.active) c.show(Page.ROOM);
-        } else {
-            var j = new JsonObject();
-            j.addProperty("type", "room/sync_my_room");
-            c.send(j);
-        }
-    }
-
     void reset() {
         challenge = null;
         lobbyCreation = null;
         pendingProfile = 0;
         profileEnvironment = null;
-        synced = "";
     }
 
     void cancelLogin() {

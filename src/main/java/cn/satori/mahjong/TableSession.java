@@ -2,7 +2,7 @@ package cn.satori.mahjong;
 
 import cn.salasasa.local.LocalRulesHost;
 import cn.salasasa.platform.LobbyRules;
-import cn.salasasa.platform.SalasasaEnvironment;
+import cn.satori.mahjong.protocol.TableOrientation;
 
 import com.google.gson.*;
 
@@ -53,97 +53,15 @@ public final class TableSession implements AutoCloseable {
     private LocalRulesHost engine;
     private int generation;
     private boolean launching;
-    private final Map<UUID, LocalSpectatorGrant> watches = new HashMap<>();
     private final Map<UUID, Long> nearbyViewVersions = new HashMap<>();
     private JsonObject lastWorldView;
     private long worldViewVersion;
     private int sceneChairOffset;
-    private static final long SECOND = 1_000_000_000L;
-
-    private boolean canWatch(ServerPlayer p) {
-        return engine != null
-                && p != null
-                && p.level() == table.getLevel()
-                && !p.isPassenger()
-                && !matchSeats.containsKey(p.getUUID())
-                && p.distanceToSqr(table.getBlockPos().getCenter()) <= 64;
-    }
-
-    private void stopWatching(UUID observer) {
-        LocalSpectatorGrant grant = watches.remove(observer);
-        if (grant != null && engine != null && grant.verifiedUntil != 0) engine.unwatch(observer);
-    }
-
-    private void requestWatch(ServerPlayer p, int seat) {
-        if (!canWatch(p)) return;
-        var player = seated().get(seat);
-        if (player == null) return;
-        var previous = watches.get(p.getUUID());
-        if (previous != null
-                && previous.target.equals(player.getUUID())
-                && System.nanoTime() - previous.issuedAt < SECOND) return;
-        stopWatching(p.getUUID());
-        var grant = new LocalSpectatorGrant(player.getUUID(), player.getGameProfile().getName());
-        watches.put(p.getUUID(), grant);
-        send(p, "localWatch", grant.challenge(), true);
-    }
-
-    private void maintainWatches() {
-        if (watches.isEmpty() || !(table.getLevel() instanceof ServerLevel level)) return;
-        long now = System.nanoTime();
-        for (var id : List.copyOf(watches.keySet())) {
-            var grant = watches.get(id);
-            var p = level.getServer().getPlayerList().getPlayer(id);
-            if (!canWatch(p)
-                    || (grant.verifiedUntil != 0 && now >= grant.verifiedUntil)
-                    || (grant.verifiedUntil == 0 && now - grant.issuedAt > 300 * SECOND)) {
-                if (p != null) send(p, "localWatchEnd", new JsonPrimitive("本地观战已结束"), false);
-                stopWatching(id);
-            } else if (grant.verifiedUntil != 0
-                    && grant.verifiedUntil - now < 40 * SECOND
-                    && grant.nonce.isEmpty()) {
-                grant.renew();
-                send(p, "localWatch", grant.challenge(), false);
-            }
-        }
-    }
-
-    private void verifyWatch(ServerPlayer p, JsonObject data) {
-        var id = p.getUUID();
-        var grant = watches.get(id);
-        if (grant == null || !canWatch(p) || grant.checking || grant.nonce.isEmpty()) return;
-        var nonce = data.get("challenge").getAsString();
-        var ticket = data.get("ticket").getAsString();
-        if (!grant.nonce.equals(nonce) || !ticket.matches("[A-Za-z0-9_-]{43}")) return;
-        var environment = environmentOf(data);
-        if (environment == null || grant.issuer != null && !java.util.Objects.equals(grant.issuer, environment)) return;
-        grant.checking = true;
-        var server = ((ServerLevel) table.getLevel()).getServer();
-        grant.verify(ticket, environment)
-                .thenAccept(
-                        ok ->
-                                server.execute(
-                                        () -> {
-                                            if (watches.get(id) != grant
-                                                    || !grant.nonce.equals(nonce)) return;
-                                            if (!ok || !canWatch(p)) {
-                                                send(
-                                                        p,
-                                                        "localWatchEnd",
-                                                        new JsonPrimitive(
-                                                                "Salasasa 未确认本次观战，请重新登录或检查平台验票服务"),
-                                                        false);
-                                                stopWatching(id);
-                                                return;
-                                            }
-                                            boolean first = grant.verifiedUntil == 0;
-                                            grant.issuer = environment;
-                                            grant.verifiedUntil = System.nanoTime() + 90 * SECOND;
-                                            grant.nonce = "";
-                                            grant.checking = false;
-                                            if (first) engine.watch(id, grant.target);
-                                        }));
-    }
+    private final Map<UUID, RevealRequest> revealRequests = new HashMap<>();
+    private record RevealRequest(String nonce, int chair, long until, int serial) {}
+    private PlatformHandDisplay handDisplay;
+    private UUID displayRequester;
+    private long nextRevealRequest;
 
     TableSession(TableBlockEntity table) {
         this.table = table;
@@ -169,7 +87,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     public boolean hasBotAtChair(int chair) {
-        return !mixed.published() && bots.containsKey(chair);
+        return bots.containsKey(chair);
     }
 
     public boolean isOpenMatchSeat(int chair) {
@@ -177,14 +95,10 @@ public final class TableSession implements AutoCloseable {
     }
 
     public boolean allowsSeat(ServerPlayer p, int seat) {
-        if (!mixed.allows(p, seat)) return false;
+        if (handDisplay != null) return false;
+        if (mixed.publishing() && !mixed.mayReturnToSeat(p.getUUID(), seat)) return false;
         if (launching && !Objects.equals(matchSeats.get(p.getUUID()), seat)) return false;
         var occupant = seated().get(seat);
-        var watch = occupant == null ? null : lobby.watch(occupant.getUUID());
-        if (watch != null && occupant != p && !p.isPassenger()) {
-            watchSeat(p, seat, watch.target(), watch.environment());
-            return false;
-        }
         if (engine != null && !Objects.equals(matchSeats.get(p.getUUID()), seat)) {
             if (!bots.containsKey(seat) && occupant == null) {
                 if (matchSeats.containsKey(p.getUUID())) {
@@ -204,10 +118,9 @@ public final class TableSession implements AutoCloseable {
                     return true;
                 }
             }
-            requestWatch(p, seat);
             return false;
         }
-        if (!mixed.published() && bots.containsKey(seat)) {
+        if (bots.containsKey(seat)) {
             error(p, "这个座位已有机器人");
             return false;
         }
@@ -224,14 +137,6 @@ public final class TableSession implements AutoCloseable {
         var j = new JsonObject();
         j.addProperty("salasasa", type);
         j.add("body", body);
-        if (type.equals("localWatch") || type.equals("localView") || type.equals("localWatchEnd")) {
-            // A national-standard wind change can physically move the watched player.
-            // Include the authoritative current chair with their snapshot and later actions.
-            var grant = watches.get(p.getUUID());
-            if (grant != null) j.addProperty("watchGrant", grant.id);
-            Integer chair = grant == null ? null : matchSeats.get(grant.target);
-            if (chair != null) j.addProperty("chair", chair);
-        }
         SatoriMahjong.hostedState(
                 p,
                 new HostedPackets.State(
@@ -249,7 +154,7 @@ public final class TableSession implements AutoCloseable {
                 s.addProperty("name", p.getGameProfile().getName());
                 s.addProperty("ready", ready.contains(p.getUUID()));
                 if (p == player) j.addProperty("myChair", i);
-            } else if (!mixed.published() && bots.containsKey(i)) {
+            } else if (bots.containsKey(i)) {
                 var bot = bots.get(i);
                 s.addProperty("uuid", bot.id().toString());
                 s.addProperty("name", bot.name());
@@ -273,7 +178,7 @@ public final class TableSession implements AutoCloseable {
         BOT_KINDS.forEach(kinds::add);
         j.add("botKinds", kinds);
         j.addProperty("personalLobby", lobby.browsing(player.getUUID()));
-        j.addProperty("remote", lobby.browsing(player.getUUID()) || mixed.member(player.getUUID()));
+        j.addProperty("remote", lobby.browsing(player.getUUID()));
         j.addProperty("playing", engine != null || launching);
         mixed.decorate(j, seats, player, live);
         return j;
@@ -284,8 +189,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     boolean onlineLocked() {
-        return lobby.anyBrowsing()
-                || mixed.published()
+        return handDisplay != null || lobby.anyBrowsing()
                 || mixed.publishing()
                 || (localPlaying() && isCompetitiveLocal());
     }
@@ -299,17 +203,15 @@ public final class TableSession implements AutoCloseable {
 
     private void syncBots() {
         int packed = 0;
-        if (!mixed.published()) {
-            for (var entry : bots.entrySet()) {
-                int chair = entry.getKey();
-                if (chair < 0 || chair > 3) continue;
-                int tier = switch (entry.getValue().kind()) {
-                    case 3 -> 3;
-                    case 2 -> 2;
-                    default -> 1;
-                };
-                packed |= (tier << (chair * 4));
-            }
+        for (var entry : bots.entrySet()) {
+            int chair = entry.getKey();
+            if (chair < 0 || chair > 3) continue;
+            int tier = switch (entry.getValue().kind()) {
+                case 3 -> 3;
+                case 2 -> 2;
+                default -> 1;
+            };
+            packed |= (tier << (chair * 4));
         }
         table.setBotSeats(packed);
     }
@@ -322,16 +224,98 @@ public final class TableSession implements AutoCloseable {
         return engine != null || launching;
     }
 
-    void publicRoomOpened() {
-        lobby.openRoom();
-        bots.clear();
-        options.remove("password");
-        if (!table.gameId().isEmpty()) marker("");
+    void finishHandoff(Map<Integer, UUID> players, JsonObject receipt) {
+        for (var entry : seated().entrySet()) {
+            var player = entry.getValue();
+            if (player.getUUID().equals(players.get(entry.getKey()))) {
+                send(player, "roomHandoff", receipt, true);
+                player.stopRiding();
+            }
+        }
+        close();
+        options = new JsonObject();
+        preset = "beginner";
+    }
+
+    void connectHandDisplay(cn.salasasa.platform.SalasasaEnvironment environment, String tableId, String token) {
+        if (!(table.getLevel() instanceof ServerLevel level)) return;
+        handDisplay = new PlatformHandDisplay(level.getServer(), tableId, token, packet -> {
+            if (packet == null) {
+                clearHandDisplay();
+                return;
+            }
+            switch (packet.get("type").getAsString()) {
+                case "view" -> {
+                    if (packet.get("projection").isJsonNull()) clearNearbyWorldView();
+                    else {
+                        lastWorldView = packet.getAsJsonObject("projection");
+                        worldViewVersion++;
+                        syncNearbyWorldView();
+                    }
+                }
+                case "notice" -> {
+                    var requester = displayRequester == null ? null : level.getServer().getPlayerList().getPlayer(displayRequester);
+                    if (requester != null) requester.displayClientMessage(Component.literal(packet.get("message").getAsString()), true);
+                }
+            }
+        });
+        table.label("平台牌桌 · 可点击座位请求公开手牌");
+        table.setOnlineProtected(true);
+        handDisplay.connect(environment);
+    }
+
+    private void clearHandDisplay() {
+        if (handDisplay == null) return;
+        handDisplay.close();
+        handDisplay = null;
+        displayRequester = null;
+        clearNearbyWorldView();
+        table.label("");
+        table.setOnlineProtected(false);
+    }
+
+    boolean requestHandReveal(ServerPlayer requester, int chair) {
+        if (handDisplay == null && (engine == null || !isCompetitiveLocal())) return false;
+        if (requester.distanceToSqr(table.getBlockPos().getCenter()) > 64
+                || !requester.level().mayInteract(requester, table.getBlockPos())) return false;
+        if (handDisplay != null) {
+            long now = System.nanoTime();
+            if (now >= nextRevealRequest) {
+                nextRevealRequest = now + 2_000_000_000L;
+                displayRequester = requester.getUUID();
+                if (!handDisplay.request(TableOrientation.cloudSeat(chair)))
+                    requester.displayClientMessage(Component.literal("平台牌桌暂未连接"), true);
+            }
+            return true;
+        }
+        var target = seated().get(chair);
+        if (target == null || target == requester || lastWorldView == null) return false;
+        long now = System.nanoTime();
+        if (now < nextRevealRequest || revealRequests.containsKey(target.getUUID())) return true;
+        nextRevealRequest = now + 2_000_000_000L;
+        String nonce = UUID.randomUUID().toString();
+        revealRequests.put(target.getUUID(), new RevealRequest(nonce, chair, now + 12_000_000_000L,
+                lastWorldView.get("hand_serial").getAsInt()));
+        var request = new JsonObject();
+        request.addProperty("request_id", nonce);
+        send(target, "handRevealPrompt", request, false);
+        return true;
+    }
+
+    private void respondHandReveal(ServerPlayer actor, JsonObject message) {
+        var request = revealRequests.get(actor.getUUID());
+        if (engine == null || request == null || request.until <= System.nanoTime()
+                || !request.nonce.equals(message.get("request_id").getAsString())
+                || seated().get(request.chair) != actor) return;
+        revealRequests.remove(actor.getUUID());
+        var accepted = message.get("accept");
+        if (accepted != null && accepted.isJsonPrimitive() && accepted.getAsJsonPrimitive().isBoolean()
+                && accepted.getAsBoolean()) engine.revealHand(actor.getUUID(), request.serial);
     }
 
     void transferLocal(ServerPlayer actor, JsonObject request) {
         refresh();
-        if (localPlaying() || mixed.published() || mixed.publishing()) {
+        if (localPlaying() || mixed.publishing()) {
             error(actor, "当前牌桌不能转让本地房主");
             return;
         }
@@ -361,8 +345,7 @@ public final class TableSession implements AutoCloseable {
     private void moveWaiting(ServerPlayer actor, JsonObject request) {
         if (!lobby.created() || engine != null
                 || launching
-                || mixed.publishing()
-                || mixed.published()) {
+                || mixed.publishing()) {
             error(actor, "当前牌桌已锁定座位");
             return;
         }
@@ -405,7 +388,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     private boolean canStart(Map<Integer, ServerPlayer> live) {
-        return lobby.created() && engine == null && !launching && !mixed.published() && !mixed.publishing()
+        return lobby.created() && engine == null && !launching && !mixed.publishing()
                 && host != null && live.size() + bots.size() == 4
                 && live.values().stream().allMatch(p -> p.getUUID().equals(host) || ready.contains(p.getUUID()));
     }
@@ -418,7 +401,7 @@ public final class TableSession implements AutoCloseable {
     }
 
     private void editBot(ServerPlayer actor, JsonObject request, boolean add) {
-        if (!lobby.created() || !actor.getUUID().equals(host) || engine != null || mixed.published()
+        if (!lobby.created() || !actor.getUUID().equals(host) || engine != null
                 || mixed.publishing() || !currentRoster(actor, request)) return;
         int chair = request.get("chair").getAsInt();
         if (chair < 0 || chair > 3 || seated().containsKey(chair) || bots.containsKey(chair) == add) return;
@@ -429,18 +412,6 @@ public final class TableSession implements AutoCloseable {
         } else bots.remove(chair);
         ready.clear();
         rosterRevision++;
-    }
-
-    void watchSeat(ServerPlayer p, int chair, String target, SalasasaEnvironment issuer) {
-        var j = new JsonObject();
-        j.addProperty("salasasa", "watch");
-        j.addProperty("body", target);
-        j.addProperty("chair", chair);
-        j.addProperty("environment", issuer.id());
-        SatoriMahjong.hostedState(
-                p,
-                new HostedPackets.State(
-                        p.level().dimension(), table.getBlockPos(), false, true, j.toString()));
     }
 
     void move(ServerPlayer p, int chair) {
@@ -460,31 +431,30 @@ public final class TableSession implements AutoCloseable {
     }
 
     private void updateLabel() {
+        if (handDisplay != null) return;
         int humans = seated().size();
         if (!lobby.created()) {
             table.label(humans > 0 ? "等待入座 " + humans + "/4" : "");
             return;
         }
-        int total = Math.min(4, humans + (mixed.published() ? 0 : bots.size()));
-        boolean playing = engine != null || mixed.playing();
-        String label = TableRoomLabel.describeCompact(preset, options, mixed.published(), playing, total);
+        int total = Math.min(4, humans + bots.size());
+        boolean playing = engine != null;
+        String label = TableRoomLabel.describeCompact(preset, options, false, playing, total);
         table.label(label);
     }
 
     public void refresh() {
-        maintainWatches();
+        if (handDisplay != null && handDisplay.expired()) clearHandDisplay();
+        revealRequests.entrySet().removeIf(e -> e.getValue().until <= System.nanoTime());
         syncNearbyWorldView();
-        mixed.tick();
         var live = seated();
         var ids = new TreeMap<Integer, UUID>();
         live.forEach((seat, p) -> ids.put(seat, p.getUUID()));
         if (last.equals(ids) && (ids.isEmpty() || (host != null && ids.containsValue(host)))) {
             // A world save can retain a visual marker, but active sessions never survive a server
             // restart.
-            if (!lobby.hasWatch()
-                    && engine == null
+            if (engine == null
                     && !launching
-                    && !mixed.published()
                     && !table.gameId().isEmpty()) marker("");
             return;
         }
@@ -504,7 +474,6 @@ public final class TableSession implements AutoCloseable {
         if (ids.isEmpty()
                 && engine == null
                 && !launching
-                && !mixed.published()
                 && !mixed.publishing()) {
             lobby.clear();
             mixed.clear();
@@ -512,20 +481,11 @@ public final class TableSession implements AutoCloseable {
             options = new JsonObject();
             preset = "beginner";
         }
-        if (!lobby.hasWatch() && table.gameId().equals("salasasa:watch")) {
-            marker("");
-        }
         broadcast();
     }
 
     private void marker(String text) {
         table.link(text);
-    }
-
-    private static SalasasaEnvironment environmentOf(JsonObject data) {
-        // Earlier clients only support the official environment.
-        if (!data.has("environment")) return SalasasaEnvironment.OFFICIAL;
-        return SalasasaEnvironment.fromId(data.get("environment").getAsString()).orElse(null);
     }
 
     public static void request(ServerPlayer p, HostedPackets.Request packet) {
@@ -537,8 +497,8 @@ public final class TableSession implements AutoCloseable {
         try {
             var request = JsonParser.parseString(packet.json()).getAsJsonObject();
             switch (request.get("kind").getAsString()) {
-                case "localWatchTicket" -> table.session.verifyWatch(p, request);
-                case "localUnwatch" -> table.session.stopWatching(p.getUUID());
+                case "handRevealResponse" -> table.session.respondHandReveal(p, request);
+                case "outsideChairAddBot" -> table.session.addOutsideChairBot(p, request);
                 default -> {
                     if (p.getVehicle() instanceof TableSeatEntity seat
                             && seat.center().equals(packet.pos())) table.session.handle(p, request);
@@ -564,7 +524,7 @@ public final class TableSession implements AutoCloseable {
                 return;
             }
             case "clearSeatAccount" -> {
-                if (engine == null && !mixed.published() && !mixed.publishing()) {
+                if (engine == null && !mixed.publishing()) {
                     mixed.clearAccount(id);
                     ready.remove(id);
                     broadcast();
@@ -572,7 +532,7 @@ public final class TableSession implements AutoCloseable {
                 return;
             }
             case "transferSeatHost" -> {
-                mixed.transfer(p, j);
+                transferLocal(p, j);
                 return;
             }
             case "moveWaitingSeat" -> {
@@ -580,17 +540,20 @@ public final class TableSession implements AutoCloseable {
                 return;
             }
             case "publishRoom" -> {
-                if (lobby.created() && engine == null && id.equals(host)) {
+                if (mixed.retryable() || lobby.created() && engine == null && id.equals(host)) {
                     mixed.publish(p, LobbyRules.tableConfig(preset, options));
                 }
                 return;
             }
             case "createLobbyRoom" -> {
+                if (mixed.retryable()) {
+                    mixed.publish(p, options);
+                    return;
+                }
                 if (!lobby.browsing(id)
                         || !id.equals(host)
                         || live.size() != 1
                         || engine != null
-                        || mixed.published()
                         || mixed.publishing()) return;
                 String selected = j.get("preset").getAsString();
                 if (!PRESETS.contains(selected)) return;
@@ -604,11 +567,7 @@ public final class TableSession implements AutoCloseable {
                     error(p, "房主已变化，只有当前房主能创建房间");
                     return;
                 }
-                if (!lobby.created() && lobby.hasWatch()) {
-                    error(p,"同桌有玩家正在进行平台对局，请在本局结束后建房");
-                    return;
-                }
-                if (lobby.created() || engine != null || mixed.publishing() || mixed.published()) {
+                if (lobby.created() || engine != null || mixed.publishing()) {
                     error(p, "该牌桌已有房间");
                     return;
                 }
@@ -640,7 +599,7 @@ public final class TableSession implements AutoCloseable {
             case "addLocalBot" -> editBot(p, j, true);
             case "removeLocalBot" -> editBot(p, j, false);
             case "setLocalBotSpeed" -> {
-                if (!lobby.created() || !id.equals(host) || localPlaying() || mixed.published() || mixed.publishing()) {
+                if (!lobby.created() || !id.equals(host) || localPlaying() || mixed.publishing()) {
                     error(p, "只有本地候场房间的房主能调整机器人速度");
                     return;
                 }
@@ -666,7 +625,6 @@ public final class TableSession implements AutoCloseable {
                 if (!id.equals(host)
                         || engine != null
                         || !lobby.created()
-                        || mixed.published()
                         || mixed.publishing()) {
                     error(p, "只能由当前房主修改本地候场房间设置");
                     return;
@@ -690,37 +648,18 @@ public final class TableSession implements AutoCloseable {
                 return;
             }
             case "online" -> {
-                if (engine != null || mixed.published() || mixed.publishing() || !lobby.connect(id)) return;
+                if (engine != null || mixed.publishing() || !lobby.connect(id)) return;
                 send(p,"seat",state(p),false);
                 return;
             }
             case "offline" -> {
-                if (!lobby.browsing(id)) return;
+                if (mixed.publishing() || !lobby.browsing(id)) return;
                 lobby.leave(id);
-                if (!lobby.hasWatch() && table.gameId().equals("salasasa:watch")) marker("");
                 send(p,"seat",state(p),false);
                 return;
             }
-            case "watchClear" -> {
-                if (!lobby.browsing(id)) return;
-                lobby.clearWatch(id);
-                if (!lobby.hasWatch()) marker("");
-                return;
-            }
-            case "watchTarget" -> {
-                if (!lobby.browsing(id)) return;
-                String target = j.get("id").getAsString();
-                if (!target.matches("[1-9][0-9]{0,9}/[A-Za-z0-9_-]{1,96}")
-                        || Long.parseLong(target.substring(0, target.indexOf('/')))
-                                > Integer.MAX_VALUE) return;
-                var environment = environmentOf(j);
-                if (environment == null) return;
-                lobby.watch(id,target,environment);
-                marker("salasasa:watch");
-                return;
-            }
             case "ready" -> {
-                if (!lobby.created() || engine != null || mixed.published() || mixed.publishing())
+                if (!lobby.created() || engine != null || mixed.publishing())
                     return;
                 if (j.has("roster_revision")
                         && j.get("roster_revision").getAsLong() != rosterRevision) {
@@ -735,11 +674,6 @@ public final class TableSession implements AutoCloseable {
             case "action" -> {
                 if (engine != null && matchSeats.containsKey(id))
                     engine.action(id, j.getAsJsonObject("packet"));
-                return;
-            }
-            case "shareOwnSeat" -> {
-                if (engine != null && matchSeats.containsKey(id))
-                    engine.shareOwnSeat(id, j.has("enabled") && j.get("enabled").getAsBoolean());
                 return;
             }
             case "kickLocalBot" -> {
@@ -901,12 +835,16 @@ public final class TableSession implements AutoCloseable {
     }
 
     private void syncNearbyWorldView() {
-        if (lastWorldView == null || engine == null || !(table.getLevel() instanceof ServerLevel level)) return;
+        if (lastWorldView == null || (engine == null && handDisplay == null)
+                || !(table.getLevel() instanceof ServerLevel level)) return;
         var seatedPlayers = new HashSet<>(seated().values());
         var center = table.getBlockPos().getCenter();
+        boolean containsReveal = lastWorldView.getAsJsonArray("players_info").asList().stream()
+                .anyMatch(row -> row.getAsJsonObject().has("hand_revealed"));
         for (ServerPlayer player : level.players()) {
-            if (seatedPlayers.contains(player)) {
-                nearbyViewVersions.remove(player.getUUID());
+            if (seatedPlayers.contains(player) && !containsReveal) {
+                if (nearbyViewVersions.remove(player.getUUID()) != null)
+                    send(player, "worldViewClear", JsonNull.INSTANCE, false);
                 continue;
             }
             if (player.distanceToSqr(center) > 64.0 * 64.0) {
@@ -953,29 +891,13 @@ public final class TableSession implements AutoCloseable {
                     if (player != null) send(player, "worldHover", packet, false);
                 }
             }
-            case "relay" -> {
-                UUID id = UUID.fromString(e.get("player").getAsString());
-                var player = server.getPlayerList().getPlayer(id);
-                if (player != null && matchSeats.containsKey(id) && seated().containsValue(player))
-                    send(player, "ownView", e.get("packet"), false);
-            }
             case "packet" -> {
                 UUID id = UUID.fromString(e.get("player").getAsString());
                 var p = server.getPlayerList().getPlayer(id);
                 if (p != null && seated().containsValue(p)) send(p, "game", e.get("packet"), false);
-                else {
-                    var grant = watches.get(id);
-                    if (grant != null && canWatch(p) && grant.verifiedUntil > System.nanoTime())
-                        send(p, "localView", e.get("packet"), false);
-                }
             }
             case "ended", "failed" -> {
                 for (var p : seated().values()) send(p, "notice", e, false);
-                for (var id : watches.keySet()) {
-                    var viewer = server.getPlayerList().getPlayer(id);
-                    if (viewer != null)
-                        send(viewer, "localWatchEnd", new JsonPrimitive("本桌对局已结束"), false);
-                }
                 close();
                 refresh();
             }
@@ -992,15 +914,46 @@ public final class TableSession implements AutoCloseable {
 
     /** Outside-table right-click on a bot chair only removes its occupant. */
     public static boolean tryToggleChairBot(TableBlockEntity table, ServerPlayer player, int chair) {
-        if (table == null || player == null || player.isPassenger()) return false;
-        var session = table.session;
-        if (session == null || session.mixed.published() || session.mixed.publishing()) return false;
-        if (!session.lobby.created() && session.engine == null) return false;
-        if (session.bots.containsKey(chair)) {
-            session.kickBotAtChair(player, chair);
+        if (table.session.canEditOutsideChair(player, chair) && table.session.bots.containsKey(chair)) {
+            table.session.kickBotAtChair(null, chair);
             return true;
         }
         return false;
+    }
+
+    private boolean canEditOutsideChair(ServerPlayer p, int chair) {
+        if (p == null || p.isPassenger() || p.level() != table.getLevel() || chair < 0 || chair >= 4
+                || table.isSatoriTable() || launching || mixed.publishing()
+                || (!lobby.created() && engine == null)) return false;
+        var center = table.getBlockPos();
+        var chairPos = TableSeating.chair(center, chair);
+        return p.distanceToSqr(chairPos.getCenter()) <= 36 && p.level().mayInteract(p, center)
+                && p.level().mayInteract(p, chairPos) && TableBlock.complete(p.level(), center)
+                && p.level().getBlockState(chairPos).getBlock() instanceof ChairBlock;
+    }
+
+    boolean openChairBotMenu(ServerPlayer p, int chair) {
+        if (!canEditOutsideChair(p, chair) || bots.containsKey(chair) || seated().containsKey(chair)) return false;
+        var body = new JsonObject();
+        body.addProperty("chair", chair);
+        body.addProperty("revision", rosterRevision);
+        send(p, "outsideChairBotMenu", body, true);
+        return true;
+    }
+
+    private void addOutsideChairBot(ServerPlayer p, JsonObject request) {
+        int chair = request.get("chair").getAsInt();
+        int kind = request.get("botKind").getAsInt();
+        if (!canEditOutsideChair(p, chair) || !BOT_KINDS.contains(kind) || !currentRoster(p, request)
+                || seated().containsKey(chair) || bots.containsKey(chair)) return;
+        if (engine != null) {
+            addBotAtChair(chair, kind);
+            return;
+        }
+        bots.put(chair, new Bot(UUID.randomUUID(), kind));
+        ready.clear();
+        rosterRevision++;
+        broadcast();
     }
 
     private void kickBotAtChair(ServerPlayer actor, int chair) {
@@ -1055,7 +1008,9 @@ public final class TableSession implements AutoCloseable {
         engine = null;
         releaseChunk();
         clearNearbyWorldView();
-        watches.clear();
+        clearHandDisplay();
+        revealRequests.clear();
+        nextRevealRequest = 0;
         lobby.clear();
         mixed.clear();
         table.label("");

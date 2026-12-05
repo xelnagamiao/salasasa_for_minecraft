@@ -41,12 +41,16 @@ final class RankedEdgesCapture {
             check(button(mc, RankedLobbyScreen.name("mcrpl_quanzhuang").getString()).active, "Last page");
         });
         shot(ctx, "01-last-page");
-        for (var group : List.of("riichi", "sichuan", "other", "guobiao")) {
+        for (var group : List.of("riichi", "sanma", "qingque", "sichuan", "hongque", "other", "guobiao")) {
             ctx.runOnClient(mc -> {
                 clickExact(mc, RankedLobbyScreen.label(group).getString());
+                if (group.equals("sanma")) {
+                    check(button(mc, RankedLobbyScreen.name("riichi_sanma_beginner_dongfeng").getString()).active,
+                            "Sanma queue is disabled");
+                }
                 if (group.equals("other")) {
-                    check(!button(mc, RankedLobbyScreen.name("riichi_sanma_beginner_dongfeng").getString()).active, "Unsupported queue enabled");
-                    model.change("riichi_sanma_beginner_dongfeng", true);
+                    check(!button(mc, RankedLobbyScreen.name("future_league").getString()).active, "Unknown queue enabled");
+                    model.change("future_league", true);
                     check(model.pending.isEmpty(), "Unsupported request submitted");
                 }
             });

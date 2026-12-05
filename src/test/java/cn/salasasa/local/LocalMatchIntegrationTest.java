@@ -31,7 +31,6 @@ class LocalMatchIntegrationTest {
         for (int i = 0; i < 4; i++) players.put(UUID.randomUUID(), "MC" + i);
         var ids = new ArrayList<>(players.keySet());
         var human = ids.getFirst();
-        var observer = UUID.randomUUID();
         var config =
                 obj(
                         "game_round",
@@ -48,7 +47,7 @@ class LocalMatchIntegrationTest {
                         false);
         var hands = new ArrayList<Integer>();
         int view = -1, missing = 0;
-        boolean ended = false, watched = false, sawObserver = false;
+        boolean ended = false, sawWorldView = false;
         Set<Integer> cuts = new HashSet<>();
         Set<Integer> rounds = new HashSet<>();
         try (var host = LocalRulesHost.open(inbox::add)) {
@@ -63,9 +62,11 @@ class LocalMatchIntegrationTest {
                     ended = true;
                     break;
                 }
+                if (kind.equals("worldView")) sawWorldView = true;
                 if (!kind.equals("packet")) continue;
                 var msg = event.getAsJsonObject("packet");
                 var who = str(event, "player", "");
+                assertEquals(human.toString(), who, "Only the seated human should receive private packets");
                 if (msg.has("game_info")) {
                     var snap = msg.getAsJsonObject("game_info");
                     int idx = num(snap, "view_player_index", -1);
@@ -77,21 +78,12 @@ class LocalMatchIntegrationTest {
                             privateRows++;
                         }
                     assertEquals(1, privateRows);
-                    if (who.equals(observer.toString())) {
-                        sawObserver = true;
-                        assertEquals(view, idx);
-                        continue;
-                    }
                     view = idx;
                     hands.clear();
                     hands.addAll(
                             ints(rows.get(view).getAsJsonObject().getAsJsonArray("hand_tiles")));
                     missing = num(rows.get(view).getAsJsonObject(), "dingque_suit", 0);
                     rounds.add(num(snap, "current_round", 0));
-                    if (!watched) {
-                        host.watch(observer, human);
-                        watched = true;
-                    }
                 }
                 var action = msg.getAsJsonObject("do_action_info");
                 if (action != null && action.has("deal_tile"))
@@ -169,7 +161,7 @@ class LocalMatchIntegrationTest {
             }
         }
         assertTrue(ended);
-        assertTrue(sawObserver);
+        assertTrue(sawWorldView);
         assertEquals(4, cuts.size());
         assertTrue(rounds.contains(4));
     }

@@ -1,4 +1,4 @@
-"""Provision one synthetic identity on the normal loopback service and verify a local watch ticket."""
+"""Provision one synthetic identity on the normal loopback service and verify platform room access."""
 import argparse
 import asyncio
 import json
@@ -6,7 +6,6 @@ import secrets
 import uuid
 from pathlib import Path
 
-import httpx
 import websockets
 
 
@@ -46,23 +45,6 @@ async def check(path):
         elif identity["user_id"] != uid:
             raise RuntimeError("Local QA identity changed")
 
-        challenge = uuid.uuid4().hex
-        await send(type="friend/minecraft_local_ticket", challenge=challenge)
-        issued = await reply("friend/minecraft_local_ticket", "tips")
-        assert issued.get("success") and issued.get("challenge") == challenge, issued.get("message", "Ticket denied")
-        proof = dict(challenge=challenge, ticket=issued["ticket"])
-        async with httpx.AsyncClient(base_url="http://localhost:8081", trust_env=False, timeout=6) as http:
-            accepted = await http.post("/game/local-watch-ticket", json=proof)
-            repeated = await http.post("/game/local-watch-ticket", json=proof)
-            assert (accepted.status_code, accepted.json()["verified"]) == (200, True)
-            assert (repeated.status_code, repeated.json()["verified"]) == (403, False)
-        unknown_game = str(uuid.uuid4())
-        await send(type="friend/minecraft_publish", gamestate_id=unknown_game, enabled=True)
-        denied = await reply("friend/minecraft_publish")
-        assert denied.get("success") is False and denied.get("message") == "对局已变更"
-        await send(type="friend/minecraft_watch", target_user_id=uid, gamestate_id=unknown_game)
-        denied = await reply("friend/minecraft_watch")
-        assert denied.get("success") is False and denied.get("message") == "无效的观战目标"
         for rule, suffix in (("guobiao", "GB"), ("riichi", "Riichi")):
             room_name = "MCQA-" + suffix + "-" + secrets.token_hex(2)
             await send(type=f"room/create_{suffix}_room", roomname=room_name, gameround=1,
@@ -81,8 +63,8 @@ async def check(path):
             await send(type="room/get_room_list", show_tip=False)
             listed = await reply("room/get_room_list")
             assert all(str(r["room_id"]) != str(room_id) for r in listed["room_list"])
-    print("PASS single normal-local QA identity, local WS ticket, HTTP redemption, replay rejected")
-    print("PASS publication and self-watch denied outside a game; Guobiao and riichi origin hint retained; rooms cleared")
+    print("PASS single normal-local QA identity")
+    print("PASS Guobiao and riichi origin hint retained; rooms cleared")
 
 
 if __name__ == "__main__":

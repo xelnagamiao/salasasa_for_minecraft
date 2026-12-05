@@ -77,11 +77,6 @@ class MatchLedgerTest {
                 SalasasaProtocol.addBot("42", 3, 2).get("type").getAsString());
         assertEquals(3, SalasasaProtocol.kick("42", 3, 0).get("seat_index").getAsInt());
         assertEquals(
-                "id-v1",
-                SalasasaProtocol.transferHost("42", "id-v1", 123, 4)
-                        .get("instance_id")
-                        .getAsString());
-        assertEquals(
                 "gamestate/vote_resume",
                 SalasasaProtocol.vote("42", "resume").get("type").getAsString());
         assertEquals("agree", SalasasaProtocol.vote("42", "agree").get("vote").getAsString());

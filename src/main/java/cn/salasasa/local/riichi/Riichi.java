@@ -17,6 +17,10 @@ import java.util.Set;
 public final class Riichi {
     private Riichi() {}
 
+    public static int doraFromIndicator(int indicator, boolean sanma) {
+        return sanma && indicator == 11 ? 19 : nextDora(indicator);
+    }
+
     public static JsonObject score(JsonObject context) {
         JsonObject out = empty();
         try {
@@ -154,6 +158,8 @@ public final class Riichi {
                 || concealed.stream().anyMatch(t -> !isTile(t))) return List.of();
         int[] counts = HandShape.counts(concealed);
         List<Integer> values = HandShape.waits(counts, h.melds.size(), false, true);
+        if (string(h.context, "sub_rule", "").equals("riichi/sanma"))
+            values = values.stream().filter(tile -> tile < 12 || tile > 18).toList();
         if (!h.option("tenpai_owned_tiles", "concealed").equals("all")) return values;
         for (int t : h.meldTiles) counts[HandShape.index(t)]++;
         return values.stream().filter(t -> counts[HandShape.index(t)] < 4).toList();

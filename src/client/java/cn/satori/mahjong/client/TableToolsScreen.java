@@ -120,10 +120,6 @@ final class TableToolsScreen extends Screen {
     private void menu() {
         if (!t.roomId().isEmpty() && !c.board.active) item(tr("salasasa.ui.manage_room_and_seats"), () -> t.show(Tab.ROOM));
         if (c.userId != 0) {
-            if (!c.online && c.board.active && !c.board.finished() && !c.spectator)
-                item(
-                        t.sharing ? tr("salasasa.ui.disable_friend_spectating") : t.sharePending ? tr("salasasa.ui.cancel_spectator_access") : tr("salasasa.ui.allow_friends_to_request_spectating"),
-                        () -> t.setSharing(!t.sharing && !t.sharePending));
             item(tr("salasasa.ui.friends_and_spectator_requests"), t::openFriends);
             item(tr("salasasa.ui.requests_and_viewers") + t.requests.size() + ")", t::loadRequests);
             item(tr("salasasa.ui.my_public_profile"), () -> t.openProfile(c.userId));
@@ -170,45 +166,12 @@ final class TableToolsScreen extends Screen {
         int uid = seats.get(t.seat).getAsInt();
         label(tr("salasasa.slot.player", t.seat + 1, t.seatName(uid)));
         if (uid > 10) item(tr("salasasa.ui.view_public_profile"), () -> t.openProfile(uid));
-        if (flag(c.room, "minecraft_table") && !flag(c.room, "is_game_running")) {
-            int source = t.seat;
-            int mine = seats.asList().indexOf(new com.google.gson.JsonPrimitive(c.userId));
-            long revision = integer(c.room, "roster_revision", 0);
-            String room = t.roomId(), instance = str(c.room, "instance_id", "");
-            if (uid < 0 && mine >= 0)
-                item(
-                        tr("salasasa.ui.move_to_this_empty_seat"),
-                        () ->
-                                MixedSeatControls.movePlatform(
-                                        c, room, instance, revision, mine, source));
-            if (uid >= 0 && (t.host() || uid == c.userId))
-                for (int i = 0; i < seats.size(); i++) {
-                    int target = i;
-                    boolean occupied = seats.get(i).getAsInt() >= 0;
-                    if (target == source || occupied && !t.host()) continue;
-                    item(
-                            tr(occupied ? "salasasa.slot.swap_number" : "salasasa.slot.move_number", target + 1),
-                            () ->
-                                    MixedSeatControls.movePlatform(
-                                            c, room, instance, revision, source, target));
-                }
-        }
         if (!t.host() || flag(c.room, "is_game_running")) return;
         if (uid < 0) {
             item(tr("salasasa.ui.add_mahjong_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 0)));
             item(tr("salasasa.ui.add_efficiency_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 2)));
             item(tr("salasasa.ui.add_advanced_robert"), () -> c.send(SalasasaProtocol.addBot(t.roomId(), t.seat, 3)));
         } else if (uid != c.userId) {
-            if (uid > 10 && flag(c.room, "minecraft_table"))
-                item(
-                        tr("salasasa.slots.transfer", t.seatName(uid)),
-                        () ->
-                                c.send(
-                                        SalasasaProtocol.transferHost(
-                                                t.roomId(),
-                                                str(c.room, "instance_id", ""),
-                                                uid,
-                                                integer(c.room, "roster_revision", 0))));
             item(
                     tr("salasasa.room.remove_named", t.seatName(uid)),
                     () -> c.send(SalasasaProtocol.kick(t.roomId(), t.seat, uid)));
@@ -267,7 +230,9 @@ final class TableToolsScreen extends Screen {
             case "paused" -> cast(tr("salasasa.ui.vote_to_resume"), "resume");
             case "idle" -> {
                 if (c.online) cast(tr("salasasa.ui.vote_to_pause"), "pause");
-                cast("结束游戏", "end");
+                if (c.board.unlimited()) {
+                    if (!c.board.endingUnlimited()) item(tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end"), c.board::setUnlimitedEnd);
+                } else cast("结束游戏", "end");
             }
         }
     }
@@ -360,13 +325,17 @@ final class TableToolsScreen extends Screen {
         g.fill(left - 7, panelTop, left + span + 7, panelBottom, 0xf216232b);
         g.fill(left - 7, panelTop, left + span + 7, panelTop + 2, 0xffffa63a);
         g.drawString(font, title, left, panelTop + 6, 0xff9bdccc, false);
+        if (!c.board.teamScore().isEmpty()) {
+            String teams = c.board.teamScore();
+            g.drawString(font, teams, left + span - font.width(teams), panelTop + 6, 0xffdacbe2, false);
+        }
 
         // Column widths: Round (46) | Main Fan (76) | 4 Players (equal share of remainder)
         var players = t.ledger.players();
         int roundW = 46;
         int fanW = Math.min(82, Math.max(62, span / 6));
         int playerArea = span - roundW - fanW - 6;
-        int colW = playerArea / 4;
+        int colW = playerArea / players.size();
         int xRound = left;
         int xFan = xRound + roundW;
         int xPlayers = xFan + fanW;
@@ -375,10 +344,10 @@ final class TableToolsScreen extends Screen {
         g.fill(left, top, left + span, scoreBodyTop - 1, 0xff223542);
         g.drawCenteredString(font, tr("salasasa.scoreboard.round"), xRound + roundW / 2, top + 9, 0xffc6d9df);
         g.drawCenteredString(font, tr("salasasa.scoreboard.main_fan"), xFan + fanW / 2, top + 9, 0xffc6d9df);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < players.size(); i++) {
             int cx = xPlayers + i * colW;
             g.fill(cx, top, cx + 1, scoreBodyBottom, 0x44567280);
-            var p = i < players.size() ? players.get(i) : null;
+            var p = players.get(i);
             String name = p == null ? ("P" + (i + 1)) : PlatformText.playerName(p.uid(), p.name());
             g.drawCenteredString(font, font.plainSubstrByWidth(name, colW - 6), cx + colW / 2, top + 2, 0xfff3eee4);
             String curScore = p == null ? "0" : Integer.toString(p.score());
@@ -414,7 +383,7 @@ final class TableToolsScreen extends Screen {
                     hoveredFullFan = fullFan;
                 }
 
-                for (int i = 0; i < 4; i++) {
+                for (int i = 0; i < players.size(); i++) {
                     int cx = xPlayers + i * colW;
                     int d = i < h.deltas().size() ? h.deltas().get(i) : 0;
                     String dStr = d > 0 ? "+" + d : Integer.toString(d);

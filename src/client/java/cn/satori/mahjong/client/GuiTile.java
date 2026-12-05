@@ -13,18 +13,21 @@ final class GuiTile {
             g.fill(x + 2, y + 2, x + w - 2, y + 3, 0xFFD2EDF8);
             return;
         }
+        String hongque = cn.salasasa.platform.HongqueTiles.texture(id);
         var face = cn.satori.mahjong.protocol.TileFaceBounds.fit(w - 2, h - 2);
+        int textureWidth = hongque == null ? 384 : 220;
+        int textureHeight = hongque == null ? 528 : 366;
         g.blit(
-                SatoriMahjong.id("textures/tiles/" + id + ".png"),
+                SatoriMahjong.id(hongque == null ? "textures/tiles/" + id + ".png" : hongque),
                 x + 1 + face.x(),
                 y + 1 + face.y(),
                 face.width(),
                 face.height(),
                 0f,
                 0f,
-                384,
-                528,
-                384,
-                528);
+                textureWidth,
+                textureHeight,
+                textureWidth,
+                textureHeight);
     }
 }

@@ -23,7 +23,22 @@ import java.util.*;
  * - Casual mode: concealed hands are shown face-up openly so friends can spectate freely.
  */
 final class WorldLocalBoards {
-    record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual, int[] hover) {}
+    record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
+                    int[] hover, Map<Integer, List<Integer>> reveals) {
+        Tile lightRevealedHand(Tile tile, int viewer) {
+            if (!tile.key().startsWith("hand-") || tile.seat() == viewer || !reveals.containsKey(tile.seat())) return tile;
+            var hand = reveals.get(tile.seat());
+            String suffix = tile.key().substring(tile.key().lastIndexOf('-') + 1);
+            try {
+                int index = suffix.equals("drawn") ? hand.size() - 1 : Integer.parseInt(suffix);
+                if (index >= 0 && index < hand.size())
+                    return tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), tile.pitch(), PlayBoard.face(hand.get(index)));
+            } catch (NumberFormatException ignored) {
+                // Only the ordinary standing-hand tile keys carry a physical hand index.
+            }
+            return tile;
+        }
+    }
 
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
 
@@ -80,6 +95,7 @@ final class WorldLocalBoards {
         List<Tile> list = new ArrayList<>();
         List<TableCenter.Seat> centerSeats = new ArrayList<>(4);
         JsonObject[] players = new JsonObject[4];
+        Map<Integer, List<Integer>> reveals = new HashMap<>();
         int[] hover = {-1, -1, -1, -1};
         for (JsonElement el : j.getAsJsonArray("players_info")) {
             JsonObject p = el.getAsJsonObject();
@@ -100,6 +116,7 @@ final class WorldLocalBoards {
                     score, Math.floorMod(seat - dealer, 4), seat == dealer, stick, turn == seat, missing - 1, won));
 
             List<Integer> hand = PlayBoard.ints(p, "hand_tiles");
+            if (PlayBoard.bool(p, "hand_revealed")) reveals.put(seat, List.copyOf(hand));
             if (casual) hover[seat] = PlayBoard.number(p, "hovered_index", -1);
             boolean draw = PlayBoard.bool(p, "has_draw_slot")
                     || (hand.size() == 14 && hand.size() % 3 == 2 && !p.has("has_draw_slot"));
@@ -189,8 +206,8 @@ final class WorldLocalBoards {
                 honba,
                 sticks,
                 List.copyOf(centerSeats));
-        return new Snapshot(List.copyOf(list), center,
+        return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                PlayBoard.text(j, "gamestate_id"), casual, hover);
+                PlayBoard.text(j, "gamestate_id"), casual, hover, Map.copyOf(reveals));
     }
 }

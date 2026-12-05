@@ -15,7 +15,8 @@ final class RiichiYaku {
     private final RiichiHand hand;
     private final int[] all;
     private final int winning;
-    private final int aka, dora, ura;
+    private final int aka, dora, ura, nuki;
+    private final boolean sanma;
     private final Set<Integer> suits = new HashSet<>();
     private final Set<Integer> categories = new HashSet<>();
     private final boolean hasHonors, allOutside, allSimple, allGreen;
@@ -43,6 +44,8 @@ final class RiichiYaku {
         allSimple = simple;
         allGreen = green;
         hasHonors = honor;
+        sanma = string(hand.context, "sub_rule", "").equals("riichi/sanma");
+        nuki = sanma ? number(hand.context, "flowers", 0) : 0;
         aka = hand.option("red_dora", true) ? red : 0;
         dora = countIndicators(tiles(hand.context, "dora"), true, hand.option("kan_dora", true));
         ura =
@@ -56,9 +59,11 @@ final class RiichiYaku {
 
     private int countIndicators(List<Integer> indicators, boolean first, boolean extra) {
         int count = 0;
-        for (int i = 0; i < indicators.size(); i++)
-            if ((i == 0 ? first : extra) && isTile(indicators.get(i)))
-                count += all[HandShape.index(nextDora(indicators.get(i)))];
+        for (int i = 0; i < indicators.size(); i++) {
+            if (!(i == 0 ? first : extra) || !isTile(indicators.get(i))) continue;
+            int bonus = Riichi.doraFromIndicator(indicators.get(i), sanma);
+            count += all[HandShape.index(bonus)] + (bonus == 44 ? nuki : 0);
+        }
         return count;
     }
 
@@ -291,7 +296,8 @@ final class RiichiYaku {
             if (dora > 0) names.add("宝牌*" + dora);
             if (ura > 0) names.add("里宝牌*" + ura);
             if (aka > 0) names.add("赤宝牌*" + aka);
-            fan = yakuHan == 0 ? 0 : yakuHan + dora + ura + aka;
+            if (nuki > 0) names.add("拔北宝牌*" + nuki);
+            fan = yakuHan == 0 ? 0 : yakuHan + dora + ura + aka + nuki;
             if (fan == 0) fu = 0;
             threshold = RiichiPoints.ron(fan == 0 ? 0 : fan - ura, fu, 0, false, hand.config);
         } else {

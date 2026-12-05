@@ -149,25 +149,6 @@ final class SalasasaScreen extends Screen {
             case ROOMS -> rooms();
             case ROOM -> waitingRoom(true);
             case RULES -> rules();
-            case WATCH -> {
-                environmentButtons();
-                String text =
-                        !c.challenge.isEmpty()
-                                ? tr("salasasa.ui.spectating") + c.watchName
-                                : c.watch.isEmpty() ? tr("salasasa.ui.this_table_is_browsing_the_lobby") : tr("salasasa.ui.spectate_live_label");
-                row(
-                                        text,
-                                        0,
-                                        1,
-                                        w,
-                                        () -> {
-                                            if (c.userId == 0) c.openAccountPage(LOGIN);
-                                            else if (!c.challenge.isEmpty()) c.ticket();
-                                            else c.watchRemote();
-                                        })
-                                .active =
-                        !c.challenge.isEmpty() || !c.watch.isEmpty();
-            }
             case GAME -> {
                 c.board.widgets(this);
                 if (c.board.hasBlockingResultOverlay()) break;
@@ -251,11 +232,13 @@ final class SalasasaScreen extends Screen {
                                     voteOpen = false;
                                     rebuildWidgets();
                                 });
-                                button("结束游戏", vx + 12 + halfW, vy + 20, vw - 20 - halfW, () -> {
-                                    c.action(SalasasaProtocol.vote(c.board.id, "end"));
+                                String end = c.board.unlimited() ? tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end") : "结束游戏";
+                                button(end, vx + 12 + halfW, vy + 20, vw - 20 - halfW, () -> {
+                                    if (c.board.unlimited()) c.board.setUnlimitedEnd();
+                                    else c.action(SalasasaProtocol.vote(c.board.id, "end"));
                                     voteOpen = false;
                                     rebuildWidgets();
-                                });
+                                }).active = !c.board.endingUnlimited();
                             } else {
                                 button("结束游戏", vx + 8, vy + 20, halfW + 24, () -> {
                                     c.action(SalasasaProtocol.vote(c.board.id, "end"));
@@ -458,8 +441,7 @@ final class SalasasaScreen extends Screen {
         accountButton(SeatLobbyStyle.CURRENT, accountY);
         if (!platform) {
             boolean host = flag(c.seat, "host");
-            boolean locked = flag(c.seat, "playing") || flag(c.seat, "platformPlaying")
-                    || flag(c.seat, "publishing") || flag(c.seat, "publicRoom");
+            boolean locked = flag(c.seat, "playing") || flag(c.seat, "publishing");
             String editLabel = "更改本地游戏规则";
             int editX = x + font.width(title) + 10;
             int accountW = Math.min(w / 2, Math.max(82, font.width(c.accountLabel()) + 12));
@@ -584,7 +566,6 @@ final class SalasasaScreen extends Screen {
                 return tr("salasasa.ui.invalid_launch_address");
             }
         }
-        if (c.watchEnvironmentFixed()) return tr("salasasa.ui.spectated_table") + c.environmentLabel();
         if (c.customServerSelected && !c.accountEnvironmentFixed()) {
             return c.customServerDraft.isBlank() ? "指定服务器" : c.customServerDraft.strip();
         }
@@ -1010,7 +991,7 @@ final class SalasasaScreen extends Screen {
     }
 
     void leave() {
-        ClientPlayNetworking.send(new TablePackets.Leave());
+        if (!c.handedOffRoom) ClientPlayNetworking.send(new TablePackets.Leave());
         c.detachTable();
         minecraft.setScreen(null);
     }
@@ -1018,6 +999,12 @@ final class SalasasaScreen extends Screen {
     private void back() {
         if (c.page == LOGIN || c.page == REGISTER) c.mixed.reset();
         if (c.spectator) c.endSpectating();
+        else if (c.handedOffRoom) {
+            if (c.page == ROOM && c.room.has("room_id"))
+                c.send(cn.salasasa.platform.SalasasaProtocol.leave(str(c.room, "room_id", "")));
+            else if (c.page == ROOMS) leave();
+            else c.show(ROOMS);
+        }
         else if (c.online) c.command("offline");
         else c.show(SEAT);
     }
@@ -1198,7 +1185,7 @@ final class SalasasaScreen extends Screen {
                 int badgeCol = c.choosingLocalMode ? 0xffbecdc8 : (isLocalCasual() ? 0xff70ebb4 : 0xffffc468);
                 g.drawString(font, badge, x + w - font.width(badge), titleY, badgeCol, false);
             }
-            if (c.page == LOGIN || c.page == REGISTER || c.page == WATCH) {
+            if (c.page == LOGIN || c.page == REGISTER) {
                 String endpoint = font.plainSubstrByWidth(destination(), Math.max(0, w - font.width(title) - 8));
                 g.drawString(font, endpoint, x + w - font.width(endpoint), y - 15, 0xffbecdc8, false);
             }

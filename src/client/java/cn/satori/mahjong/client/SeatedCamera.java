@@ -6,7 +6,6 @@ import cn.satori.mahjong.protocol.TableCameraFraming;
 import net.minecraft.client.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.entity.*;
-import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 
 /** Client-only camera entity. Never spawned, saved or sent to the server. */
@@ -27,17 +26,6 @@ public final class SeatedCamera {
     private static TableCameraFraming.Settings settings = TableCameraFraming.DEFAULT;
 
     private SeatedCamera() {}
-
-    public static boolean hidesWatchedPlayer(Entity entity) {
-        if (camera == null || !(entity instanceof Player)
-                || !(entity.getVehicle() instanceof TableSeatEntity chair)) return false;
-        var client = SalasasaClient.INSTANCE;
-        var mc = Minecraft.getInstance();
-        return seat == null && mc.getCameraEntity() == camera && mc.screen instanceof SalasasaScreen
-                && client.spectator && client.userId != 0 && client.board.active
-                && client.page == SalasasaClient.Page.GAME && chair.center().equals(client.pos)
-                && chair.direction() == client.watchChair;
-    }
 
     public static boolean active() {
         return camera != null && seat != null;
@@ -79,10 +67,7 @@ public final class SeatedCamera {
         Minecraft mc = Minecraft.getInstance();
         boolean wasSeated = active();
         var next = mc.player != null && mc.player.getVehicle() instanceof TableSeatEntity chair ? chair : null;
-        var client = SalasasaClient.INSTANCE;
-        boolean watching = mc.screen instanceof SalasasaScreen && client.spectator && client.board.active
-                && client.page == SalasasaClient.Page.GAME && client.pos != null;
-        if (mc.player == null || mc.level == null || (next == null && !watching)) {
+        if (mc.player == null || mc.level == null || next == null) {
             departing = null;
             reset();
             if (mc.player != null
@@ -97,8 +82,8 @@ public final class SeatedCamera {
         // The server owns dismounting; do not re-enter while its passenger update is in flight.
         if (next != null && next == departing) return;
         departing = null;
-        BlockPos center = next == null ? client.pos : next.center();
-        int direction = next == null ? client.watchChair : next.direction();
+        BlockPos center = next.center();
+        int direction = next.direction();
         if (next != seat || !center.equals(focus) || direction != facing) {
             reset();
             seat = next;

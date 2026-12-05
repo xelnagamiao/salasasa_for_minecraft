@@ -68,6 +68,33 @@ final class PlatformMatchTest {
         public void close(){connection.close();}
     }
 
+    static void watchWithConsent(ClientGameTestContext ctx, SalasasaClient player, Peer viewer, int playerId, int viewerId) {
+        viewer.send(SalasasaProtocol.friends());
+        ctx.waitFor(mc -> viewer.received("friend/list_friends"));
+        var friends = viewer.history.stream()
+                .filter(p -> p.has("friend_list")).reduce((a, b) -> b).orElseThrow()
+                .getAsJsonArray("friend_list");
+        if (friends.asList().stream().noneMatch(p -> p.getAsJsonObject().get("user_id").getAsInt() == playerId)) {
+            var request = TableTools.message("friend/request_friend");
+            request.addProperty("target_user_id", playerId);
+            viewer.send(request);
+            ctx.waitFor(mc -> viewer.received("friend/request_friend"));
+            var accept = TableTools.message("friend/respond_friend_request");
+            accept.addProperty("from_user_id", viewerId);
+            accept.addProperty("accept", true);
+            ctx.runOnClient(mc -> player.send(accept));
+            ctx.waitTicks(10);
+        }
+        viewer.send(SalasasaProtocol.spectate(playerId));
+        ctx.waitFor(mc -> player.tools.requests.containsValue(viewer.name));
+        ctx.runOnClient(mc -> {
+            var id = player.tools.requests.entrySet().stream()
+                    .filter(e -> viewer.name.equals(e.getValue())).findFirst().orElseThrow().getKey();
+            player.send(SalasasaProtocol.respondSpectator(id, true));
+        });
+        ctx.waitFor(mc -> viewer.received("friend/realtime_started") && viewer.history.stream().anyMatch(j -> j.has("game_info")));
+    }
+
     static void run(ClientGameTestContext c) {
         URI endpoint=URI.create(System.getProperty("salasasa.endpoint"));
         if(!"127.0.0.1".equals(endpoint.getHost())||!"ws".equals(endpoint.getScheme()))throw new IllegalArgumentException("Loopback fixtures only");
@@ -114,15 +141,11 @@ final class PlatformMatchTest {
                 frames(c,"12-platform-start",0,5);
                 c.runOnClient(mc->click(mc,"开始对局"));
                 waitPage(c,SalasasaClient.Page.GAME);
-                c.waitFor(mc->state.online&&state.board.active&&!state.published.isEmpty());
+                c.waitFor(mc->state.online&&state.board.active);
                 int self=c.computeOnClient(mc->state.board.viewer);
                 String game=c.computeOnClient(mc->state.board.id);
                 var watcher=peers.get(3);
-                c.waitFor(mc->mc.level.getBlockEntity(CENTER) instanceof cn.satori.mahjong.TableBlockEntity table
-                        && (table.gameId().equals("salasasa:watch") || SalasasaClient.flag(state.seat,"publicRoom")
-                            && SalasasaClient.flag(state.seat,"platformPlaying") && table.roomLabel().contains("实时观战")));
-                watcher.send(SalasasaProtocol.watchSeat(account.get("id").getAsInt(),game));
-                c.waitFor(mc->watcher.received("friend/minecraft_watch"));
+                watchWithConsent(c, state, watcher, account.get("id").getAsInt(), accounts.get(4).getAsJsonObject().get("id").getAsInt());
                 var info=watcher.history.stream().filter(j->j.has("game_info")).findFirst().orElseThrow().getAsJsonObject("game_info");
                 var open=info.getAsJsonArray("players_info").asList().stream().map(JsonElement::getAsJsonObject).filter(row->row.has("hand_tiles")&&!row.getAsJsonArray("hand_tiles").isEmpty()).toList();
                 if(open.size()!=1 || open.getFirst().get("player_index").getAsInt()!=self || !open.getFirst().get("username").getAsString().equals(account.get("name").getAsString()))throw new AssertionError("Incorrect watch perspective");

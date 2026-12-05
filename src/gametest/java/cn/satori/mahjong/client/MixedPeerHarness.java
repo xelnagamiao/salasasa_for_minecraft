@@ -103,7 +103,8 @@ final class MixedPeerHarness {
             click(screen,"登录"); loginSent=true;
         }
         if(c.page==Page.ROOM && c.room.has("room_id")) {
-            if(!flag(c.room,"minecraft_table")) throw new AssertionError("Published room is not a Minecraft table");
+            if(!c.handedOffRoom || !"custom".equals(str(c.room, "room_type", "")))
+                throw new AssertionError("Handoff did not open a standard platform custom room");
             if(roomTick==0) {roomTick=tick;note.accept("room="+str(c.room,"room_id",""));}
             if(SoloMixedLobby.ENABLED && (occupied<2 || bound<2)) return;
             String id=str(c.room,"room_id","");

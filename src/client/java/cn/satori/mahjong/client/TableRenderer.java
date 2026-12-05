@@ -56,13 +56,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
     private void extractState(TableBlockEntity table, Vec3 camera) {
         ClientController c = SatoriClient.TABLES.forTable(table);
         state.publicRoom = OnlineIndicator.publicRoom(table.roomLabel());
-        state.networkLabel =
-                table.roomLabel().isEmpty()
-                        ? switch (table.gameId()) {
-                            case "salasasa:watch", "salasasa:local" -> tr("salasasa.ui.spectate_live");
-                            default -> "";
-                        }
-                        : roomLabel(table);
+        state.networkLabel = table.roomLabel().isEmpty() ? "" : roomLabel(table);
         state.tiles = List.of();
         state.dice = List.of();
         state.robots = List.of();
@@ -118,6 +112,9 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                             salasasa.board.canPeekMeld(salasasa.board.viewer)
                                     ? salasasa.board.viewer
                                     : -1);
+            var nearby = WorldLocalBoards.forTable(table);
+            if (nearby != null && nearby.game().equals(salasasa.board.id) && !nearby.reveals().isEmpty())
+                state.tiles = state.tiles.stream().map(tile -> nearby.lightRevealedHand(tile, salasasa.board.viewer)).toList();
             state.center = scene.center(now);
             state.shutter = scene.shutter(now);
             state.indicatorPulse = scene.indicatorPulse(now);

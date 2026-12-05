@@ -49,7 +49,9 @@ final class TileOrigins {
                                 tile.seat(),
                                 Set.of("chi", "pon", "daiminkan", "ankan", "kakan"));
                 if (event == null) continue;
-                if (tile.sideways() && !event.get("type").getAsString().equals("kakan")) {
+                boolean claimed = tile.sideways() || event.has("vertical_claim_face")
+                        && event.get("vertical_claim_face").getAsInt() == tile.face();
+                if (claimed && !event.get("type").getAsString().equals("kakan")) {
                     int seat = event.get("target").getAsInt();
                     put(
                             tile,

@@ -49,9 +49,7 @@ final class WaitingRoomPanel {
         var c = s.c;
         var state = platform ? c.room : c.seat;
         boolean host = platform ? c.tools.host() : flag(state, "host");
-        boolean publicRoom = !platform && flag(state, "publicRoom");
-        boolean locked = platform ? flag(state, "is_game_running") : flag(state, "playing") || flag(state, "platformPlaying")
-                || flag(state, "publishing") || publicRoom;
+        boolean locked = platform ? flag(state, "is_game_running") : flag(state, "playing") || flag(state, "publishing");
         String roomId = platform ? str(state, "room_id", "") : str(state, "roomId", "");
         Long revision = state.has("roster_revision") ? state.get("roster_revision").getAsLong() : null;
         String preset = str(c.seat, "preset", "beginner");
@@ -135,28 +133,20 @@ final class WaitingRoomPanel {
             int dropW = Math.min(72, Math.max(54, width / 6));
             int dropX = x + prefixW;
 
-            boolean platformConnected = roomId.equals(c.tools.roomId()) && c.online && c.userId > 10;
-            boolean mayEditSpeed = publicRoom
-                    ? platformConnected && c.tools.host() && !flag(state, "platformPlaying") && !flag(c.room, "is_game_running")
-                    : host && !locked;
-            boolean platformSpeed = publicRoom && platformConnected;
-            String rawSpeed = str(platformSpeed ? c.room : config, "bot_speed", platformSpeed ? "fast" : "medium");
+            String rawSpeed = str(config, "bot_speed", "medium");
             String currentSpeed = SPEEDS.contains(rawSpeed) ? rawSpeed : "fast";
             int selectedIdx = SPEEDS.indexOf(currentSpeed);
             String currentName = Component.translatable("salasasa.speed." + currentSpeed).getString();
             var speedChoices = SPEEDS.stream().map(spd -> new RoomChoiceMenu.Choice(
                     Component.translatable("salasasa.speed." + spd).getString(),
                     () -> {
-                        if (publicRoom) c.send(SalasasaProtocol.setBotSpeed(roomId, spd));
-                        else {
-                            var req = revision(revision);
-                            req.addProperty("bot_speed", spd);
-                            c.local("setLocalBotSpeed", req);
-                        }
+                        var req = revision(revision);
+                        req.addProperty("bot_speed", spd);
+                        c.local("setLocalBotSpeed", req);
                     })).toList();
             var speedBtn = s.choices.button(s, currentName, currentName,
                     dropX, footer, dropW, 18, speedChoices, selectedIdx, true);
-            speedBtn.active = mayEditSpeed;
+            speedBtn.active = host && !locked;
             speedBtn.setTooltip(Tooltip.create(Component.literal(speedPrefix + "：" + currentName)));
 
             int rightStart = dropX + dropW + 5;
@@ -169,14 +159,10 @@ final class WaitingRoomPanel {
             int bx2 = bx1 + btnW1 + btnGap;
             int bx3 = bx2 + btnW2 + btnGap;
 
-            var publish = s.button(publicRoom ? tr("salasasa.ui.enter_online_room") : tr("salasasa.ui.publish_room"),
-                    bx1, footer, btnW1, () -> {
-                if (!publicRoom) c.command("publishRoom");
-                else if (c.userId == 0 || !flag(state, "bound")) c.openSeatAccount();
-                else c.mixed.openRoom();
-            });
-            publish.active = publicRoom || host && everyoneBound && !locked;
-            if (!publicRoom && !everyoneBound)
+            var publish = s.button(tr("salasasa.ui.publish_room"),
+                    bx1, footer, btnW1, () -> c.command("publishRoom"));
+            publish.active = flag(state, "retryPublish") || host && everyoneBound && !locked;
+            if (!everyoneBound && !flag(state, "retryPublish"))
                 publish.setTooltip(Tooltip.create(Component.literal(
                         tr("salasasa.ui.all_seated_players_must_sign_in_to_the_same_salasasa_service_before_publishing"))));
             s.button(tr("salasasa.ui.leave_seat"), bx2, footer, btnW2, s::leave);

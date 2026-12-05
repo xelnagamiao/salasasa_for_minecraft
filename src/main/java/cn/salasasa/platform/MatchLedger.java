@@ -21,11 +21,12 @@ public final class MatchLedger {
     private String game = "";
     private String rule = "guobiao";
     private int round;
+    private int playerCount = 4;
     private int startingScore;
     private boolean custom;
 
     public List<Player> players() {
-        return Arrays.asList(players);
+        return Arrays.asList(players).subList(0, playerCount);
     }
 
     public List<Hand> hands() {
@@ -46,10 +47,10 @@ public final class MatchLedger {
 
     public String formatRound(int roundIndex) {
         if (roundIndex <= 0) return "";
-        if ("sichuan".equals(rule)) return "第" + roundIndex + "局";
+        if ("sichuan".equals(rule) || "hongque".equals(rule)) return "第" + roundIndex + "局";
         String winds = "东南西北";
-        int windIdx = Math.floorMod((roundIndex - 1) / 4, 4);
-        int handIdx = (roundIndex - 1) % 4 + 1;
+        int windIdx = Math.floorMod((roundIndex - 1) / playerCount, 4);
+        int handIdx = (roundIndex - 1) % playerCount + 1;
         if ("riichi".equals(rule)) return winds.charAt(windIdx) + "" + handIdx + "局";
         String nums = "一二三四";
         return winds.charAt(windIdx) + "" + nums.charAt(handIdx - 1) + "局";
@@ -63,6 +64,7 @@ public final class MatchLedger {
         game = "";
         rule = "guobiao";
         startingScore = 0;
+        playerCount = 4;
         custom = false;
     }
 
@@ -117,8 +119,9 @@ public final class MatchLedger {
         game = text(g, "gamestate_id");
         String r = text(g, "room_rule");
         if (!r.isEmpty()) rule = r.equals("GB") ? "guobiao" : r;
-        if (fresh) startingScore = g.has("starting_score") ? num(g, "starting_score", "riichi".equals(rule) ? 25000 : 0)
-                : ("riichi".equals(rule) ? 25000 : 0);
+        boolean sanma = "riichi/sanma".equals(text(g, "sub_rule"));
+        playerCount = sanma ? 3 : 4;
+        if (fresh) startingScore = num(g, "starting_score", sanma ? 35000 : "riichi".equals(rule) ? 25000 : 0);
         round = num(g, "current_round", 1);
         custom = text(g, "room_type").equals("custom");
         List<List<Integer>> history = new ArrayList<>();

@@ -94,9 +94,13 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         if (player instanceof ServerPlayer serverPlayer) {
             BlockPos center = pos.relative(state.getValue(FACING), 2);
             int chair = TableSeating.direction(center, pos.getCenter());
-            if (level.getBlockEntity(center) instanceof TableBlockEntity table
-                    && TableSession.tryToggleChairBot(table, serverPlayer, chair)) {
-                return InteractionResult.SUCCESS;
+            if (level.getBlockEntity(center) instanceof TableBlockEntity table) {
+                if (!table.isSatoriTable() && table.session.requestHandReveal(serverPlayer, chair))
+                    return InteractionResult.SUCCESS;
+                if (TableSession.tryToggleChairBot(table, serverPlayer, chair)) return InteractionResult.SUCCESS;
+                if (player.isShiftKeyDown() && table.session.openChairBotMenu(serverPlayer, chair)) {
+                    return InteractionResult.SUCCESS;
+                }
             }
             TableSeating.sit(serverPlayer, center, chair);
         }

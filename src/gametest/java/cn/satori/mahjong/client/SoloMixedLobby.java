@@ -29,17 +29,17 @@ final class SoloMixedLobby {
             MixedPeerHarness.click(screen, "创建房间");
             submitted = true;
         } else if (c.page == SalasasaClient.Page.ROOM && !published && submitted
-                && SalasasaClient.flag(c.seat, "publicRoom")) {
-            if (occupied != 1 || !SalasasaClient.flag(c.room,"minecraft_table")
-                    || !SalasasaClient.str(c.seat,"instanceId","").equals(SalasasaClient.str(c.room,"instance_id","")))
-                throw new AssertionError("Solo lobby room did not bind the original physical table");
+                && c.handedOffRoom) {
+            if (occupied != 0 || !"custom".equals(SalasasaClient.str(c.room,"room_type",""))
+                    || SalasasaClient.str(c.room,"instance_id","").isEmpty())
+                throw new AssertionError("Solo handoff did not open a standard platform custom room");
             try {
                 Files.createFile(reports.resolve(PUBLISHED));
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
             published = true;
-            note.accept("solo lobby create bound the original table before the second native rider");
+            note.accept("solo handoff opened a platform room and released the local seat");
         }
     }
 }

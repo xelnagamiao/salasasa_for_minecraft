@@ -34,8 +34,6 @@ final class TableTools {
     String outgoing = "", profileRequest = "", gameId = "", profileStatus = "";
     int profileUid, seat;
     long voteEnds;
-    boolean sharing, sharePending;
-    long shareDeadline;
 
     TableTools(SalasasaClient c) {
         this.c = c;
@@ -82,8 +80,6 @@ final class TableTools {
     }
 
     void clearSession() {
-        if (sharing || sharePending) localStream(false);
-        sharing = sharePending = false;
         requests.clear();
         social.clear();
         friends = new JsonArray();
@@ -94,50 +90,13 @@ final class TableTools {
     }
 
     void clearGame() {
-        if (sharing || sharePending) setSharing(false);
         ledger.clear();
         gameId = "";
         vote = new JsonObject();
     }
 
-    void setSharing(boolean enabled) {
-        if (c.online || c.spectator || c.userId == 0 || gameId.isEmpty()) return;
-        if (!enabled) {
-            localStream(false);
-            sharing = false;
-        }
-        var j = message("friend/minecraft_relay");
-        j.addProperty("op", enabled ? "open" : "close");
-        j.addProperty("source", gameId);
-        sharePending = enabled;
-        shareDeadline = System.nanoTime() + 8_000_000_000L;
-        c.send(j);
-        refresh();
-    }
-
-    private void localStream(boolean enabled) {
-        var local = new JsonObject();
-        local.addProperty("enabled", enabled);
-        c.local("shareOwnSeat", local);
-    }
-
-    void forward(JsonObject packet) {
-        if (!sharing || c.online || c.spectator || c.userId == 0) return;
-        var frame = message("friend/minecraft_relay");
-        frame.addProperty("op", "frame");
-        frame.addProperty("source", gameId);
-        frame.add("packet", packet);
-        c.send(frame);
-        if (str(packet, "type", "").endsWith("/game_end")) setSharing(false);
-    }
-
     void tick() {
         social.tick();
-        if (sharePending && System.nanoTime() >= shareDeadline) {
-            sharePending = false;
-            c.message = tr("salasasa.ui.the_platform_did_not_confirm_spectator_relay");
-            refresh();
-        }
     }
 
     String menuLabel() {
@@ -190,16 +149,6 @@ final class TableTools {
         String rid = str(j, "realtime_request_id", "");
         if (social.receive(type, j)) return true;
         switch (type) {
-            case "friend/minecraft_relay" -> {
-                if (!gameId.equals(str(j, "source", ""))) return true;
-                sharePending = false;
-                if ("open".equals(str(j, "op", ""))) sharing = flag(j, "success");
-                else if ("close".equals(str(j, "op", "")) || !flag(j, "success")) sharing = false;
-                localStream(sharing);
-            }
-            case "friend/minecraft_relay_refresh" -> {
-                if (sharing && gameId.equals(str(j, "source", ""))) localStream(true);
-            }
             case "friend/realtime_request_incoming" -> {
                 if (rid.isEmpty()) return true;
                 String name = str(j, "realtime_from_username", tr("salasasa.ui.friends"));

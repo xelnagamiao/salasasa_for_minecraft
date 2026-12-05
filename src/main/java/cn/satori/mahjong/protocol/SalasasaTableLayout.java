@@ -51,6 +51,11 @@ public final class SalasasaTableLayout {
 
     public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds,
             IntUnaryOperator face, boolean ownPrivateView) {
+        melds(output, seat, melds, face, ownPrivateView, false);
+    }
+
+    public static void melds(List<TableScene.Tile> output, int seat, List<List<Integer>> melds,
+            IntUnaryOperator face, boolean ownPrivateView, boolean uprightMelds) {
         float edge = FELT_EDGE;
         for (int group = 0; group < melds.size(); group++) {
             List<Integer> mask = melds.get(group);
@@ -67,7 +72,7 @@ public final class SalasasaTableLayout {
                     continue;
                 }
                 if (flag == 4) continue;
-                boolean side = flag == 1;
+                boolean side = flag == 1 && !uprightMelds;
                 float width = TileGeometry.flatWidth(side);
                 float along = edge - width / 2;
                 float depth = side ? TileGeometry.WIDTH : TileGeometry.HEIGHT;

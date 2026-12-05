@@ -92,16 +92,10 @@ public final class LocalRulesHost implements AutoCloseable {
         run(p, () -> match.action(p, copy));
     }
 
-    public void watch(UUID p, UUID target) {
-        run(p, () -> match.watch(p, target));
-    }
-
-    public void unwatch(UUID p) {
-        run(p, () -> match.unwatch(p));
-    }
-
-    public void shareOwnSeat(UUID p, boolean enabled) {
-        run(p, () -> match.relay(p, enabled));
+    public void revealHand(UUID owner, int serial) {
+        run(owner, () -> {
+            if (match != null && match.serial == serial) match.revealHand(owner);
+        });
     }
 
     public void resume(UUID p) {

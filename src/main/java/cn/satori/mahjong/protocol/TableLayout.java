@@ -278,5 +278,15 @@ public final class TableLayout {
                 standing,
                 sideways);
     }
+
+    public static Tile rotateSeat(Tile tile, int displayedSeat) {
+        int shift = Math.floorMod(displayedSeat - tile.seat(), 4);
+        return switch (shift) {
+            case 1 -> tile.pose(tile.z(), tile.y(), -tile.x(), tile.yaw() + 90, tile.pitch(), tile.face());
+            case 2 -> tile.pose(-tile.x(), tile.y(), -tile.z(), tile.yaw() + 180, tile.pitch(), tile.face());
+            case 3 -> tile.pose(-tile.z(), tile.y(), tile.x(), tile.yaw() + 270, tile.pitch(), tile.face());
+            default -> tile;
+        };
+    }
 }
 

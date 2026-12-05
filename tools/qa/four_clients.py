@@ -84,7 +84,7 @@ def run(a):
         port = sock.getsockname()[1]
     children=[]
     try:
-        peers = a.turn_humans if a.three_humans else 2 if a.mixed_service_port else (5 if a.watch_service_port else 4)
+        peers = a.turn_humans if a.three_humans else 2 if a.mixed_service_port else 4
         for i in range(peers):
             if i==1:
                 deadline=time.monotonic()+150
@@ -152,12 +152,6 @@ def run(a):
                     f"-Dsalasasa.endpoint=ws://127.0.0.1:{a.mixed_service_port}/game",
                     f"-Dsalasasa.tableEndpoint=http://127.0.0.1:{a.mixed_service_port}/game/minecraft-table",
                 ])
-            if a.watch_service_port:
-                opts['jvmArguments'].extend([
-                    "-Dsalasasa.qa.localWatch=true",
-                    f"-Dsalasasa.endpoint=ws://127.0.0.1:{a.watch_service_port}/game",
-                    f"-Dsalasasa.watchVerifier=http://127.0.0.1:{a.watch_service_port}/game/local-watch-ticket",
-                ])
             cmd=get_minecraft_command(profile,root,opts)
             if i==0:
                 if legacy_public:
@@ -181,12 +175,6 @@ def run(a):
         while time.monotonic()<deadline:
             logs=[(out/f"peer-{i}.log") for i in range(min(4,peers))]
             values=[p.read_text(encoding="utf8") if p.exists() else "" for p in logs]
-            spectator = out / "spectator.log"
-            watching = spectator.read_text(encoding="utf8") if spectator.is_file() else ""
-            target = next((s for s in values[0].splitlines() if s.startswith("game=")), None)
-            verified_watch = not a.watch_service_port or (
-                target and target in watching and "target=SFMTest0" in watching
-                and watching.count("river=")>=2 and len(list(out.glob("watch-*.png"))) >= 70)
             if a.three_humans:
                 if a.vote_membership and not voter_restarted and (out/"voter-left").is_file() and children[2].poll() is not None:
                     d=out/"client-2"
@@ -266,7 +254,7 @@ def run(a):
                     opponents = "Unity desktop players" if a.external_peers else "independent platform peers"
                     print(f"PASS: two native Minecraft clients published, two {opponents} joined and all four discarded",flush=True)
                     return
-            elif verified_watch and all("game=" in s and s.count("action=")>=2 for s in values) and len(list(out.glob("frame-*.png")))>=96:
+            elif all("game=" in s and s.count("action=")>=2 for s in values) and len(list(out.glob("frame-*.png")))>=96:
                 print("PASS: four connected Minecraft clients occupied distinct seats and submitted actions",flush=True)
                 return
             exited = {i: ch.returncode for i, ch in enumerate(children) if ch.poll() is not None}
@@ -298,7 +286,6 @@ if __name__=="__main__":
     parser.add_argument("--turn-smoke",action="store_true",help="Verify opening and the first three personal discards without fault injection")
     parser.add_argument("--turn-seed",type=int,default=707,help="Opening seed selected for dealer and non-dealer initial flowers")
     parser.add_argument("--bot-kind",type=int,choices=(0,2,3),default=0)
-    parser.add_argument("--watch-service-port",type=int,help="Include a fifth spectator authenticated by this isolated platform")
     parser.add_argument("--mixed-service-port",type=int,help="Run two native clients and two platform peers on a disposable loopback service")
     parser.add_argument("--legacy-public-return", type=Path,
                         help="Copy a legacy chair-reload fixture, dismount midgame and reclaim its private platform seat")
@@ -308,7 +295,7 @@ if __name__=="__main__":
     parser.add_argument("--external-peers",action="store_true",help="Wait for two Unity QA Players to join and verify real discards")
     parser.add_argument("--wind-replay",type=Path,help="Captured GB round-four/five events relayed onto four real Minecraft passengers")
     args=parser.parse_args()
-    if args.seat_layout_port and (args.seat_layout_port == 8081 or not args.accounts or args.mixed_service_port or args.watch_service_port or args.wind_replay):
+    if args.seat_layout_port and (args.seat_layout_port == 8081 or not args.accounts or args.mixed_service_port or args.wind_replay):
         parser.error("Layout capture requires a dedicated loopback port and two synthetic accounts")
     if args.seat_styles and not args.seat_layout_port:
         parser.error("--seat-styles needs --seat-layout-port")
@@ -316,6 +303,6 @@ if __name__=="__main__":
         parser.error("--external-peers requires --mixed-service-port")
     if args.legacy_public_return and (not args.mixed_service_port or args.external_peers or args.three_humans):
         parser.error("--legacy-public-return requires the normal two-client --mixed-service-port fixture")
-    if args.mixed_service_port and (not args.accounts or args.watch_service_port):
+    if args.mixed_service_port and not args.accounts:
         parser.error("A mixed table needs --accounts and a dedicated --mixed-service-port")
     run(args)

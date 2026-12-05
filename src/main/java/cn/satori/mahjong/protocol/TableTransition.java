@@ -9,7 +9,11 @@ import java.util.function.UnaryOperator;
 
 /** Paths consume ordered, privacy-filtered cloud events. Final geometry is always the snapshot. */
 final class TableTransition {
-    private record Cue(String type, int actor, int target, float start, float duration) {}
+    private record Cue(String type, int actor, int target, float start, float duration, boolean silent) {
+        Cue(String type, int actor, int target, float start, float duration) {
+            this(type, actor, target, start, duration, false);
+        }
+    }
 
     private record Path(
             Tile from,
@@ -32,6 +36,7 @@ final class TableTransition {
     private final boolean jumpDeal;
     private final boolean openingHasTsumo;
     private final boolean openingHasDrawn;
+    private final boolean openingHasExtraDeal;
     private final TableWall wall;
     private final ExchangeTileMotion exchange;
 
@@ -69,7 +74,8 @@ final class TableTransition {
                             event.has("actor") ? event.get("actor").getAsInt() : -1,
                             event.has("target") ? event.get("target").getAsInt() : -1,
                             time,
-                            length));
+                            length,
+                            event.has("silent") && event.get("silent").getAsBoolean()));
             time += length;
         }
         opening = cues.stream().anyMatch(c -> c.type.equals("start_kyoku"));
@@ -79,6 +85,11 @@ final class TableTransition {
                         && e.has("jump_deal") && e.get("jump_deal").getAsBoolean());
         openingHasTsumo = opening && cues.stream().anyMatch(c -> c.type.equals("tsumo"));
         openingHasDrawn = opening && after.stream().anyMatch(t -> t.key().endsWith("-drawn"));
+        int[] openingHandSizes = new int[4];
+        if (opening) for (Tile tile : after) {
+            if (tile.key().startsWith("hand-")) openingHandSizes[tile.seat()]++;
+        }
+        openingHasExtraDeal = openingHasDrawn || Arrays.stream(openingHandSizes).anyMatch(size -> size > 13);
         if (opening || exchange != null) {
             duration = Math.max(.15f, time);
             return;
@@ -220,6 +231,7 @@ final class TableTransition {
     List<TableScene.Sound> sounds() {
         var sounds = new ArrayList<TableScene.Sound>();
         for (Cue cue : cues) {
+            if (cue.silent) continue;
             if (cue.type.equals("start_kyoku")) {
                 // Option C (4-round deal bursts, no wall-rise sound)
                 float[] rounds = {2.15f, 2.45f, 2.75f, 3.05f};
@@ -295,6 +307,7 @@ final class TableTransition {
         float time = elapsed(now);
         for (int index = 0; index < cues.size(); index++) {
             Cue cue = cues.get(index);
+            if (cue.silent) continue;
             if (time < cue.start || time >= cue.start + cue.duration) continue;
             String voice =
                     switch (cue.type) {
@@ -433,11 +446,11 @@ final class TableTransition {
 
     private List<Tile> opening(float time, UnaryOperator<Tile> viewTransform) {
         List<Tile> frame = new ArrayList<>();
-        // Exact initial wall slots = remaining U all deal slots U firstDraw (if drawn exists), preventing any phantom wall flash at end.
+        // Include the extra opening tile even when it joins the dealer's standing hand.
         Set<Integer> remaining = new HashSet<>(wall.remaining);
         Set<Integer> initialWall = new HashSet<>(remaining);
         for (var d : wall.deal) initialWall.add(d.slot());
-        if (openingHasDrawn && wall.firstDraw >= 0 && wall.firstDraw < 136) initialWall.add(wall.firstDraw);
+        if (openingHasExtraDeal && wall.firstDraw >= 0 && wall.firstDraw < 136) initialWall.add(wall.firstDraw);
         float rise = ease((time - .45f) / .95f);
         if (time < 2.15f) {
             for (int i = 0; i < 136; i++)
@@ -451,22 +464,26 @@ final class TableTransition {
             if (tile.key().startsWith("hand")) {
                 int index = handIndex[tile.seat()]++;
                 boolean drawn = tile.key().endsWith("-drawn");
-                var deal =
-                        drawn
-                                ? null
-                                : wall.deal.stream()
-                                        .filter(d -> d.seat() == tile.seat() && d.index() == index)
-                                        .findFirst()
-                                        .orElseThrow();
-                int slot = drawn ? wall.firstDraw : deal.slot();
-                int packet = drawn ? (jumpDeal ? 12 : 16) : deal.packet();
+                var deal = wall.deal.stream()
+                        .filter(d -> d.seat() == tile.seat() && d.index() == index)
+                        .findFirst().orElse(null);
+                boolean extra = drawn || deal == null && index == 13;
+                if (!extra && deal == null) {
+                    frame.add(tile);
+                    continue;
+                }
+                int slot = extra ? wall.firstDraw : deal.slot();
+                if (slot < 0 || slot >= 136) {
+                    frame.add(tile);
+                    continue;
+                }
                 float raw;
-                if (drawn) {
-                    if (openingHasTsumo) raw = (time - 3.912f) / .120f;
+                if (extra) {
+                    if (drawn && openingHasTsumo) raw = (time - 3.912f) / .120f;
                     else if (jumpDeal) raw = (time - 2.15f - 12 * .075f) / .3f; // Guobiao 庄家跳墩一次摸14张
                     else raw = (time - 3.55f) / .24f; // Smooth final 14th tile draw before duration=3.9f
                 } else {
-                    raw = (time - 2.15f - packet * .075f) / .3f;
+                    raw = (time - 2.15f - deal.packet() * .075f) / .3f;
                 }
                 if (raw <= 0) continue;
                 moving.add(slot);

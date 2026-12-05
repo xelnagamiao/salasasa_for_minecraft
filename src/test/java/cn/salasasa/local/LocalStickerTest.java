@@ -9,7 +9,7 @@ import static cn.salasasa.local.Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class LocalStickerTest {
-    @Test void broadcastReachesEachAuthorizedViewOnceWithoutConsumingTheHandPrompt() {
+    @Test void broadcastReachesEachSeatedHumanOnceWithoutConsumingTheHandPrompt() {
         var events = new ArrayList<JsonObject>();
         var names = new LinkedHashMap<UUID,String>();
         for (int i=0;i<4;i++) names.put(new UUID(0,i+1), "Player"+i);
@@ -21,21 +21,19 @@ class LocalStickerTest {
             game.start();
             try {
                 var actor = game.human(ids.getFirst());
-                game.watch(watcher,actor.id);
-                game.relay(actor.id,true);
                 var pending = new HashMap<>(game.asks);
                 int tick = game.tick;
                 events.clear();
                 var sticker = TurtleSticker.request(game.id,6);
                 sticker.addProperty("player_index",99);
                 game.action(actor.id,sticker);
-                assertEquals(5,events.size());
+                assertEquals(3,events.size());
                 for (var e : events) {
                     var info = e.getAsJsonObject("packet").getAsJsonObject("sticker_info");
                     assertEquals(game.seats.indexOf(actor),num(info,"player_index",-1));
                     assertEquals(actor.original,num(info,"original_player_index",-1));
                 }
-                assertEquals(Set.of(ids.get(0),ids.get(1),ids.get(2),watcher), events.stream()
+                assertEquals(Set.of(ids.get(0),ids.get(1),ids.get(2)), events.stream()
                         .filter(e->str(e,"event","").equals("packet")).map(e->UUID.fromString(str(e,"player",""))).collect(java.util.stream.Collectors.toSet()));
                 events.clear();
                 game.action(actor.id,sticker);
@@ -43,7 +41,7 @@ class LocalStickerTest {
                 game.action(ids.get(1),obj("type","gamestate/send_sticker","gamestate_id",game.id,"sticker","turtle/10"));
                 assertTrue(events.isEmpty());
                 game.action(ids.get(1),sticker);
-                assertEquals(5,events.size());
+                assertEquals(3,events.size());
                 assertThrows(IllegalArgumentException.class,()->game.action(watcher,sticker));
                 assertThrows(IllegalArgumentException.class,()->game.action(ids.get(3),sticker));
                 assertEquals(tick,game.tick);

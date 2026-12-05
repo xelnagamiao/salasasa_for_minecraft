@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.salasasa.platform.SalasasaProtocol;
+import cn.salasasa.platform.RankedQueues;
 import com.google.gson.*;
 import java.util.*;
 import net.minecraft.network.chat.Component;
@@ -71,6 +72,7 @@ final class RankedLobby {
    */
   String lockReason(String key, JsonObject stat) {
     if (!playable(key)) return "暂未开放";
+    if (key.equals(RankedQueues.DOUBLES)) return "";
     if (stat != null) {
       if ((stat.has("eligible") && !stat.get("eligible").getAsBoolean())
           || (stat.has("can_join") && !stat.get("can_join").getAsBoolean())
@@ -84,8 +86,10 @@ final class RankedLobby {
     if (cached != null && !cached.isBlank()) return cached;
     int required = requiredGradeLevel(key);
     if (required > 0) {
-      int actual = playerGradeLevel(groupOf(key));
-      if (actual >= 0 && actual < required) return "段位不足";
+      int actual = playerGradeLevel(RankedQueues.ALL.get(key).ratingRule());
+      boolean qualified = SalasasaClient.flag(loginInfo, "is_" + RankedQueues.ALL.get(key).tier() + "_qualified");
+      if (required == 10 && actual >= 17) return "中级场限六段及以下";
+      if (actual >= 0 && actual < required && !qualified) return "段位不足";
     }
     return "";
   }
@@ -95,10 +99,14 @@ final class RankedLobby {
   }
 
   private static int requiredGradeLevel(String key) {
-    if (key.startsWith("intermediate_") || key.startsWith("riichi_intermediate_")) return 10; // 1级+
-    if (key.startsWith("advanced_") || key.startsWith("riichi_advanced_")) return 14; // 四段+
-    if (key.startsWith("mcrpl_")) return 17; // 七段+
-    return 0;
+    var queue = RankedQueues.ALL.get(key);
+    if (queue == null) return 0;
+    return switch (queue.tier()) {
+      case "intermediate" -> 10;
+      case "advanced" -> 14;
+      case "mcrpl" -> 17;
+      default -> 0;
+    };
   }
 
   private int playerGradeLevel(String ruleGroup) {
@@ -110,7 +118,7 @@ final class RankedLobby {
         rankName = SalasasaClient.str(ratings.getAsJsonObject(ruleGroup), "rank_name", "");
       }
     }
-    if (rankName.isEmpty()) {
+    if (rankName.isEmpty() && !ruleGroup.equals("riichi_sanma")) {
       String key = "riichi".equals(ruleGroup) ? "riichi_rank" : "gb_rank";
       rankName = SalasasaClient.str(loginInfo, key, SalasasaClient.str(loginInfo, "rank_name", ""));
     }
@@ -157,6 +165,15 @@ final class RankedLobby {
   }
 
   void change(String queue, boolean join) {
+    if (queue.equals(RankedQueues.DOUBLES)) {
+      if (join) client.party.open();
+      else client.party.send("cancel");
+      return;
+    }
+    if (!join && queue.isEmpty() && joined.contains(RankedQueues.DOUBLES)) {
+      client.party.send("cancel");
+      return;
+    }
     var stat = queues.has(queue) && queues.get(queue).isJsonObject() ? queues.getAsJsonObject(queue) : null;
     if (!pending.isEmpty() || committed || join && (joined.size() >= 4 || !eligible(queue, stat))) return;
     var request = SalasasaProtocol.rankedQueue(queue, join);
@@ -180,7 +197,7 @@ final class RankedLobby {
                 "match/queue_status",
                 "match/join_queue_done",
                 "match/leave_queue_done",
-                "match/match_found")
+                "match/match_found", "party/state", "party/get", "party/cancel", "party/queue", "party/leave")
             .contains(type)) return false;
     boolean visible = client.mc.screen instanceof RankedLobbyScreen
         || (client.mc.screen instanceof SalasasaScreen
@@ -214,17 +231,17 @@ final class RankedLobby {
         String one = SalasasaClient.str(packet, "my_queue", "");
         if (!one.isEmpty()) joined.add(one);
       }
-      committed =
-          SalasasaClient.flag(packet, "match_committed") || type.equals("match/match_found");
+      if (type.equals("match/match_found")) committed = true;
+      else if (packet.has("match_committed")) committed = SalasasaClient.flag(packet, "match_committed");
       winner = SalasasaClient.str(packet, "match_queue_type", winner);
+      if (packet.has("queue_status")) queues = packet.getAsJsonObject("queue_status");
       if (type.equals("match/queue_status") && reconciling) {
         reconciling = false;
         pending = "";
         status = RankedLobbyScreen.label("synchronized");
       }
     }
-    if (packet.has("queue_status")) queues = packet.getAsJsonObject("queue_status");
-    if (!type.equals("match/queue_status") && visible) poll();
+    if (type.startsWith("match/") && !type.equals("match/queue_status") && visible) poll();
     if (type.equals("match/match_found")
         && version >= revision
         && committed
@@ -236,16 +253,14 @@ final class RankedLobby {
   }
 
   static String groupOf(String key) {
-    if (key.matches("(beginner|intermediate|advanced|mcrpl)_(dongfeng|banzhuang|quanzhuang)"))
-      return "guobiao";
-    if (key.matches("riichi_(beginner|intermediate|advanced)_(dongfeng|banzhuang)"))
-      return "riichi";
-    if (key.equals("sichuan_elo_xuezhan")) return "sichuan";
-    return "other";
+    return RankedQueues.group(key);
   }
 
   static boolean playable(String queue) {
-    return !groupOf(queue).equals("other");
+    return switch (groupOf(queue)) {
+      case "other" -> false;
+      default -> true;
+    };
   }
 
   void back() {

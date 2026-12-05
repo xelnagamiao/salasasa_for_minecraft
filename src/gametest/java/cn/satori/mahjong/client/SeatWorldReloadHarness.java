@@ -29,9 +29,6 @@ public final class SeatWorldReloadHarness implements ClientModInitializer {
     @Override public void onInitializeClient() {
         phase=System.getProperty("salasasa.qa.seatReload");
         if(phase==null) return;
-        if(phase.equals("neighbor-observer")){
-            new EndWatchCapture().start();return;
-        }
         if (phase.equals("neighbor-host") || phase.equals("neighbor-guest")) {
             new SeatSharedSaveCheck().start(phase.equals("neighbor-host"));
             return;

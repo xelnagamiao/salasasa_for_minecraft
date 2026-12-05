@@ -44,10 +44,12 @@ final class TableCenterRenderer {
         }
         float clampedPulse = Math.clamp(indicatorPulse, 0f, 1f);
         int activeBarColor = lerpColor(0xFF6B5932, 0xFFFFD866, clampedPulse);
-        for (int seat = 0; seat < 4; seat++) {
+        int players = center.seats().size();
+        for (int seat = 0; seat < players; seat++) {
             var info = center.seats().get(seat);
             pose.pushPose();
-            pose.mulPose(Axis.YP.rotationDegrees(seat * 90));
+            int displayed = cn.satori.mahjong.protocol.TableOrientation.displayedSeat(center.viewer(), seat, players);
+            pose.mulPose(Axis.YP.rotationDegrees(displayed * 90));
             rect(
                     -212,
                     146,

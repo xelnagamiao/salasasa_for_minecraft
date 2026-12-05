@@ -187,7 +187,7 @@ final class LobbyLibraryScreen extends Screen {
         });
     head.setTooltip(Tooltip.create(Component.literal(current)));
     if (viewpointsOpen) {
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < library.table.playerCount(); i++) {
         int player = i;
         String name = library.identity(player);
         var option = button(Component.literal(font.plainSubstrByWidth(name, menuWidth - 10)),

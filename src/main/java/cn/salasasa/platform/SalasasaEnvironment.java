@@ -14,26 +14,26 @@ public final class SalasasaEnvironment {
             new SalasasaEnvironment(
                     "official",
                     "wss://salasasa.cn/game",
-                    "https://salasasa.cn/game/local-watch-ticket",
+                    "https://salasasa.cn/game/minecraft-table",
                     "salasasa.cn");
     public static final SalasasaEnvironment LOCAL =
             new SalasasaEnvironment(
                     "local",
                     "ws://localhost:8081/game",
-                    "http://localhost:8081/game/local-watch-ticket",
+                    "http://localhost:8081/game/minecraft-table",
                     "localhost:8081");
 
     private static final String CUSTOM_PREFIX = "custom:";
 
     private final String id;
     private final URI gameEndpoint;
-    private final URI ticketVerifier;
+    private final URI tableEndpoint;
     private final String displayHost;
 
-    private SalasasaEnvironment(String id, String gameEndpoint, String ticketVerifier, String displayHost) {
+    private SalasasaEnvironment(String id, String gameEndpoint, String tableEndpoint, String displayHost) {
         this.id = id;
         this.gameEndpoint = URI.create(gameEndpoint);
-        this.ticketVerifier = URI.create(ticketVerifier);
+        this.tableEndpoint = URI.create(tableEndpoint);
         this.displayHost = displayHost;
     }
 
@@ -45,8 +45,8 @@ public final class SalasasaEnvironment {
         return gameEndpoint;
     }
 
-    public URI ticketVerifier() {
-        return ticketVerifier;
+    public URI tableEndpoint() {
+        return tableEndpoint;
     }
 
     public String displayHost() {
@@ -100,8 +100,8 @@ public final class SalasasaEnvironment {
             String authority = port > 0 ? (host + ":" + port) : host;
             String envId = CUSTOM_PREFIX + (insecure ? "http://" : "") + authority;
             String ws = (insecure ? "ws://" : "wss://") + authority + "/game";
-            String verifier = (insecure ? "http://" : "https://") + authority + "/game/local-watch-ticket";
-            return Optional.of(new SalasasaEnvironment(envId, ws, verifier, authority));
+            String tableEndpoint = (insecure ? "http://" : "https://") + authority + "/game/minecraft-table";
+            return Optional.of(new SalasasaEnvironment(envId, ws, tableEndpoint, authority));
         } catch (IllegalArgumentException ex) {
             return Optional.empty();
         }

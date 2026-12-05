@@ -36,8 +36,7 @@ final class LocalMatch {
 
     final String id = UUID.randomUUID().toString(), rule, channel, preset;
     final List<TablePlayer> seats = new ArrayList<>();
-    final Map<UUID, TablePlayer> identities = new HashMap<>(), watchers = new HashMap<>();
-    final Set<UUID> relays = new HashSet<>();
+    final Map<UUID, TablePlayer> identities = new HashMap<>();
     final ScheduledThreadPoolExecutor loop;
     final Consumer<JsonObject> output;
     final ClaimDelivery claimDelivery = new ClaimDelivery(this);
@@ -71,6 +70,7 @@ final class LocalMatch {
     final Map<TablePlayer, Long> deadlines = new HashMap<>();
     final Map<TablePlayer, Long> lastSticker = new HashMap<>();
     final Map<TablePlayer, Long> lastHandSync = new HashMap<>();
+    private final Map<UUID, List<Integer>> exposedHands = new HashMap<>();
     final List<JsonObject> settlements = new ArrayList<>();
     Runnable pendingCuoheResume;
     Phase phase;
@@ -248,20 +248,16 @@ final class LocalMatch {
         output.accept(obj("event", event, "player", recipient, "packet", packet));
     }
 
-    void send(TablePlayer p, JsonObject packet, boolean publicView) {
-        claimDelivery.send(p, packet, publicView);
+    void send(TablePlayer p, JsonObject packet) {
+        claimDelivery.send(p, packet);
     }
 
-    void sendNow(TablePlayer p, JsonObject packet, boolean publicView) {
+    void sendNow(TablePlayer p, JsonObject packet) {
         if (p.bot < 0 && !p.disconnected) deliver("packet", p.id, packet);
-        if (!publicView) return;
-        if (relays.contains(p.id)) deliver("relay", p.id, packet);
-        for (var observer : watchers.entrySet())
-            if (observer.getValue() == p) deliver("packet", observer.getKey(), packet);
     }
 
     void broadcast(JsonObject packet) {
-        for (var p : seats) send(p, packet, true);
+        for (var p : seats) send(p, packet);
         emitWorldView();
     }
 
@@ -271,12 +267,16 @@ final class LocalMatch {
         for (int i = 0; i < 4; i++) {
             var other = seats.get(i);
             // Casual mode reveals all hands openly to bystanders; competitive mode masks concealed hands as blank tiles (0).
+            var exposed = exposedHands.get(other.id);
+            boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
+            if (exposed != null && !revealed) exposedHands.remove(other.id);
             var row = other.view(i, casual);
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (!casual) {
                 var blanks = new JsonArray();
-                for (int k = 0; k < other.hand.size(); k++) blanks.add(0);
+                for (int tile : other.hand) blanks.add(revealed ? tile : 0);
                 row.add("hand_tiles", blanks);
+                if (revealed) row.addProperty("hand_revealed", true);
                 if (gb) {
                     row.add(
                             "combination_mask",
@@ -311,6 +311,21 @@ final class LocalMatch {
     void emitWorldView() {
         if (wall == null || phase == Phase.FINISHED) return;
         output.accept(obj("event", "worldView", "casual", casual, "packet", publicSnapshot()));
+    }
+
+    void revealHand(UUID owner) {
+        var p = identities.get(owner);
+        if (casual || p == null || p.bot >= 0 || p.disconnected || p.hand.isEmpty()
+                || phase == Phase.READY || phase == Phase.FINISHED || wall == null) return;
+        List<Integer> snapshot = List.copyOf(p.hand);
+        exposedHands.put(owner, snapshot);
+        emitWorldView();
+        loop.schedule(() -> {
+            if (exposedHands.get(owner) == snapshot) {
+                exposedHands.remove(owner);
+                emitWorldView();
+            }
+        }, 15, TimeUnit.SECONDS);
     }
 
     JsonObject snapshot(TablePlayer p) {
@@ -388,30 +403,8 @@ final class LocalMatch {
     }
 
     void sendSnapshot(TablePlayer p) {
-        send(p, snapshot(p), true);
+        send(p, snapshot(p));
         if (seats.indexOf(p) == 0) emitWorldView();
-    }
-
-    void watch(UUID observer, UUID target) {
-        var player = identities.get(target);
-        if (identities.containsKey(observer) || player == null || player.bot >= 0)
-            throw new IllegalArgumentException("无效观战席位");
-        watchers.put(observer, player);
-        deliver("packet", observer, snapshot(player));
-        for (var occupant : seats) if (occupant.hoveredIndex >= 0)
-            deliver("packet", observer, hoverPacket(occupant));
-    }
-
-    void unwatch(UUID observer) {
-        watchers.remove(observer);
-    }
-
-    void relay(UUID owner, boolean enabled) {
-        var p = human(owner);
-        if (enabled) {
-            relays.add(owner);
-            deliver("relay", owner, snapshot(p));
-        } else relays.remove(owner);
     }
 
     TablePlayer human(UUID id) {
@@ -428,7 +421,6 @@ final class LocalMatch {
         p.disconnected = !online;
         if (!online) updateHover(p, -1);
         if (!online) {
-            relays.remove(uuid);
             // Casual mode allows players to freely leave and rejoin the table without ending the match.
             if (!casual && seats.stream().allMatch(s -> s.bot >= 0 || s.disconnected)) {
                 end();
@@ -437,7 +429,7 @@ final class LocalMatch {
         }
         if (online) {
             sendSnapshot(p);
-            if (!voteChanged && !votePhase.equals("idle")) send(p, votePacket(), false);
+            if (!voteChanged && !votePhase.equals("idle")) send(p, votePacket());
         }
         // A disconnected human without a cast ballot counts as agreeing. If the other voters
         // are still pending, reconnecting restores this seat's outstanding vote.
@@ -488,7 +480,7 @@ final class LocalMatch {
                 "name", "",
                 "bot_kind", -1,
                 "empty", true);
-        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update, false);
+        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update);
         emitWorldView();
         if (phase == Phase.CLAIM && asks.containsKey(p) && !answers.containsKey(p)) {
             var pass = choices(asks.get(p)).contains("force_pass") ? "force_pass" : "pass";
@@ -518,7 +510,7 @@ final class LocalMatch {
                 "name", botName,
                 "bot_kind", botKind,
                 "empty", false);
-        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update, false);
+        for (var s : seats) if (s.bot < 0 && !s.disconnected) sendNow(s, update);
         if (phase == Phase.READY && asks.containsKey(p)) {
             accept(p, obj("action", "ready"));
         } else if (asks.containsKey(p)) {
@@ -550,7 +542,7 @@ final class LocalMatch {
         p.hosted = false;
         identities.put(humanId, p);
         sendSnapshot(p);
-        if (!votePhase.equals("idle")) send(p, votePacket(), false);
+        if (!votePhase.equals("idle")) send(p, votePacket());
         if (asks.containsKey(p)) {
             arm(p);
             resendPendingAsk(p);
@@ -572,6 +564,10 @@ final class LocalMatch {
         clearWindow();
         phase = next;
         tick++;
+        if (!exposedHands.isEmpty()) {
+            exposedHands.clear();
+            emitWorldView();
+        }
     }
 
     void ask(TablePlayer p, List<String> choices, JsonObject extra) {
@@ -591,7 +587,7 @@ final class LocalMatch {
                         stepTime);
         for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
         asks.put(p, ask);
-        send(p, askPacket(p, ask), false);
+        send(p, askPacket(p, ask));
         arm(p);
     }
 
@@ -616,7 +612,7 @@ final class LocalMatch {
         long bank = Math.min(left, p.bank * 1000L);
         retry.addProperty("remaining_time_ms", bank);
         retry.addProperty("step_remaining_ms", left - bank);
-        send(p, askPacket(p, retry), false);
+        send(p, askPacket(p, retry));
     }
 
     boolean frozen() {
@@ -692,7 +688,7 @@ final class LocalMatch {
                         id,
                         "timeout_auto_moqie",
                         p.hosted);
-        send(p, msg, false);
+        send(p, msg);
     }
 
     void action(UUID uuid, JsonObject msg) {
@@ -708,8 +704,8 @@ final class LocalMatch {
             lastHandSync.put(p, now);
             var snapshot = snapshot(p);
             snapshot.addProperty("type", "gamestate/" + channel + "/hand_resync");
-            send(p, snapshot, false);
-            if (!votePhase.equals("idle")) send(p, votePacket(), false);
+            send(p, snapshot);
+            if (!votePhase.equals("idle")) send(p, votePacket());
             resendPendingAsk(p);
             return;
         }
@@ -742,7 +738,7 @@ final class LocalMatch {
                         "gamestate_id", id,
                         "player_index", idx,
                         "hand_tiles", tiles);
-                send(other, sync, false);
+                send(other, sync);
             }
             emitWorldView();
             return;
@@ -757,7 +753,7 @@ final class LocalMatch {
                     "sticker", "turtle/" + number);
             var frame = obj("type", "gamestate/broadcast_sticker", "success", true,
                     "gamestate_id", id, "sticker_info", info);
-            for (var recipient : seats) sendNow(recipient, frame, true);
+            for (var recipient : seats) sendNow(recipient, frame);
             return;
         }
         if (type.equals("cancel_timeout_auto_moqie")) {
@@ -804,8 +800,7 @@ final class LocalMatch {
         if (p.hoveredIndex == index) return;
         p.hoveredIndex = index;
         var packet = hoverPacket(p);
-        for (var other : seats) if (other != p) send(other, packet, false);
-        for (UUID observer : watchers.keySet()) deliver("packet", observer, packet);
+        for (var other : seats) if (other != p) send(other, packet);
         if (casual) output.accept(obj("event", "worldHover", "packet", packet));
     }
 
@@ -1009,7 +1004,7 @@ final class LocalMatch {
                         actor.bank);
         if (openingFlowersComplete) hidden.addProperty("opening_buhua_complete", true);
         if (phase == Phase.FLOWERS) hidden.addProperty("opening_buhua", true);
-        for (var other : seats) if (other != actor) send(other, askPacket(actor, hidden), true);
+        for (var other : seats) if (other != actor) send(other, askPacket(actor, hidden));
     }
 
     static boolean isPung(List<Integer> mask, int tile) {
@@ -1269,7 +1264,7 @@ final class LocalMatch {
                                     "tile_count",
                                     wall.remaining());
                     if (viewer == p || casual) data.addProperty("deal_tile", tile);
-                    send(viewer, packet("do_action", "do_action_info", data), true);
+                    send(viewer, packet("do_action", "do_action_info", data));
                 }
                 openingFlowers(turn);
             }
@@ -1368,7 +1363,7 @@ final class LocalMatch {
                             i,
                             "action_list",
                             List.of());
-            send(p, askPacket(p, motion), true);
+            send(p, askPacket(p, motion));
         }
     }
 
@@ -1424,7 +1419,7 @@ final class LocalMatch {
                             wall.remaining());
             if (p.bot >= 0) sortBotHand(p);
             if (viewer == p || casual) data.addProperty("deal_tile", tile);
-            send(viewer, packet("do_action", "do_action_info", data), true);
+            send(viewer, packet("do_action", "do_action_info", data));
         }
         emitWorldView();
         handWindow();
@@ -1446,8 +1441,7 @@ final class LocalMatch {
             for (int i = 0; i < seats.size(); i++)
                 send(
                         seats.get(i),
-                        packet("do_action", "do_action_info", i == actor ? info : others),
-                        true);
+                        packet("do_action", "do_action_info", i == actor ? info : others));
             emitWorldView();
         } else broadcast(packet("do_action", "do_action_info", info));
     }
@@ -2033,7 +2027,7 @@ final class LocalMatch {
             var publicPacket = packet.deepCopy();
             publicPacket.getAsJsonObject("show_result_info").addProperty("hepai_tile", 0);
             settlements.add(publicPacket);
-            for (var p : seats) send(p, p == hiddenDrawOwner ? packet : publicPacket, true);
+            for (var p : seats) send(p, p == hiddenDrawOwner ? packet : publicPacket);
         }
     }
 

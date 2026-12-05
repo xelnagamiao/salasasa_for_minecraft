@@ -56,45 +56,32 @@ async def exercise(port, accounts):
         cfg = dict(type="room/create_GB_room", sub_rule="guobiao/standard", roomname="MC test "+uuid.uuid4().hex[:8],
                    gameround=1, password="", roundTimerValue=20, stepTimerValue=5, tips=True, open_cuohe=False)
         publication = dict(owner=leases[0], config=cfg, seats=[leases[0], None, leases[1], None])
-        assert not (await rpc("publish", **{**publication,"seats":[leases[0],None,leases[0],None]}))["ok"]
-        published = await rpc("publish", **publication)
-        assert published.get("ok") and published.get("room_id"), published
+        assert not (await rpc("handoff", **{**publication,"seats":[leases[0],None,leases[0],None]}))["ok"]
+        published = await rpc("handoff", **publication)
+        assert published.get("ok") and published.get("handed_off"), published
         rid = published["room_id"]
-        assert [s and s["uid"] for s in published["seats"]]==[ids[0],None,ids[1],None]
-        assert (await rpc("publish", **publication))["instance_id"]==published["instance_id"]
+        instance = published["instance_id"]
+        assert await rpc("handoff", **publication) == published
+
+        async def room_state(ws, predicate):
+            return (await reply(ws, lambda j: j.get("room_info", {}).get("instance_id") == instance
+                                and predicate(j["room_info"])))["room_info"]
+
+        for ws in players[:2]:
+            room = await room_state(ws, lambda r: len(r["player_list"]) == 2)
+            assert room["seat_list"] == [ids[0], -1, ids[1], -1]
+            assert room["room_type"] == "custom" and room["host_user_id"] == ids[0]
+            assert not {"minecraft_table", "minecraft_host"} & room.keys()
         await send(players[2], "room/get_room_list", show_tip=False)
         listed = await reply(players[2], lambda j:"room_list" in j)
         room = next(r for r in listed["room_list"] if r["room_id"]==rid)
-        assert room["player_list"] == [ids[0],ids[1]] and room["minecraft_table"]
-        async def move(i, source, target, revision, expected=True, instance=None):
-            await send(players[i], "room/minecraft_move_seat", room_id=rid,
-                       instance_id=instance or published["instance_id"], source_seat=source,
-                       target_seat=target, roster_revision=revision)
-            if expected:
-                await reply(players[i], lambda j: j.get("room_info", {}).get("roster_revision") == revision + 1)
-            else:
-                await reply(players[i], lambda j: j.get("success") is False)
-            return await rpc("status")
-        rev=published["roster_revision"]
-        await send(players[1],"room/set_ready",room_id=rid,ready=True,roster_revision=rev)
-        await reply(players[0],lambda j:ids[1] in j.get("room_info",{}).get("ready_list",[]))
-        await move(1,2,0,rev,False)  # occupied
-        await move(1,0,1,rev,False)  # another player's source
-        await move(1,2,1,rev,False,uuid.uuid4().hex)  # recycled room number
-        changed=await move(1,2,1,rev)
-        assert [s and s["uid"] for s in changed["seats"]] == [ids[0],ids[1],None,None]
-        assert not any(s["ready"] for s in changed["seats"] if s)
-        await send(players[1],"room/set_ready",room_id=rid,ready=True,roster_revision=rev)
-        await reply(players[1],lambda j:j.get("success") is False)
-        assert (await move(0,0,1,rev,False))["roster_revision"] == rev+1
-        swapped=await move(0,0,1,rev+1)
-        assert [s and s["uid"] for s in swapped["seats"]] == [ids[1],ids[0],None,None]
-        await move(0,0,1,rev+2)
-        await move(1,1,2,rev+3)
-        assert (await rpc("transfer", lease=leases[0],target=ids[1]))["owner"]==ids[1]
-        assert not (await rpc("transfer", lease=leases[0],target=ids[0]))["ok"]
-        assert (await rpc("leave",lease=leases[0]))["seats"][0] is None
-        assert (await rpc("join",lease=leases[0],seat=0))["seats"][0]["uid"]==ids[0]
+        assert room["player_list"] == ids[:2]
+        await send(players[0], "room/leave_room", room_id=rid)
+        await reply(players[0],lambda j:j.get("type")=="room/leave_room_done")
+        successor = await room_state(players[1], lambda r: r["host_user_id"] == ids[1])
+        assert successor["seat_list"] == [-1, -1, ids[1], -1]
+        await send(players[0], "room/join_room", room_id=rid, password="")
+        await reply(players[0],lambda j:j.get("type")=="room/join_room_done")
         await send(players[2],"room/join_room",room_id=rid,password="")
         await reply(players[2],lambda j:j.get("type")=="room/join_room_done")
         for ws in players[3:]:
@@ -102,21 +89,16 @@ async def exercise(port, accounts):
         result = await asyncio.gather(*(reply(w,lambda j:j.get("type")=="room/join_room_done" or j.get("success") is False)
                                        for w in players[3:]))
         assert sum(bool(r.get("success")) for r in result)==1
-        four = await rpc("status")
-        assert all(four["seats"])
         winning = 3 if result[0].get("success") else 4
+        four = await room_state(players[1], lambda r: len(r["player_list"]) == 4)
+        assert set(four["seat_list"]) == {ids[i] for i in (0,1,2,winning)}
         for i in (0,2,winning):
             await send(players[i],"room/set_ready",room_id=rid,ready=True)
         await reply(players[1],lambda j:len(j.get("room_info",{}).get("ready_list",[]))==3)
         await send(players[1],"room/start_game",room_id=rid)
         await reply(players[0],lambda j:"game_info" in j)
-        active=await rpc("status")
-        assert active["playing"] and set(active["winds"])=={ids[i] for i in (0,1,2,winning)}
-        assert (await move(1,0,2,active["roster_revision"],False))["playing"]
-        assert "hand_tiles" not in json.dumps(active)
-        assert not (await rpc("leave",lease=leases[0]))["ok"]
-        print("PASS: grants, publication, seat movement and host swap, revision and ready invalidation,"
-              " transfer, reseating, last-seat race, active seat lock, four-player start and private hands")
+        print("PASS: single-use grants, idempotent handoff, standard room listing and host succession,"
+              " normal join/ready/start, and last-seat race")
 
 
 if __name__ == "__main__":

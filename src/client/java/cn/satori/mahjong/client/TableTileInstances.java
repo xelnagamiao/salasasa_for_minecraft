@@ -199,12 +199,17 @@ final class TableTileInstances implements AutoCloseable {
         side(5, "back")
     };
     private static final Key[] FACES = new Key[46], VOID_FACES = new Key[27];
+    private static final Key[] HONGQUE = new Key[150];
 
     static {
         for (int i = 0; i < FACES.length; i++)
             FACES[i] = key(4, "textures/tiles/" + i + ".png");
         for (int i = 0; i < VOID_FACES.length; i++)
             VOID_FACES[i] = key(4, "textures/tiles/void/" + i + ".png");
+        for (int i = 0; i < HONGQUE.length; i++) {
+            String texture = cn.salasasa.platform.HongqueTiles.texture(1000 + i);
+            if (texture != null) HONGQUE[i] = new Key(4, SatoriMahjong.id(texture), SIDES[4].surface());
+        }
     }
 
     private static Key side(int side, String name) {
@@ -369,6 +374,8 @@ final class TableTileInstances implements AutoCloseable {
                                 ? VOID_FACES[tile.face()]
                                 : FACES[tile.face()])
                         : SIDES[4];
+        int hongque = tile.face() - 1000;
+        if (hongque >= 0 && hongque < HONGQUE.length && HONGQUE[hongque] != null) face = HONGQUE[hongque];
         var lens = TileLens.of(tile);
         var normal = TileLighting.instanceNormal(matrix, lens, lamp, up);
         for (int side = 0; side < 6; side++) {

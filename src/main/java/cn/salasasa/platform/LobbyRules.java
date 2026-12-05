@@ -36,15 +36,19 @@ public final class LobbyRules {
 
     public static boolean supported(JsonObject room) {
         if (room.has("is_duplicate") && room.get("is_duplicate").getAsBoolean()) return false;
-        if (room.has("max_player") && room.get("max_player").getAsInt() != 4) return false;
         String rule = string(room, "room_rule");
         String sub = string(room, "sub_rule");
+        int seats = "riichi/sanma".equals(sub) ? 3 : 4;
+        if (room.has("max_player") && room.get("max_player").getAsInt() != seats) return false;
         if (rule.equals("guobiao")) return sub.isEmpty() || sub.equals("guobiao/standard");
+        if (rule.equals("qingque")) return sub.isEmpty() || sub.equals("qingque/standard");
+        if (rule.equals("hongque")) return sub.equals("hongque/v1.6");
         if (rule.equals("sichuan"))
             return sub.isEmpty()
                     || sub.equals("sichuan/standard")
-                    || sub.equals("sichuan/xuezhan_exchange");
-        if (!rule.equals("riichi") || !(sub.isEmpty() || sub.equals("riichi/standard")))
+                    || sub.equals("sichuan/xuezhan_exchange")
+                    || sub.equals("sichuan/xueliu_exchange") || sub.equals("sichuan/doubles");
+        if (!rule.equals("riichi") || !(sub.isEmpty() || sub.equals("riichi/standard") || sub.equals("riichi/sanma")))
             return false;
         // The platform stores expanded options, not the selected preset id. Custom
         // switches in a four-player room use exactly the same action protocol.

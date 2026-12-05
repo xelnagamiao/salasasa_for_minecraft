@@ -57,9 +57,11 @@ class LocalHostAccessTest {
                                                     .isEmpty());
             UUID actor = UUID.fromString(str(msg, "player", ""));
             var ask = msg.getAsJsonObject("packet").getAsJsonObject("ask_hand_action_info");
-            host.shareOwnSeat(actor, true);
-            var relay = until(q, e -> str(e, "event", "").equals("relay"));
-            var info = relay.getAsJsonObject("packet").getAsJsonObject("game_info");
+            host.resume(actor);
+            var view = until(q, e -> str(e, "event", "").equals("packet")
+                    && str(e, "player", "").equals(actor.toString())
+                    && e.getAsJsonObject("packet").has("game_info"));
+            var info = view.getAsJsonObject("packet").getAsJsonObject("game_info");
             int seat = num(info, "view_player_index", -1);
             var rows = info.getAsJsonArray("players_info");
             for (int i = 0; i < 4; i++)

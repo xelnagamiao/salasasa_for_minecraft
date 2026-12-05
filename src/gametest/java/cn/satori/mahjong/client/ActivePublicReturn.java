@@ -126,7 +126,7 @@ public final class ActivePublicReturn {
         String current = c.page + " riding=" + (mc.player.getVehicle() instanceof TableSeatEntity seat ? seat.direction() : -1)
                 + " uidMatched=" + (c.userId == uid) + " cloud=" + c.online + " pending=" + c.pending
                 + " public=" + SalasasaClient.flag(c.seat, "publicRoom") + " active=" + SalasasaClient.flag(c.seat, "platformPlaying")
-                + " bound=" + SalasasaClient.flag(c.seat, "bound") + " verified=" + c.seatSessionVerified
+                + " bound=" + SalasasaClient.flag(c.seat, "bound") + " handedOff=" + c.handedOffRoom
                 + " board=" + c.board.active + " status=" + c.message;
         if (!current.equals(progress)) {
             progress = current;

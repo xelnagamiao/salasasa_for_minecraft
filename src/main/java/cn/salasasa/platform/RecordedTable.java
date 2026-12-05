@@ -11,13 +11,17 @@ public final class RecordedTable {
   private final String id;
   private final JsonObject title;
   private final TreeMap<Integer, JsonObject> rounds = new TreeMap<>();
-  private final boolean riichi, blood;
+  private final boolean riichi, blood, hongque;
+  private final int playerCount;
 
   public RecordedTable(String id, JsonObject payload) {
     this.id = id;
     title = payload.getAsJsonObject("game_title");
     String rule = title.get("rule").getAsString();
     riichi = rule.equals("riichi");
+    hongque = rule.equals("hongque");
+    var subRule = title.get("sub_rule");
+    playerCount = subRule != null && !subRule.isJsonNull() && subRule.getAsString().equals("riichi/sanma") ? 3 : 4;
     blood = title.has("blood_battle") ? flag(title, "blood_battle") : rule.equals("sichuan");
     JsonObject rules = title.deepCopy();
     rules.addProperty("room_rule", rule);
@@ -36,7 +40,7 @@ public final class RecordedTable {
   }
 
   private void putRound(int key, JsonObject round) {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < playerCount; i++)
       if (!round.has("p" + i + "_tiles"))
         throw new IllegalArgumentException("Missing recorded hand");
     if (!round.has("action_ticks")) round.add("action_ticks", new JsonArray());
@@ -62,6 +66,8 @@ public final class RecordedTable {
   public int roundCount() {
     return rounds.size();
   }
+
+  public int playerCount() { return playerCount; }
 
   private JsonObject round(int index) {
     return rounds.values().stream().skip(index).findFirst().orElseThrow();
@@ -95,10 +101,10 @@ public final class RecordedTable {
   public JsonObject frame(int index, int step, int viewer) {
     JsonObject round = round(index);
     State s = new State(round);
-    int[] scores = new int[4];
-    Arrays.fill(scores, integer(title, "starting_score", 0));
+    int[] scores = new int[playerCount];
+    Arrays.fill(scores, integer(title, "starting_score", playerCount == 3 ? 35000 : 0));
     int[] individual = ints(title.get("starting_scores"));
-    if (individual.length == 4) System.arraycopy(individual, 0, scores, 0, 4);
+    if (individual.length == playerCount) System.arraycopy(individual, 0, scores, 0, playerCount);
     for (var previous : rounds.values()) {
       if (previous == round) break;
       int[] order = ints(previous.get("seats"), 0, 1, 2, 3);
@@ -115,11 +121,11 @@ public final class RecordedTable {
       if ((kind.equals("liuju") || kind.equals("blood")) && str(action, 1).equals("final")
           && action.size() > 2) {
         int[] absolute = ints(action.get(2));
-        if (absolute.length == 4) for (int orig = 0; orig < 4; orig++) scores[orig] = absolute[order[orig]];
+        if (absolute.length == playerCount) for (int orig = 0; orig < playerCount; orig++) scores[orig] = absolute[order[orig]];
       }
       if (riichi && kind.equals("end") && index == roundCount() - 1) {
         int[] finalScores = ints(title.get("riichi_final_scores"));
-        if (finalScores.length == 4) {
+        if (finalScores.length == playerCount) {
           scores = finalScores;
           s.sticks = integer(title, "riichi_final_sticks", s.sticks);
         }
@@ -140,7 +146,7 @@ public final class RecordedTable {
         "honba", round.has("riichi") ? integer(round.getAsJsonObject("riichi"), "honba", 0) : 0);
     info.add("dora_indicators", array(s.dora));
     var players = new JsonArray();
-    for (int orig = 0; orig < 4; orig++) {
+    for (int orig = 0; orig < playerCount; orig++) {
       int seat = order[orig];
       var hand = s.seats[seat];
       var row = new JsonObject();
@@ -186,16 +192,16 @@ public final class RecordedTable {
           default -> -1;
         };
     if (kind.equals("riichi"))
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < scores.length; i++) {
         if (order[i] == num(a, 1)) scores[i] -= 1000;
       }
     if (idx >= 0 && idx < a.size() && a.get(idx).isJsonArray()) {
       int[] delta = ints(a.get(idx));
-      if (delta.length == 4) for (int i = 0; i < 4; i++) scores[i] += delta[order[i]];
+      if (delta.length == scores.length) for (int i = 0; i < scores.length; i++) scores[i] += delta[order[i]];
     }
-    for (int i = 1; i + 4 < a.size(); i++)
+    for (int i = 1; i + scores.length < a.size(); i++)
       if (str(a, i).equals("gs")) {
-        for (int j = 0; j < 4; j++) scores[j] += num(a, i + 1 + order[j]);
+        for (int j = 0; j < scores.length; j++) scores[j] += num(a, i + 1 + order[j]);
       }
   }
 
@@ -226,9 +232,9 @@ public final class RecordedTable {
         initialSticks = sticks = field == null ? 0 : integer(field, "riichi_sticks", 0);
       }
       int[] suits = ints(round.get("dingque_suits"));
-      for (int i = 0; i < 4; i++) {
+      for (int i = 0; i < playerCount; i++) {
         for (int tile : ints(round.get("p" + i + "_tiles"))) seats[i].hand.add(tile);
-        seats[i].draw = seats[i].hand.size() == 14;
+        seats[i].draw = seats[i].hand.size() == (hongque ? 12 : 14);
         if (suits.length == 4) seats[i].suit = suits[i];
         else if (round.has("dingque_suits") && round.get("dingque_suits").isJsonObject())
           seats[i].suit = integer(round.getAsJsonObject("dingque_suits"), String.valueOf(i), 0);
@@ -236,8 +242,8 @@ public final class RecordedTable {
     }
 
     int next(int player) {
-      for (int distance = 1; distance <= 4; distance++) {
-        int seat = (player + distance) % 4;
+      for (int distance = 1; distance <= playerCount; distance++) {
+        int seat = (player + distance) % playerCount;
         if (!blood || !seats[seat].won) return seat;
       }
       return player;
@@ -249,7 +255,7 @@ public final class RecordedTable {
       Hand h = seats[turn];
       switch (kind) {
         case "reset" -> turn = tile;
-        case "bd", "d", "gd" -> {
+        case "bd", "d", "gd", "nd" -> {
           if (kind.equals("bd")) turn = num(a, 2);
           seats[turn].hand.add(tile);
           seats[turn].draw = true;
@@ -273,6 +279,14 @@ public final class RecordedTable {
           h.flowers.add(tile);
           h.draw = false;
         }
+        case "nuki" -> {
+          turn = tile;
+          h = seats[turn];
+          int north = num(a, 2);
+          remove(h.hand, north, str(a, 3).equals("T"));
+          h.flowers.add(north);
+          h.draw = false;
+        }
         case "p", "cl", "cm", "cr", "g" -> {
           turn = num(a, 2);
           h = seats[turn];
@@ -289,7 +303,7 @@ public final class RecordedTable {
             needed[n] = remove(h.hand, needed[n], false);
           }
           var mask = new JsonArray();
-          int at = SalasasaTableLayout.claimedTileSlot(turn, lastDiscard, needed.length + 1);
+          int at = hongque ? 0 : SalasasaTableLayout.claimedTileSlot(turn, lastDiscard, needed.length + 1);
           for (int i = 0, j = 0; i < needed.length + 1; i++) {
             mask.add(i == at ? 1 : 0);
             mask.add(i == at ? tile : needed[j++]);
@@ -311,6 +325,10 @@ public final class RecordedTable {
           h.draw = false;
         }
         case "jg" -> {
+          if (hongque) {
+            extendHongqueMeld(a, h, tile);
+            break;
+          }
           int real = 3 < a.size() && numeric(a.get(3)) ? num(a, 3) : tile;
           real = remove(h.hand, real, str(a, 2).equals("T"));
           lastWinnable = real;
@@ -370,6 +388,10 @@ public final class RecordedTable {
             if (winner.draw && !winner.hand.isEmpty()) winner.hand.removeLast();
             winner.hand.add(winningTile);
             winner.draw = true;
+            if (hongque && lastKong < 0) {
+              takeDiscard();
+              lastDiscard = -1;
+            }
           }
           winner.won = true;
           if (blood) {
@@ -381,6 +403,21 @@ public final class RecordedTable {
             turn = next(tile);
           }
         }
+      }
+    }
+
+    private void extendHongqueMeld(JsonArray tick, Hand hand, int tile) {
+      int meldIndex = tick.size() > 3 && numeric(tick.get(3)) ? num(tick, 3) : -1;
+      if (meldIndex < 0 || meldIndex >= hand.melds.size())
+        throw new IllegalArgumentException("Missing recorded Hongque kong target");
+      var meld = hand.melds.get(meldIndex).getAsJsonArray();
+      int[] additions = tick.size() > 4 ? ints(tick.get(4), tile) : new int[] {tile};
+      boolean fromDraw = str(tick, 2).equals("T");
+      for (int added : additions) {
+        meld.add(0);
+        meld.add(remove(hand.hand, added, fromDraw));
+        if (fromDraw) hand.draw = false;
+        fromDraw = false;
       }
     }
 

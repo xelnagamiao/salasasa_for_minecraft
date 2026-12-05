@@ -4,6 +4,7 @@ import static cn.salasasa.local.Wire.*;
 
 import cn.salasasa.local.gb.Guobiao;
 import cn.salasasa.local.riichi.Riichi;
+import cn.salasasa.local.shape.HandShape;
 import cn.salasasa.local.sichuan.Sichuan;
 
 import com.google.gson.*;
@@ -25,7 +26,11 @@ final class LocalScoring {
         var result = new JsonObject();
         if (hand.stream().anyMatch(t -> t < 11 || t >= 51 && t <= 58)) return result;
         String rule = str(request, "rule", "GB");
+        if (rule.equals("hongque")) return HongqueHints.waits(request, hand);
+        if (rule.equals("qingque"))
+            return qingqueWaits(hand, request.getAsJsonArray("melds"), request);
         boolean riichi = rule.equals("riichi"), sichuan = rule.equals("sichuan");
+        boolean sanma = riichi && str(request, "sub_rule", "").equals("riichi/sanma");
         var config = request.getAsJsonObject("config");
         for (int discard : hand.size() % 3 == 2 ? new TreeSet<>(hand) : Set.of(0)) {
             var rest = new ArrayList<>(hand);
@@ -35,6 +40,7 @@ final class LocalScoring {
             context.add("hand", obj("v", rest).get("v"));
             for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
                 for (int n = 1; n <= (suit == 4 ? 7 : 9); n++) {
+                    if (sanma && suit == 1 && n > 1 && n < 9) continue;
                     int tile = suit * 10 + n;
                     long owned = rest.stream().filter(t -> normal(t) == tile).count();
                     if (riichi
@@ -87,6 +93,69 @@ final class LocalScoring {
                     }
                     rows.add(row);
                 }
+            result.add(Integer.toString(discard), rows);
+        }
+        return result;
+    }
+
+    /** Qingque allows a four-of-a-kind to count as two of the seven pairs. */
+    static JsonObject qingqueWaits(List<Integer> hand, JsonArray melds, JsonObject request) {
+        var result = new JsonObject();
+        var declared = new ArrayList<QingqueScoring.Meld>();
+        var declaredTiles = new ArrayList<Integer>();
+        if (melds != null) for (var entry : melds) {
+            if (!entry.isJsonArray()) return result;
+            var mask = entry.getAsJsonArray();
+            if (mask.size() != 6 && mask.size() != 8) return result;
+            var tiles = new ArrayList<Integer>();
+            boolean concealed = false;
+            for (int i = 0; i < mask.size(); i += 2) {
+                concealed |= mask.get(i).getAsInt() == 2;
+                int tile = mask.get(i + 1).getAsInt();
+                if (HandShape.index(tile) < 0) return result;
+                tiles.add(tile);
+            }
+            tiles.sort(null);
+            int first = tiles.getFirst(), last = tiles.getLast();
+            if (first == last) {
+                var kind = tiles.size() == 4 ? QingqueScoring.Kind.KONG : QingqueScoring.Kind.TRIPLET;
+                declared.add(new QingqueScoring.Meld(first, kind, concealed));
+            } else if (tiles.size() == 3 && last < 40 && first / 10 == last / 10
+                    && tiles.get(1) == first + 1 && last == first + 2) {
+                declared.add(new QingqueScoring.Meld(first + 1, QingqueScoring.Kind.SEQUENCE, false));
+            } else return result;
+            declaredTiles.addAll(tiles);
+        }
+        boolean showFan = flag(request, "fan", false);
+        int wind = 41 + Math.clamp(num(request, "seatWind", 0), 0, 3);
+        int flowers = num(request, "flowers", 0);
+        for (int discard : hand.size() % 3 == 2 ? new TreeSet<>(hand) : Set.of(0)) {
+            var rest = new ArrayList<>(hand);
+            if (discard != 0) rest.remove(Integer.valueOf(discard));
+            var owned = new ArrayList<>(rest);
+            owned.addAll(declaredTiles);
+            var rows = new JsonArray();
+            try {
+                var counts = HandShape.counts(owned);
+                for (int tile : HandShape.waits(HandShape.counts(rest), declared.size(), true, true)) {
+                    if (counts[HandShape.index(tile)] >= 4) continue;
+                    var row = obj("tile", tile);
+                    if (showFan) {
+                        double ron = QingqueScoring.fan(rest, declared, tile, wind, false);
+                        if (ron - flowers >= 1) row.addProperty("qingqueFan", ron);
+                        else {
+                            double tsumo = QingqueScoring.fan(rest, declared, tile, wind, true);
+                            if (tsumo - flowers >= 1) {
+                                row.addProperty("qingqueFan", tsumo);
+                                row.addProperty("only", "tsumo");
+                            } else row.addProperty("reason", "qingque_no_fan");
+                        }
+                    }
+                    rows.add(row);
+                }
+            } catch (IllegalArgumentException invalidTiles) {
+                continue;
+            }
             result.add(Integer.toString(discard), rows);
         }
         return result;

@@ -7,7 +7,7 @@ import java.util.concurrent.*;
 
 /** Recipient-specific discard and follow-up timing for pure-human rooms with claim protection. */
 final class ClaimDelivery {
-    record Message(TablePlayer view, JsonObject data, boolean observers) {}
+    record Message(TablePlayer view, JsonObject data) {}
 
     private final LocalMatch game;
     private final List<Message> staging = new ArrayList<>();
@@ -28,8 +28,8 @@ final class ClaimDelivery {
                         && game.seats.stream().allMatch(p -> p.bot < 0);
     }
 
-    void send(TablePlayer view, JsonObject packet, boolean observers) {
-        var message = new Message(view, packet, observers);
+    void send(TablePlayer view, JsonObject packet) {
+        var message = new Message(view, packet);
         if (collecting) {
             staging.add(message);
             return;
@@ -104,10 +104,10 @@ final class ClaimDelivery {
                 item.view,
                 shown != null && meld ? next + TimeUnit.MILLISECONDS.toNanos(500) : next);
         if (meld) unveiled.remove(item.view);
-        if (next <= now) game.sendNow(item.view, item.data, item.observers);
+        if (next <= now) game.sendNow(item.view, item.data);
         else
             game.loop.schedule(
-                    () -> game.sendNow(item.view, item.data, item.observers),
+                    () -> game.sendNow(item.view, item.data),
                     next - now,
                     TimeUnit.NANOSECONDS);
     }

@@ -98,8 +98,7 @@ final class RiichiTableFlow {
                     game.packet(
                             declaration >= 0 ? "riichi_accepted" : "refresh_player_tag_list",
                             "refresh_player_tag_list_info",
-                            data),
-                    true);
+                            data));
         }
     }
 

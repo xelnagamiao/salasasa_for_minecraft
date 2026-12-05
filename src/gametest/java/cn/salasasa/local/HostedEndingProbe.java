@@ -14,7 +14,6 @@ import java.util.function.Consumer;
 /** Test-only observation on a running two-human Minecraft table and its real rules mailbox. */
 public final class HostedEndingProbe {
     public static final boolean ENABLED=Boolean.getBoolean("salasasa.qa.endingOnExit");
-    public static final boolean WATCHING=Boolean.getBoolean("salasasa.qa.endingWitness");
     public static void clientReceived(JsonObject packet) {
         if(!ENABLED)return;
         var result=packet.getAsJsonObject("show_result_info");
@@ -49,7 +48,6 @@ public final class HostedEndingProbe {
             try{
                 LocalMatch match=(LocalMatch)read(host,"match");
                 var original=match.output;
-                // Authenticating and reconnecting the spectator can span real turns or whole hands.
                 var openingScores=match.seats.stream().map(p->p.score).toList();
                 int priorSettlements=match.settlements.size();
                 Consumer<JsonObject> observe=e->{
@@ -74,26 +72,14 @@ public final class HostedEndingProbe {
                         }
                         var expected=new ArrayList<Integer>();
                         for(int i=0;i<4;i++)expected.add(openingScores.get(i)+delta[i]);
-                        if(WATCHING){
-                            var receipt=obj("phase",match.phase.name(),"winnerCount",match.roundWinners.size(),
-                                    "openingScores",openingScores,"scores",scores,"expectedAfterThreeAwards",expected,
-                                    "tabledScoresFromPriorResults",priorSettlements,
-                                    "allHumansDisconnected",match.seats.stream().allMatch(p->p.bot>=0||p.disconnected),
-                                    "terminalPacketCount",endPackets,"awardRecipients",firstRecipients);
-                            try {
-                                java.nio.file.Files.writeString(java.nio.file.Path.of(System.getProperty("salasasa.qa.report"),
-                                        "engine-terminal-receipt.json"),receipt.toString());
-                            } catch(java.io.IOException err){throw new java.io.UncheckedIOException(err);}
-                        }
                         require(scores.equals(expected),"Final balance disagrees with all three settlements: "+scores+" "+expected);
-                        require(endPackets==(WATCHING?1:0) && match.seats.stream().allMatch(p->p.bot>=0 || p.disconnected),"Wrong number of terminal packets");
+                        require(endPackets==0 && match.seats.stream().allMatch(p->p.bot>=0 || p.disconnected),"Wrong number of terminal packets");
                         audit.add("winners",obj("v",match.roundWinners).get("v"));
                         audit.add("scores",obj("v",scores).get("v"));
                         audit.add("scoresBeforeTripleRon",obj("v",openingScores).get("v"));
                         audit.add("sumOfPublishedPayments",obj("v",delta).get("v"));
                         audit.add("humanRecipientsOfTripleRonNotice",obj("v",firstRecipients).get("v"));
                         audit.addProperty("finalPacketsForAbsentSeats",0);
-                        audit.addProperty("finalPacketsToWatcher",endPackets);
                         audit.addProperty("endedDeliveredToRoomMailbox",true);
                         ended=true;
                     }

@@ -99,8 +99,6 @@ class LocalRoundParityTest {
         var observer = new UUID(0, 50);
         game.turn = 0;
         game.handWindow();
-        game.watch(observer, owner.id);
-        game.relay(owner.id, true);
         var alarm = game.alarms.get(owner);
         long deadline = game.deadlines.get(owner);
         var request = obj("type", "salasasa/resync_hand", "gamestate_id", game.id);
@@ -138,13 +136,10 @@ class LocalRoundParityTest {
         var g = table("beginner", obj("use_flowers",false));
         var owner=g.seats.get(0);
         var answered=g.seats.get(1);
-        var watcher=new UUID(1,22);
         g.window(LocalMatch.Phase.CLAIM);
         g.ask(owner,List.of("peng","pass"),obj("cut_tile",13));
         g.ask(answered,List.of("peng","pass"),obj("cut_tile",13));
         g.answered(answered,obj("action","pass"));
-        g.watch(watcher,owner.id);
-        g.relay(owner.id,true);
         long left=7_000L;
         g.deadlines.put(owner,System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(left));
         g.action(owner.id,cn.salasasa.platform.SalasasaProtocol.vote(g.id,"pause"));

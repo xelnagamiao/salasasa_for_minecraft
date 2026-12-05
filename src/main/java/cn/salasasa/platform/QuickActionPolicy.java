@@ -10,7 +10,7 @@ public final class QuickActionPolicy {
     private static final Set<String> STOP_DISCARD = Set.of("buzhang", "angang", "jiagang",
             "buhua", "sea_bottom", "nuki");
     private static final Set<String> CALLS = Set.of("chi_left", "chi_mid", "chi_right",
-            "peng", "gang", "zhigang", "minggang");
+            "peng", "gang", "zhigang", "minggang", "claim");
 
     private QuickActionPolicy() {}
 

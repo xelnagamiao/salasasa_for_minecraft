@@ -29,15 +29,14 @@ sys.stdout = sys.stderr
 
 
 class SeatTransport:
-    def __init__(self, seat, table, event="packet"):
+    def __init__(self, seat, table):
         self.table = table
         self.seat = seat
-        self.event = event
 
     async def send_json(self, packet):
         if packet.get("type", "").endswith(("game_start", "switch_seat")):
             self.table.sync_seating()
-        emit(self.event, player=self.seat, packet=packet)
+        emit("packet", player=self.seat, packet=packet)
 
 
 class LocalRecordStore:
@@ -59,7 +58,6 @@ class Table:
                                       room_manager=SimpleNamespace(rooms={}))
         self.task = None
         self.observers = {}
-        self.relays = {}
         self.next_observer_id = 1001
         self.seats = {}
         self.last_order = None
@@ -247,24 +245,6 @@ class Table:
             self.unwatch(identity)
             return
         conn = self.server.players[identity]
-        if op in ("relay", "disconnect"):
-            sub = self.relays.pop(identity, None)
-            if sub is not None:
-                self.server.user_id_to_connection.pop(sub.user_id, None)
-                if sub in self.game.realtime_spectators:
-                    self.game.realtime_spectators.remove(sub)
-            if op == "relay":
-                if command.get("enabled") is True:
-                    uid = self.next_observer_id
-                    self.next_observer_id += 1
-                    sub = SimpleNamespace(user_id=uid, host_user_id=conn.user_id)
-                    self.relays[identity] = sub
-                    self.server.user_id_to_connection[uid] = SimpleNamespace(
-                        user_id=uid, websocket=SeatTransport(identity, self, event="relay"))
-                    self.game.realtime_spectators.append(sub)
-                    seat = next(p.player_index for p in self.game.player_list if p.user_id == conn.user_id)
-                    await self.game.send_realtime_spectator_snapshot(uid, seat)
-                return
         if op == "resume":
             await self.game.player_reconnect(conn.user_id)
         elif op == "disconnect":

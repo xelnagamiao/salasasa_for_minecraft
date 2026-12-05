@@ -39,8 +39,8 @@ final class RankedLobbyScreen extends Screen {
             .build());
     help.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
         Component.literal("查看场次规则、pt 结算与段位准入条件")));
-    int tab = (span - 9) / 4;
-    var tabs = List.of("guobiao", "riichi", "sichuan", "other");
+    var tabs = cn.salasasa.platform.RankedQueues.GROUPS;
+    int tab = (span - (tabs.size() - 1) * 3) / tabs.size();
     for (int i = 0; i < tabs.size(); i++) {
       String group = tabs.get(i);
       button(
@@ -124,6 +124,14 @@ final class RankedLobbyScreen extends Screen {
 
   static Component name(String key) {
     if (key.equals("sichuan_elo_xuezhan")) return label("sichuan_elo");
+    var queue = cn.salasasa.platform.RankedQueues.ALL.get(key);
+    if (queue != null && queue.tier().equals("elo")) {
+      return switch (queue.mode()) {
+        case "exchange" -> label("sichuan_exchange");
+        case "doubles" -> label("sichuan_doubles");
+        default -> label("other_queue", label(queue.group()), label("elo"), label(queue.mode()));
+      };
+    }
     String[] words = key.split("_");
     if (!RankedLobby.playable(key)) {
       if (key.startsWith("riichi_sanma_"))

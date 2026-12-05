@@ -160,21 +160,32 @@ class LocalOmuParityTest {
         assertEquals("{\"0\":true,\"1\":false,\"2\":true,\"3\":true}", ready.get("player_to_ready").toString());
         assertEquals(0, ready.get("remaining_ms").getAsInt());
         assertFalse(snapshot.getAsJsonArray("settlement_restore").isEmpty());
-        var observer = UUID.randomUUID();
-        game.watch(observer, first.id);
-        assertEquals(ready, events.getLast().getAsJsonObject("packet").get("settlement_sync"));
     }
 
     @Test
-    void hoverReachesTheAuthorizedSpectatorByPhysicalIndexAndCanClear() {
+    void competitiveWorldViewShowsOnlyTheApprovedSnapshot() {
+        var game = createMatch("beginner", obj("local_mode", "competitive", "use_flowers", false));
+        var owner = game.seats.getFirst();
+        var frozen = List.copyOf(owner.hand);
+        game.revealHand(owner.id);
+        var rows = game.publicSnapshot().getAsJsonArray("players_info");
+        assertEquals(frozen, ints(rows.get(0).getAsJsonObject().getAsJsonArray("hand_tiles")));
+        for (int i = 1; i < rows.size(); i++)
+            assertTrue(ints(rows.get(i).getAsJsonObject().getAsJsonArray("hand_tiles")).stream().allMatch(v -> v == 0));
+        owner.hand.add(11);
+        var masked = game.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject();
+        assertFalse(masked.has("hand_revealed"));
+        assertTrue(ints(masked.getAsJsonArray("hand_tiles")).stream().allMatch(v -> v == 0));
+    }
+
+    @Test
+    void casualWorldHoverUsesPhysicalIndexAndCanClear() {
         var game = createMatch("beginner", obj("local_mode", "casual", "use_flowers", false));
         var player = game.seats.getFirst();
-        var observer = UUID.randomUUID();
-        game.watch(observer, player.id);
         events.clear();
         for (int index : List.of(2, -1, 999))
             game.action(player.id, obj("type", "gamestate/local_hover_tile", "gamestate_id", game.id, "hand_index", index));
-        var received = events.stream().filter(e -> observer.toString().equals(str(e, "player", "")))
+        var received = events.stream().filter(e -> "worldHover".equals(str(e, "event", "")))
                 .map(e -> e.getAsJsonObject("packet")).toList();
         assertEquals(List.of(2, -1), received.stream().map(e -> e.get("hand_index").getAsInt()).toList());
         assertTrue(received.stream().allMatch(e -> e.size() == 4 && num(e, "player_index", -1) == 0));

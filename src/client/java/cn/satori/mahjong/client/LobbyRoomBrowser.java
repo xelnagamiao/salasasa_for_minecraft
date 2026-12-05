@@ -319,7 +319,8 @@ final class LobbyRoomBrowser {
     private void populateMatch(SalasasaClient client, Font font) {
         var model = client.ranked;
         int railW = railRight - railX;
-        var groups = List.of("guobiao", "riichi", "sichuan", "other");
+        var groups = cn.salasasa.platform.RankedQueues.GROUPS;
+        int groupStep = Math.min(22, Math.max(12, (bodyBottom - bodyTop) / groups.size()));
         for (int i = 0; i < groups.size(); i++) {
             String g = groups.get(i);
             boolean active = model.group.equals(g);
@@ -331,11 +332,12 @@ final class LobbyRoomBrowser {
                 }
             }
             String caption = RankedLobbyScreen.label(g).getString() + (totalPlayers > 0 ? " " + totalPlayers : "");
-            var btn = screen.button(caption, railX, bodyTop + 22 * i, railW, () -> {
+            var btn = screen.button(caption, railX, bodyTop + groupStep * i, railW, () -> {
                 model.group = g;
                 scrollPx = 0;
                 screen.refresh();
             });
+            btn.setHeight(groupStep - 2);
             if (active) btn.setMessage(Component.literal(caption).withColor(0xffffb65c));
         }
 

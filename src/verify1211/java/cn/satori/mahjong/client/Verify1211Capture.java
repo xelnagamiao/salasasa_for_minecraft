@@ -50,6 +50,7 @@ public final class Verify1211Capture implements ClientModInitializer {
     private int replacedSeat;
     private int replacedOriginal;
     private int replacementWait;
+    private int outsideChair, returnChair;
     private long dealStartNanos = 0L;
     private final java.util.List<Double> dealFrameTimes = new java.util.ArrayList<>();
     private final BlockPos tablePos = new BlockPos(0, -60, 0);
@@ -59,6 +60,10 @@ public final class Verify1211Capture implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        if (System.getProperty("salasasa.verifyOnlineQueue") != null) {
+            OnlineMatchCapture.start();
+            return;
+        }
         if (TAG.isEmpty()) return;
         verifyPointerPolicy();
         LOG.info("Verify1211Capture armed with tag={}", TAG);
@@ -357,10 +362,11 @@ public final class Verify1211Capture implements ClientModInitializer {
                     if (Boolean.getBoolean("salasasa.verifyAuras")) {
                         var board = SalasasaClient.INSTANCE.board;
                         var reaction = board.reactionDiscardKey();
-                        if (reaction == null || board.tiles().stream().noneMatch(tile -> tile.key().equals(reaction)))
+                        boolean gameplayOnly = Boolean.getBoolean("salasasa.verifyGameplayOnly");
+                        if (!gameplayOnly && (reaction == null || board.tiles().stream().noneMatch(tile -> tile.key().equals(reaction))))
                             throw new IllegalStateException("No eligible river tile for effect capture");
                         ReactionTileAura.activeVariant = 0;
-                        if (Boolean.getBoolean("salasasa.verifyGameplayOnly")) auraFrame = 143;
+                        if (gameplayOnly) auraFrame = 143;
                         waitTicks = 2;
                         step = 916;
                         break;
@@ -498,6 +504,62 @@ public final class Verify1211Capture implements ClientModInitializer {
                     }
                     snap(mc, "bot-seat-refilled");
                     LOG.info("VERIFY_BOT_REPLACEMENT_PASSED seat={} original={}", replacedSeat, replacedOriginal);
+                    if (!Boolean.getBoolean("salasasa.verifyRanked")) {
+                        step = 10;
+                        break;
+                    }
+                    var rider = (cn.satori.mahjong.TableSeatEntity) mc.player.getVehicle();
+                    returnChair = rider.direction();
+                    var physicalRows = c.seat.getAsJsonArray("seats");
+                    outsideChair = -1;
+                    for (int i = 0; i < physicalRows.size(); i++) {
+                        var row = physicalRows.get(i).getAsJsonObject();
+                        if (row.has("botKind")) {
+                            outsideChair = i;
+                            break;
+                        }
+                    }
+                    if (outsideChair < 0) throw new IllegalStateException("No bot chair for outside interaction");
+                    ((SalasasaScreen) mc.screen).leave();
+                    waitTicks = 12;
+                    step = 919;
+                }
+                case 919 -> {
+                    if (mc.player.isPassenger()) throw new IllegalStateException("Leave did not dismount the player");
+                    chairUse(mc, outsideChair, false);
+                    waitTicks = 12;
+                    step = 920;
+                }
+                case 920 -> {
+                    var table = (TableBlockEntity) mc.level.getBlockEntity(tablePos);
+                    if (table.botTier(outsideChair) != 0 || mc.player.isPassenger())
+                        throw new IllegalStateException("Outside right-click must empty that chair without sitting");
+                    var savedHit = mc.hitResult;
+                    var pos = cn.satori.mahjong.TableSeating.chair(tablePos, outsideChair);
+                    mc.hitResult = new BlockHitResult(pos.getCenter(), Direction.UP, pos, false);
+                    if (OutsideChairBotScreen.hint(mc) == null) throw new IllegalStateException("Empty chair hover has no hint");
+                    mc.hitResult = new BlockHitResult(tablePos.getCenter(), Direction.UP, tablePos, false);
+                    if (OutsideChairBotScreen.hint(mc) != null) throw new IllegalStateException("Chair hint survived a change of target");
+                    mc.hitResult = savedHit;
+                    LOG.info("VERIFY_CHAIR_HINT_CLEARS_PASSED");
+                    chairUse(mc, outsideChair, true);
+                    waitTicks = 12;
+                    step = 921;
+                }
+                case 921 -> {
+                    if (!(mc.screen instanceof OutsideChairBotScreen)) throw new IllegalStateException("Outside shift-right-click did not open the bot menu");
+                    snap(mc, "outside-chair-bot-picker");
+                    press(mc, "高性能罗伯特");
+                    waitTicks = 12;
+                    step = 922;
+                }
+                case 922 -> {
+                    var table = (TableBlockEntity) mc.level.getBlockEntity(tablePos);
+                    if (table.botTier(outsideChair) != 3 || mc.player.isPassenger())
+                        throw new IllegalStateException("Outside menu did not add a bot to the target chair");
+                    LOG.info("VERIFY_OUTSIDE_CHAIR_PASSED chair={}", outsideChair);
+                    chairUse(mc, returnChair, false);
+                    waitTicks = 15;
                     step = 10;
                 }
                 case 94 -> {
@@ -557,6 +619,159 @@ public final class Verify1211Capture implements ClientModInitializer {
                     snap(mc, "result-final-fans-ready");
                     LOG.info("VERIFY_RESULT_PASSED");
                     waitTicks = 15;
+                    step = Boolean.getBoolean("salasasa.verifyRanked") ? 120 : 14;
+                }
+                case 120 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    c.online = true;
+                    c.userId = 1234;
+                    var sanma = makeRiichiSnapshot();
+                    var game = sanma.getAsJsonObject("game_info");
+                    game.addProperty("gamestate_id", "verify-sanma");
+                    game.addProperty("sub_rule", "riichi/sanma");
+                    game.addProperty("current_round", 4);
+                    game.addProperty("max_round", 2);
+                    game.getAsJsonArray("players_info").remove(3);
+                    for (var entry : game.getAsJsonArray("players_info")) entry.getAsJsonObject().addProperty("score", 35000);
+                    game.getAsJsonArray("players_info").get(0).getAsJsonObject().add("hand_tiles", JsonParser.parseString(
+                            "[11,19,21,22,23,205,25,34,36,37,38,39,45,44]"));
+                    c.onGame(sanma);
+                    c.onGame(JsonParser.parseString("""
+                            {"type":"gamestate/riichi/do_action","gamestate_id":"verify-sanma",
+                             "do_action_info":{"action_list":["nuki"],"action_player":0,"buhua_tile":44,
+                                               "is_claim":true,"action_tick":1}}
+                            """).getAsJsonObject());
+                    if (!c.board.seatFlowers(0).isEmpty()) throw new IllegalStateException("Pending robbed North was already moved");
+                    c.onGame(JsonParser.parseString("""
+                            {"type":"gamestate/riichi/do_action","gamestate_id":"verify-sanma",
+                             "do_action_info":{"action_list":["nuki"],"action_player":0,"buhua_tile":44,
+                                               "is_mo_buhua":true,"action_tick":2}}
+                            """).getAsJsonObject());
+                    c.onGame(JsonParser.parseString("""
+                            {"type":"gamestate/riichi/do_action","gamestate_id":"verify-sanma",
+                             "do_action_info":{"action_list":["deal_nuki_tile"],"action_player":0,"deal_tile":22,"action_tick":3}}
+                            """).getAsJsonObject());
+                    if (c.board.playerCount() != 3 || !c.board.seatFlowers(0).equals(java.util.List.of(44))
+                            || c.board.seatHand(0).size() != 14 || c.board.seatHand(0).getLast() != 22)
+                        throw new IllegalStateException("Three-player North replacement did not preserve the draw slot");
+                    waitTicks = 16;
+                    step = 121;
+                }
+                case 121 -> {
+                    snap(mc, "sanma-nuki-board");
+                    var c = SalasasaClient.INSTANCE;
+                    c.onGame(JsonParser.parseString("""
+                            {"type":"gamestate/hongque/reconnect","gamestate_id":"verify-hongque","hongque_state":{
+                             "sync_mode":"reconnect","phase":"turn","state_version":6,"action_tick":12,"round":1,
+                             "dealer":0,"current_player":0,"wall_count":80,"max_round":8,"you":0,"pointer_tips":true,
+                             "hand":["AX1","BX2","CX3","DX4","FX5","GX6","GY7","AX8","BX9","CY1","DY2","EY3"],
+                             "pending_draw":{"player":0,"tile":"EY3"},"legal_actions":["discard","supplement"],
+                             "players":[{"index":0,"user_id":1234,"username":"验收玩家","hand_count":12},
+                                         {"index":1,"user_id":1335,"username":"玩家乙","hand_count":11},
+                                         {"index":2,"user_id":1336,"username":"玩家丙","hand_count":11},
+                                         {"index":3,"user_id":1337,"username":"玩家丁","hand_count":11}]}}
+                            """).getAsJsonObject());
+                    c.onGame(JsonParser.parseString("""
+                            {"type":"gamestate/hongque/update","gamestate_id":"verify-hongque","hongque_state":{
+                             "sync_mode":"events","phase":"claim","state_version":7,"action_tick":13,"you":0,
+                             "round":1,"dealer":0,"current_player":0,"wall_count":80,
+                             "events":[{"id":20,"type":"discard","player":0,"tile":"EY3","cut_class":true}],"legal_actions":[]}}
+                            """).getAsJsonObject());
+                    var draw = JsonParser.parseString("""
+                            {"type":"gamestate/hongque/update","gamestate_id":"verify-hongque","hongque_state":{
+                             "sync_mode":"events","phase":"turn","state_version":8,"action_tick":14,"you":0,
+                             "round":1,"dealer":0,"current_player":1,"wall_count":79,
+                             "events":[{"id":21,"type":"draw","player":1,"tile":null}],"legal_actions":[]}}
+                            """).getAsJsonObject();
+                    c.onGame(draw);
+                    c.onGame(draw);
+                    if (!c.board.channel().equals("hongque") || c.board.seatHand(0).size() != 11
+                            || c.board.seatHand(1).size() != 12 || c.board.seatHand(1).stream().anyMatch(t -> t != 0))
+                        throw new IllegalStateException("Hongque increments replaced the snapshot, duplicated a draw, or exposed another hand");
+                    waitTicks = 16;
+                    step = 122;
+                }
+                case 122 -> {
+                    snap(mc, "hongque-increment-board");
+                    var c = SalasasaClient.INSTANCE;
+                    c.board.clear();
+                    c.ranked.queues = new JsonObject();
+                    for (var queue : cn.salasasa.platform.RankedQueues.ALL.keySet()) c.ranked.queues.add(queue, new JsonObject());
+                    c.ranked.group = "hongque";
+                    c.lobbyTab = SalasasaClient.LobbyTab.MATCH;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    waitTicks = 8;
+                    step = 123;
+                }
+                case 123 -> {
+                    snap(mc, "match-hongque");
+                    var c = SalasasaClient.INSTANCE;
+                    c.ranked.group = "sichuan";
+                    c.show(SalasasaClient.Page.ROOMS);
+                    waitTicks = 8;
+                    step = 124;
+                }
+                case 124 -> {
+                    snap(mc, "match-sichuan");
+                    SalasasaClient.INSTANCE.party.open();
+                    waitTicks = 8;
+                    step = 125;
+                }
+                case 125 -> {
+                    snap(mc, "match-doubles-party");
+                    LOG.info("VERIFY_RANKED_NATIVE_PASSED queues={}", cn.salasasa.platform.RankedQueues.ALL.size());
+                    waitTicks = 10;
+                    step = System.getProperty("salasasa.verifyProductionOpenings") == null ? 14 : 126;
+                }
+                case 126 -> {
+                    var path = Path.of(System.getProperty("salasasa.verifyProductionOpenings"));
+                    try (var reader = java.nio.file.Files.newBufferedReader(path)) {
+                        verifyProductionOpenings(JsonParser.parseReader(reader).getAsJsonObject());
+                    } catch (java.io.IOException failure) {
+                        throw new IllegalStateException("Could not load the server captures", failure);
+                    }
+                    snap(mc, "production-sanma-start");
+                    waitTicks = 10;
+                    step = 127;
+                }
+                case 127 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    c.board.clear();
+                    c.userId = 1234;
+                    var packet = makeRiichiSnapshot();
+                    packet.addProperty("type", "gamestate/qingque/game_start");
+                    var game = packet.getAsJsonObject("game_info");
+                    game.addProperty("gamestate_id", "verify-qingque-waits");
+                    game.addProperty("room_rule", "qingque");
+                    game.addProperty("sub_rule", "qingque/standard");
+                    game.addProperty("current_player_index", 1);
+                    game.addProperty("tips", true);
+                    game.addProperty("use_flowers", false);
+                    game.remove("dora_indicators");
+                    var player = game.getAsJsonArray("players_info").get(0).getAsJsonObject();
+                    player.add("hand_tiles", JsonParser.parseString("[31,31,43,43,22,22,22,21,21,21]"));
+                    player.add("combination_mask", JsonParser.parseString("[[1,26,0,27,0,28]]"));
+                    c.onGame(packet);
+                    boardWaits = 0;
+                    waitTicks = 12;
+                    step = 128;
+                }
+                case 128 -> {
+                    if (!SalasasaClient.INSTANCE.board.currentWaitVisible()) {
+                        if (++boardWaits > 120) throw new IllegalStateException("Qingque wait indicator never appeared");
+                        break;
+                    }
+                    var window = mc.getWindow();
+                    double x = CurrentWaitIndicator.centerX(mc.screen.width) * (double) window.getScreenWidth() / mc.screen.width;
+                    double y = CurrentWaitIndicator.centerY(mc.screen.height) * (double) window.getScreenHeight() / mc.screen.height;
+                    positionPointer(mc, x, y);
+                    waitTicks = 12;
+                    step = 129;
+                }
+                case 129 -> {
+                    snap(mc, "qingque-exact-waits");
+                    LOG.info("VERIFY_QINGQUE_WAIT_HUD_PASSED");
+                    waitTicks = 8;
                     step = 14;
                 }
                 case 11 -> {
@@ -625,6 +840,64 @@ public final class Verify1211Capture implements ClientModInitializer {
         }
     }
 
+    private static void verifyProductionOpenings(JsonObject queues) {
+        var c = SalasasaClient.INSTANCE;
+        var catalog = cn.salasasa.platform.RankedQueues.ALL;
+        if (!queues.keySet().equals(catalog.keySet())) throw new IllegalStateException("Production queue IDs differ from the client catalogue");
+        int perspectives = 0;
+        for (var entry : queues.entrySet()) {
+            var spec = catalog.get(entry.getKey());
+            var packets = entry.getValue().getAsJsonArray();
+            if (packets.size() != spec.players()) throw new IllegalStateException("Missing perspectives for " + entry.getKey());
+            for (var value : packets) {
+                var packet = value.getAsJsonObject();
+                boolean hongque = spec.group().equals("hongque");
+                var info = packet.getAsJsonObject(hongque ? "hongque_state" : "game_info");
+                var players = info.getAsJsonArray(hongque ? "players" : "players_info");
+                int seat = -1, uid = -1;
+                var ownHand = new java.util.ArrayList<Integer>();
+                for (var player : players) {
+                    var row = player.getAsJsonObject();
+                    int index = row.get(hongque ? "index" : "player_index").getAsInt();
+                    if (hongque ? index != info.get("you").getAsInt() : !row.has("hand_tiles")) continue;
+                    seat = index;
+                    uid = row.get("user_id").getAsInt();
+                    var values = hongque ? info.getAsJsonArray("hand") : row.getAsJsonArray("hand_tiles");
+                    for (var tile : values) ownHand.add(hongque
+                            ? cn.salasasa.platform.HongqueTiles.id(tile) : tile.getAsInt());
+                }
+                if (seat < 0 || ownHand.isEmpty()) throw new IllegalStateException("No authorized hand in " + entry.getKey());
+                c.board.clear();
+                c.userId = uid;
+                c.onGame(packet);
+                String expected = switch (spec.group()) {
+                    case "riichi", "sanma" -> "riichi";
+                    case "qingque", "hongque", "sichuan" -> spec.group();
+                    default -> "GB";
+                };
+                if (!c.board.active || !c.board.resultChannel().equals(expected)
+                        || c.board.viewer != seat || c.board.playerCount() != spec.players()
+                        || !c.board.seatHand(seat).equals(ownHand))
+                    throw new IllegalStateException("Client misread production game start " + entry.getKey() + " seat " + seat);
+                if (!hongque) {
+                    for (var player : players) {
+                        var row = player.getAsJsonObject();
+                        int index = row.get("player_index").getAsInt();
+                        if (c.board.seatHasDrawSlot(index) != SalasasaClient.flag(row, "has_draw_slot"))
+                            throw new IllegalStateException("Opening draw slot on " + entry.getKey() + " seat " + index);
+                    }
+                }
+                for (int other = 0; other < spec.players(); other++) {
+                    if (seat != other && (c.board.seatHand(other).size() < 11
+                            || c.board.seatHand(other).stream().anyMatch(tile -> tile > 0)))
+                        throw new IllegalStateException("Hidden hand projection for " + entry.getKey() + " seat " + other);
+                }
+                perspectives++;
+            }
+        }
+        LOG.info("VERIFY_PRODUCTION_OPENINGS_PASSED queues={} perspectives={}", queues.size(), perspectives);
+    }
+
     private static JsonObject makeRiichiSnapshot() {
         var root = new JsonObject();
         root.addProperty("type", "gamestate/riichi/game_info");
@@ -659,13 +932,29 @@ public final class Verify1211Capture implements ClientModInitializer {
         return root;
     }
 
-    private static void placeTable(ServerLevel level, BlockPos pos, String feltColor) {
+    static void placeTable(ServerLevel level, BlockPos pos, String feltColor) {
         // Test chair placement over grass & snow layers so chairs are never swallowed
         level.setBlock(pos.offset(0, 0, 2), net.minecraft.world.level.block.Blocks.SHORT_GRASS.defaultBlockState(), 3);
         level.setBlock(pos.offset(0, 0, -2), net.minecraft.world.level.block.Blocks.SNOW.defaultBlockState(), 3);
         var block = feltColor.isEmpty() ? SatoriMahjong.TABLE : SatoriMahjong.SATORI_TABLE;
         level.setBlock(pos, block.defaultBlockState(), 3);
         TableAssembly.assemble(level, pos);
+    }
+
+    private void chairUse(Minecraft mc, int chair, boolean sneaking) {
+        var server = mc.getSingleplayerServer();
+        server.execute(() -> {
+            var player = server.getPlayerList().getPlayers().getFirst();
+            var level = server.overworld();
+            var pos = cn.satori.mahjong.TableSeating.chair(tablePos, chair);
+            var direction = cn.satori.mahjong.TableSeating.outward(chair);
+            var stand = pos.relative(direction).getCenter();
+            player.teleportTo(level, stand.x(), tablePos.getY() + 1, stand.z(), 0, 30);
+            player.setShiftKeyDown(sneaking);
+            var hit = new BlockHitResult(pos.getCenter(), direction, pos, false);
+            player.gameMode.useItemOn(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+            player.setShiftKeyDown(false);
+        });
     }
 
     private static void openSeatMenu(Minecraft mc, int seat) {
@@ -682,6 +971,22 @@ public final class Verify1211Capture implements ClientModInitializer {
                 && b.active && b.getMessage().getString().equals(label)).findFirst().orElseThrow();
         var target = (net.minecraft.client.gui.components.Button) button;
         mc.screen.mouseClicked(target.getX() + target.getWidth() / 2d, target.getY() + target.getHeight() / 2d, 0);
+    }
+
+    private static void positionPointer(Minecraft mc, double x, double y) {
+        var resolver = net.fabricmc.loader.api.FabricLoader.getInstance().getMappingResolver();
+        String owner = "net.minecraft.class_312";
+        try {
+            var mouse = mc.mouseHandler;
+            var horizontal = mouse.getClass().getDeclaredField(resolver.mapFieldName("intermediary", owner, "field_1795", "D"));
+            var vertical = mouse.getClass().getDeclaredField(resolver.mapFieldName("intermediary", owner, "field_1794", "D"));
+            horizontal.setAccessible(true);
+            vertical.setAccessible(true);
+            horizontal.setDouble(mouse, x);
+            vertical.setDouble(mouse, y);
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Could not move the test pointer to the Qingque hint", failure);
+        }
     }
 
     private void snap(Minecraft mc, String name) {

@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.protocol.TableScene.Tile;
+import cn.salasasa.local.riichi.Riichi;
 
 import com.google.gson.*;
 
@@ -43,7 +44,7 @@ final class PlayHints {
         return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsBoolean() : fallback;
     }
 
-    void indicators(List<Integer> physical) {
+    void indicators(List<Integer> physical, boolean sanma) {
         doraFaces.clear();
         for (int tile : physical) {
             tile =
@@ -53,10 +54,8 @@ final class PlayHints {
                         case 305 -> 35;
                         default -> tile;
                     };
-            int next =
-                    tile <= 39
-                            ? (tile % 10 == 9 ? tile - 8 : tile + 1)
-                            : tile == 44 ? 41 : tile == 47 ? 45 : tile + 1;
+            if (tile < 11 || tile > 47 || tile % 10 == 0) continue;
+            int next = Riichi.doraFromIndicator(tile, sanma);
             if (next >= 11 && next <= 47) doraFaces.add(PlayBoard.face(next));
         }
     }

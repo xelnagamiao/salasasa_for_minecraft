@@ -123,12 +123,12 @@ final class PlatformBotCapture {
         ctx.takeScreenshot("platform-bots-" + tag + "-room");
         ctx.runOnClient(mc -> click(mc, "开始对局"));
         waitPage(ctx, SalasasaClient.Page.GAME);
-        ctx.waitFor(mc -> c.online && c.board.active && !c.published.isEmpty());
+        ctx.waitFor(mc -> c.online && c.board.active);
         String game = ctx.computeOnClient(mc -> c.board.id);
         int self = ctx.computeOnClient(mc -> c.board.viewer);
         var inputs = guests.stream().map(g -> new HumanInput(g, rule, game)).toList();
-        watcher.send(SalasasaProtocol.watchSeat(host.get("id").getAsInt(), game));
-        ctx.waitFor(mc -> watcher.received("friend/minecraft_watch"));
+        PlatformMatchTest.watchWithConsent(ctx, c, watcher, host.get("id").getAsInt(),
+                ids.get(4).getAsJsonObject().get("id").getAsInt());
         var snapshot =
             watcher.history.stream()
                 .filter(p -> p.has("game_info"))

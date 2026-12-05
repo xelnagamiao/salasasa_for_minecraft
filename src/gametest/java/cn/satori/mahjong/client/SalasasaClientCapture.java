@@ -224,21 +224,8 @@ public final class SalasasaClientCapture implements FabricClientGameTest {
                     .anyMatch(field -> !field.getValue().isEmpty()))
                 throw new AssertionError("Account fields carried over to another environment");
             client.selectEnvironment(original);
-            var packet = new com.google.gson.JsonObject();
-            packet.addProperty("salasasa", "watch");
-            packet.addProperty("body", "1234/test-game");
-            packet.addProperty("environment", other.id());
-            client.accept(new cn.satori.mahjong.HostedPackets.State(mc.level.dimension(), CENTER, false, true,
-                    packet.toString()), packet);
-            if (!client.watchEnvironmentFixed() || client.environment() != other)
-                throw new AssertionError("Remote spectator login must use the publisher's environment");
-            click(mc, "实时观战");
-            if (client.page != SalasasaClient.Page.LOGIN || buttons(mc).stream().anyMatch(button ->
-                    button.active && button.getMessage().getString().endsWith("服务")))
-                throw new AssertionError("Remote spectator account screen allowed switching the target environment");
-            client.reset();
             if (client.environment() != original)
-                throw new AssertionError("A remote watch target changed the player's preferred environment");
+                throw new AssertionError("Could not restore the preferred environment");
         });
     }
 
