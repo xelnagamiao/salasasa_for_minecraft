@@ -11,7 +11,6 @@ Salasasa for Minecraft is a Minecraft mahjong table mod supporting multiple mahj
 Downloads:
 
 - Salasasa Official Download Page: [https://salasasa.cn/minecraft-download](https://salasasa.cn/minecraft-download) (Minecraft 1.21.1 Fabric mod, universal for client & server)
-- GitHub Releases: Download the latest `.jar` mod file or `.mrpack` modpack from the repository Releases page
 
 Mod Community (players, server owners, and spectators all welcome!):
 
