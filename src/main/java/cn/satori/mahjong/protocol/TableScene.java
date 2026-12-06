@@ -353,7 +353,21 @@ public final class TableScene {
         if (rendered && frame != null && frame == firstDiscard && firstDiscardShownAt == Long.MIN_VALUE
                 && (firstDiscardPassed || now >= frame.motion().endsAt() - 20_000_000L))
             firstDiscardShownAt = now;
-        if (frame != null && !(frame == firstDiscard && firstDiscardPassed)) {
+        if (frame != null && frame == firstDiscard && firstDiscardPassed) {
+            // Keep the first discard visible while a fast claim catches up. The wall stays
+            // live, so showing that discard cannot put already drawn tiles back in the wall.
+            var current = sampleCurrentTiles(queue.peekFirst(), now, transform);
+            var tiles = new ArrayList<Tile>();
+            for (var tile : frame.motion().target()) if (!tile.key().startsWith("wall-"))
+                tiles.add(transform == null ? tile : transform.apply(tile));
+            for (var tile : current) if (tile.key().startsWith("wall-")) tiles.add(tile);
+            return List.copyOf(tiles);
+        }
+        return sampleCurrentTiles(frame, now, transform);
+    }
+
+    private List<Tile> sampleCurrentTiles(Frame frame, long now, UnaryOperator<Tile> transform) {
+        if (frame != null) {
             // Collect all frames that have already started (including faster frames that already
             // finished while an earlier frame at the head of the queue is still tidying its hand).
             // Using the latest started frame as `base` prevents drawn wall tiles from flashing back
@@ -400,8 +414,7 @@ public final class TableScene {
             }
             return transform == null ? frame.motion().sample(now) : frame.motion().sample(now, transform);
         }
-        var tiles = frame == null ? settled : frame.motion().target();
-        return transform == null ? tiles : tiles.stream().map(transform).toList();
+        return transform == null ? settled : settled.stream().map(transform).toList();
     }
 
     public List<Tile> sample(long now) {

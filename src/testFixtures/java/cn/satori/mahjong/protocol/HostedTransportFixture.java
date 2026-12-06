@@ -8,7 +8,7 @@ import java.util.*;
 /** Scripted native-UI fixture only. Authoritative rules are tested with real Rust/PostgreSQL. */
 final class HostedTransportFixture {
     private final Map<String, JsonObject> tables = new HashMap<>();
-    private boolean finished;
+    private boolean finished, paused;
     private final Set<String> released = new HashSet<>();
     private final Map<String, Integer> commandCounts = new HashMap<>();
     private long entrySyncedAt, entryWaitMillis = -1;
@@ -32,6 +32,10 @@ final class HostedTransportFixture {
 
     synchronized void finish() {
         finished = true;
+    }
+
+    synchronized void pause() {
+        paused = true;
     }
 
     synchronized JsonObject request(String path, String method, byte[] bytes) {
@@ -72,7 +76,18 @@ final class HostedTransportFixture {
                             table.add("seats", seats);
                             return table;
                         });
-        if (finished && !state.get("game_id").isJsonNull()) state.addProperty("phase", "finished");
+        if (!state.get("game_id").isJsonNull()) {
+            if (finished) state.addProperty("phase", "finished");
+            else if (paused) state.addProperty("phase", "paused");
+        }
+        if (path.endsWith("/resume")) {
+            if (!paused || !"synthetic-selected-key".equals(body.get("api_key").getAsString()))
+                throw new AssertionError("Invalid fixture resume");
+            paused = false;
+            state.addProperty("phase", "playing");
+            commandCounts.merge("resume", 1, Integer::sum);
+            return new JsonObject();
+        }
         if (path.endsWith("/sessions")) {
             if (entrySyncedAt != 0) {
                 entryWaitMillis = (System.nanoTime() - entrySyncedAt) / 1_000_000;

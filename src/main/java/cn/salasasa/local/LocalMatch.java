@@ -72,6 +72,7 @@ final class LocalMatch {
     final Map<TablePlayer, Long> lastHandSync = new HashMap<>();
     private final Map<UUID, List<Integer>> exposedHands = new HashMap<>();
     final List<JsonObject> settlements = new ArrayList<>();
+    private boolean sichuanHandsRevealed;
     Runnable pendingCuoheResume;
     Phase phase;
 
@@ -178,6 +179,7 @@ final class LocalMatch {
     void beginRound() {
         clearWindow();
         settlements.clear();
+        sichuanHandsRevealed = false;
         exchanged.clear();
         received.clear();
         dice.clear();
@@ -270,9 +272,10 @@ final class LocalMatch {
             var exposed = exposedHands.get(other.id);
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
-            var row = other.view(i, casual);
+            var row = other.view(i, casual || sichuanHandsRevealed);
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
-            if (!casual) {
+            if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
+            if (!casual && !sichuanHandsRevealed) {
                 var blanks = new JsonArray();
                 for (int tile : other.hand) blanks.add(revealed ? tile : 0);
                 row.add("hand_tiles", blanks);
@@ -285,6 +288,7 @@ final class LocalMatch {
                 }
             }
             if (riichi) riichiFlow.updateSnapshot(row, other, null);
+            if (sichuan && !sichuanHandsRevealed) projectSichuanWinner(row, i, false);
             rows.add(row);
         }
         var allDora = wall == null ? List.<Integer>of() : wall.indicators(false);
@@ -303,6 +307,8 @@ final class LocalMatch {
                 "replacement_draws", wall == null ? 0 : wall.replacements(),
                 "riichi_sticks", sticks,
                 "honba", honba,
+                "dora_tips", flag(config, "dora_tips", true),
+                "red_dora", flag(config, "red_dora", true),
                 "dora_indicators", baseDora,
                 "kan_dora_indicators", kanDora,
                 "players_info", rows);
@@ -340,6 +346,7 @@ final class LocalMatch {
                                 .get("v"));
             }
             if (riichi) riichiFlow.updateSnapshot(row, other, p);
+            if (sichuan && !sichuanHandsRevealed) projectSichuanWinner(row, i, other == p);
             rows.add(row);
         }
         if (received.containsKey(p))
@@ -386,6 +393,10 @@ final class LocalMatch {
                                 sticks,
                                 "honba",
                                 honba,
+                                "dora_tips",
+                                flag(config, "dora_tips", true),
+                                "red_dora",
+                                flag(config, "red_dora", true),
                                 "dora_indicators",
                                 baseDora,
                                 "replacement_draws",
@@ -400,6 +411,23 @@ final class LocalMatch {
         if (!settlements.isEmpty()) msg.add("settlement_restore", obj("v", settlements).get("v"));
         if (phase == Phase.READY) msg.add("settlement_sync", settlementSync());
         return msg;
+    }
+
+    private void projectSichuanWinner(JsonObject row, int seat, boolean own) {
+        for (var win : deferredWins) {
+            var detail = win.details();
+            if (num(detail, "hepai_player_index", -1) != seat) continue;
+            boolean self = flag(detail, "is_zimo", false);
+            row.addProperty("blood_hu_zimo", self);
+            row.addProperty("blood_hu_tile", self && !own ? 0 : num(detail, "hepai_tile", 0));
+            row.addProperty("has_draw_slot", false);
+            row.addProperty("hand_tiles_count", Math.max(0, seats.get(seat).hand.size() - 1));
+            if (row.has("hand_tiles")) {
+                var tiles = row.getAsJsonArray("hand_tiles");
+                if (!tiles.isEmpty()) tiles.remove(tiles.size() - 1);
+            }
+            return;
+        }
     }
 
     void sendSnapshot(TablePlayer p) {
@@ -1918,7 +1946,7 @@ final class LocalMatch {
                                             exchange,
                                             won);
             if (riichi) sticks = 0;
-            boolean defer = sichuan && flag(config, "blood_battle", true);
+            boolean defer = sichuan;
             if (!defer) adjust(deltas);
             roundWinners.add(i);
             lastWinner = i;
@@ -1992,7 +2020,7 @@ final class LocalMatch {
         boolean robbedKong = rob;
         declaring = false;
         rob = false;
-        if (sichuan && flag(config, "blood_battle", true) && roundWinners.size() < 3) {
+        if (sichuan && roundWinners.size() < 3) {
             if (!self && !robbedKong
                     && !seats.get(from).river.isEmpty()
                     && seats.get(from).river.getLast() == tile) {
@@ -2002,7 +2030,7 @@ final class LocalMatch {
             draw(nextActive(seats.indexOf(winners.getLast())), "deal_tile");
             return;
         }
-        if (sichuan) settleDeferred();
+        if (sichuan) settleDeferred(true);
         finishRound("win");
     }
 
@@ -2034,7 +2062,6 @@ final class LocalMatch {
     void drawEnd(String reason) {
         if (riichi && reason.equals("liuju")) reason = "ryuukyoku";
         if (sichuan) {
-            settleDeferred();
             List<JsonObject> views =
                     seats.stream()
                             .map(
@@ -2051,13 +2078,14 @@ final class LocalMatch {
                                                     "won",
                                                     p.won))
                             .toList();
-            for (var check :
-                    SichuanSettlement.finish(
-                            views,
-                            kongLedger,
-                            config,
-                            str(config, "sub_rule", "sichuan/standard"),
-                            lastWinner)) {
+            var checks = SichuanSettlement.finish(
+                    views, kongLedger, config, str(config, "sub_rule", "sichuan/standard"), lastWinner);
+            boolean needsFallback = checks.isEmpty() && deferredWins.isEmpty();
+            settleSichuanRound(checks.isEmpty());
+            for (int index = 0; index < checks.size(); index++) {
+                var check = checks.get(index);
+                int seat = check.seat();
+                var player = seats.get(seat);
                 adjust(check.deltas());
                 result(
                         obj(
@@ -2065,20 +2093,45 @@ final class LocalMatch {
                                 "liuju",
                                 "liuju_step",
                                 "chajiao",
-                                "win_player_index",
-                                check.seat(),
+                                "hepai_player_index",
+                                seat,
                                 "liuju_status",
-                                obj("" + check.seat(), check.status()),
+                                obj("" + seat, check.status()),
+                                "liuju_hands",
+                                obj("" + seat, player.hand),
+                                "hepai_player_combination_mask",
+                                player.melds,
+                                "tenpai_tiles",
+                                obj("" + seat, check.waits()),
+                                "liuju_status_final",
+                                index == checks.size() - 1,
                                 "liuju_refund",
                                 check.refunded(),
                                 "score_changes",
                                 deltaMap(check.deltas())),
                         null);
             }
+            if (needsFallback) result(obj("hu_class", "liuju", "liuju_step", "final",
+                    "liuju_status_final", true, "score_changes", deltaMap(new int[4])), null);
+            finishRound(reason);
+            return;
         }
         var deltas = new int[4];
         if (riichi && reason.equals("ryuukyoku")) {
             result(riichiFlow.exhaust(deltas), null);
+        } else if (gb && reason.equals("liuju")) {
+            var hands = new JsonObject();
+            var waiting = new JsonObject();
+            for (int seat = 0; seat < seats.size(); seat++) {
+                var player = seats.get(seat);
+                if (player.wrongWin) continue;
+                var waits = Guobiao.waits(player.hand, obj("melds", player.melds).getAsJsonArray("melds"));
+                if (waits.isEmpty()) continue;
+                hands.add("" + seat, obj("hand", player.hand).get("hand"));
+                waiting.add("" + seat, obj("waits", waits.stream().sorted().toList()).get("waits"));
+            }
+            result(obj("hu_class", reason, "hepai_player_index", -1, "tenpai_hands", hands,
+                    "tenpai_tiles", waiting, "score_changes", deltaMap(deltas)), null);
         } else
             result(
                     obj(
@@ -2112,22 +2165,28 @@ final class LocalMatch {
         if (asks.isEmpty()) nextRound();
     }
 
-    void settleDeferred() {
+    void settleDeferred(boolean finalPanel) {
         if (deferredWins.isEmpty()) return;
+        settleSichuanRound(finalPanel);
+    }
+
+    private void settleSichuanRound(boolean finalPanel) {
+        sichuanHandsRevealed = true;
         JsonObject revealed = new JsonObject();
-        for (var win : deferredWins) {
-            var data = win.details();
-            revealed.add(str(data, "hepai_player_index", ""), data.get("hepai_player_hand"));
-        }
+        for (int seat = 0; seat < seats.size(); seat++)
+            revealed.add("" + seat, obj("hand", seats.get(seat).hand).get("hand"));
         result(
                 obj("hu_class", "liuju", "liuju_step", "reveal_hu", "liuju_hu_hands", revealed),
                 null);
-        for (var win : deferredWins) {
+        emitWorldView();
+        for (int index = 0; index < deferredWins.size(); index++) {
+            var win = deferredWins.get(index);
             var data = win.details();
             adjust(win.payments());
             data.addProperty("liuju_step", "settle_hu");
             data.addProperty("round_continues", false);
             data.addProperty("suppress_hand_reveal", true);
+            data.addProperty("liuju_status_final", finalPanel && index == deferredWins.size() - 1);
             result(data, null);
         }
         deferredWins.clear();
@@ -2218,7 +2277,7 @@ final class LocalMatch {
         // Acknowledgements pace result screens; votes and the last disconnect cannot
         // cancel wins that the arbiter has already confirmed.
         if (riichi) riichiFlow.settleConfirmedWins();
-        if (sichuan) settleDeferred();
+        if (sichuan) settleDeferred(true);
         var standings = new JsonObject();
         List<TablePlayer> entry =
                 seats.stream().sorted(Comparator.comparingInt(s -> s.original)).toList();

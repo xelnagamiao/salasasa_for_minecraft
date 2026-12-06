@@ -69,7 +69,8 @@ public final class TableBlock extends BaseEntityBlock {
             BlockState state, Level level, BlockPos pos, BlockState newState, boolean moving) {
         if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
             if (state.getValue(PART) == 4 && level.getBlockEntity(pos) instanceof TableBlockEntity table) {
-                table.session.close();
+                if (table.isSatoriTable()) HostedServer.get(serverLevel.getServer()).destroyTable(table);
+                else table.session.close();
             }
             super.onRemove(state, level, pos, newState, moving);
             TableAssembly.removed(serverLevel, center(pos, state), state.getValue(PART) == 4);
@@ -217,6 +218,7 @@ public final class TableBlock extends BaseEntityBlock {
             return InteractionResult.SUCCESS;
         }
         if (player instanceof ServerPlayer serverPlayer) {
+            if (satori && player.isShiftKeyDown()) return InteractionResult.PASS;
             if (!player.isPassenger() && level.getBlockEntity(center) instanceof TableBlockEntity table
                     && !table.isSatoriTable() && table.session.localPlaying()) return InteractionResult.SUCCESS;
             TableSeating.sit(

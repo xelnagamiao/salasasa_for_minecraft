@@ -132,4 +132,17 @@ class ProjectedKongWallTest {
         assertEquals(3, wall.frame(2).drawnSlot(0));
         assertEquals(List.of(0, 1), wall.frame(2).remaining);
     }
+
+    @Test
+    void sanmaTakesEightReplacementsWithoutTouchingTheFiveIndicatorPairs() {
+        var wall = new ProjectedWall();
+        wall.restore(SANMA_RINSHAN, 26, 0);
+        var indicators = List.of(4, 5, 6, 7, 8, 9, 10, 11, 12, 13);
+        for (int i = 0; i < 8; i++) {
+            wall.draw(true);
+            var frame = wall.frame(25 - i);
+            assertEquals(i < 4 ? i : 14 + ((i - 4) ^ 1), frame.drawnSlot(0));
+            assertTrue(frame.remaining.containsAll(indicators));
+        }
+    }
 }

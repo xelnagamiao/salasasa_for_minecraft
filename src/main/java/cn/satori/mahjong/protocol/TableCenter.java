@@ -18,7 +18,12 @@ public record TableCenter(
     public static final float UNIT = TileGeometry.CENTER_HALF * 2 / 448;
     public static final float INNER_HALF = Math.round(448f / 3.72f) * UNIT;
     public static final float SCORE_RADIUS = INNER_HALF + 34 * UNIT;
-    public static final float STICK_RADIUS = SCORE_RADIUS + 46 * UNIT;
+    public static final float SCORE_SURFACE_Y = 1.043f;
+    // Thin depth spacing for overlapping print layers on the same screen surface.
+    public static final float PRINT_LAYER_STEP = .0004f;
+    public static final float GLYPH_Y = SCORE_SURFACE_Y + 3 * PRINT_LAYER_STEP;
+    public static final float RIICHI_STICK_BASE_Y = SCORE_SURFACE_Y + PRINT_LAYER_STEP;
+    public static final float RIICHI_STICK_HALF_MODEL_HEIGHT = .03f;
 
     public record Seat(
             int score,

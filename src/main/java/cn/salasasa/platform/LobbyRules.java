@@ -124,6 +124,12 @@ public final class LobbyRules {
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
+        if (string(room, "sub_rule").startsWith("sichuan/")
+                && !Boolean.parseBoolean(string(room, "blood_battle"))) {
+            var effective = room.deepCopy();
+            effective.addProperty("blood_battle", true);
+            return effective;
+        }
         if (!jinluoEnabled(room)) return room;
         var effective = room.deepCopy();
         effective.addProperty("hepai_limit", 8);

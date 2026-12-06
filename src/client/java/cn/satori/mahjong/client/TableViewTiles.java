@@ -62,8 +62,12 @@ final class TableViewTiles {
             lastFrame = frame;
         }
         var projection = lastProjection;
-        return client.scene.sample(
-                now,
-                tile -> ReferenceHandProjection.apply(tile, client.view.viewerSeat, projection));
+        int viewer = client.view.viewerSeat;
+        var mode = HandViewMode.current();
+        return client.scene.sample(now, tile -> {
+            if (tile.seat() != viewer || !tile.key().startsWith("hand-") || tile.pitch() != 0) return tile;
+            if (client.hosted != null && mode != HandViewMode.STANDARD) return mode.apply(tile);
+            return ReferenceHandProjection.apply(tile, viewer, projection);
+        });
     }
 }

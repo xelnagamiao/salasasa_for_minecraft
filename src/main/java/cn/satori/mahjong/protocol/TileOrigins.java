@@ -30,10 +30,15 @@ final class TileOrigins {
                                         t -> t.key().startsWith("meld-") && t.face() == 37 ? 1 : 0))
                         .toList()) {
             if (oldKeys.contains(tile.key())) continue;
-            if (tile.key().startsWith("river-")) {
+            if (tile.key().startsWith("sichuan-win-")) {
+                var win = event(events, tile.seat(), Set.of("sichuan_hu"));
+                if (win != null) put(tile, sichuanWinOrigin(tile, win));
+            } else if (tile.key().startsWith("river-")) {
                 JsonObject event = event(events, tile.seat(), Set.of("dahai"));
                 if (event != null) put(tile, discarded(tile, event));
             } else if (tile.key().startsWith("flower-")) {
+                var win = event(events, tile.seat(), Set.of("sichuan_flow_hu"));
+                if (win != null) put(tile, sichuanWinOrigin(tile, win));
                 JsonObject event = event(events, tile.seat(), Set.of("buhua"));
                 if (event != null) {
                     Tile drawn = null;
@@ -84,6 +89,12 @@ final class TileOrigins {
         }
         for (Tile tile : after) {
             if (!tile.key().startsWith("hand-")) continue;
+            JsonObject discard = event(events, tile.seat(), Set.of("dahai"));
+            if (discard != null && discard.has("merged_draw_key")
+                    && tile.key().equals(discard.get("merged_draw_key").getAsString()))
+                put(tile, before.stream()
+                        .filter(t -> t.key().equals("hand-" + tile.seat() + "-drawn") && !used.contains(t.key()))
+                        .findFirst().orElse(null));
             JsonObject win = event(events, tile.seat(), Set.of("hora", "hu"));
             if (win != null && win.has("hand_key") && tile.key().equals(win.get("hand_key").getAsString()))
                 put(tile, claimedRiver(tile, win.get("target").getAsInt()));
@@ -132,6 +143,21 @@ final class TileOrigins {
         }
     }
 
+    private Tile sichuanWinOrigin(Tile tile, JsonObject event) {
+        if (event.has("hand_key")) {
+            String key = event.get("hand_key").getAsString();
+            return before.stream().filter(t -> t.key().equals(key)).findFirst().orElse(null);
+        }
+        int source = event.get("target").getAsInt();
+        if (source < 0 || source == tile.seat()) return null;
+        if (event.has("robbed") && event.get("robbed").getAsBoolean())
+            return before.stream().filter(t -> t.seat() == source && t.key().startsWith("hand-")
+                            && !afterKeys.contains(t.key()) && (t.face() == tile.face() || t.face() == 37))
+                    .reduce((a, b) -> b).orElse(null);
+        return before.stream().filter(t -> t.seat() == source && t.key().startsWith("river-")
+                        && t.face() == tile.face()).reduce((a, b) -> b).orElse(null);
+    }
+
     private Tile claimedRiver(Tile tile, int fromSeat) {
         return before.stream().filter(t -> t.key().startsWith("river-" + fromSeat + "-")
                 && !afterKeys.contains(t.key()) && !used.contains(t.key()) && t.face() == tile.face())
@@ -170,7 +196,7 @@ final class TileOrigins {
         if (projected && event.has("hand_key")) {
             String key = event.get("hand_key").getAsString();
             for (Tile source : before)
-                if (source.seat() == tile.seat() && source.face() == tile.face()
+                if (source.seat() == tile.seat() && (source.face() == tile.face() || source.face() == 37)
                         && source.key().equals(key) && !used.contains(key)) return source;
         }
         boolean tsumogiri = event.has("tsumogiri") && event.get("tsumogiri").getAsBoolean();

@@ -30,6 +30,7 @@ final class SalasasaScreen extends Screen {
             List.of("beginner", "intermediate", "advanced", "mcrpl", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
     private static final List<String> NAMES =
             List.of("国标初级", "国标中级", "国标高级", "国标 · MCRPL", "立直 · 雀魂规", "立直 · 天凤规", "四川 · 标准", "四川 · 换三张血战");
+    private static final int SEAT_TITLE_GAP = 3;
     final SalasasaClient c;
     private int x, y, w;
     private final RoomRulePicker rulePicker = new RoomRulePicker();
@@ -58,6 +59,14 @@ final class SalasasaScreen extends Screen {
     void toggleRiichiAdvanced() { riichiAdvancedOpen = !riichiAdvancedOpen; }
     void openLeaveConfirm() { leaveConfirmOpen = true; }
     void closeLeaveConfirm() { leaveConfirmOpen = false; }
+
+    private int leaveDialogWidth() { return Math.min(width - 24, c.online ? 276 : 196); }
+
+    private int leaveDialogHeight() {
+        return c.online ? 78 + font.split(leaveWarning(), leaveDialogWidth() - 24).size() * 11 : 72;
+    }
+
+    private Component leaveWarning() { return Component.translatable("salasasa.leave.online_warning"); }
     void openSettings() { settingsOpen = true; voteOpen = false; }
     void openVotePopup() { voteOpen = true; settingsOpen = false; }
 
@@ -159,7 +168,7 @@ final class SalasasaScreen extends Screen {
                     int nextRight = right;
                     if (!c.spectator) {
                         // Top-right left-to-right order: 退出 投票 计分板 设置
-                        String settingsLabel = "设置";
+                        String settingsLabel = tr("salasasa.ui.settings");
                         int setW = font.width(settingsLabel) + 14;
                         nextRight -= setW;
                         var setBtn = button(settingsLabel, nextRight, 6, setW, () -> {
@@ -197,7 +206,7 @@ final class SalasasaScreen extends Screen {
                         nextRight -= 4;
                     }
                     if (!c.spectator) {
-                        String quitLabel = "退出";
+                        String quitLabel = tr("salasasa.ui.quit");
                         int quitW = font.width(quitLabel) + 14;
                         nextRight -= quitW;
                         button(quitLabel, nextRight, 6, quitW, () -> {
@@ -232,7 +241,7 @@ final class SalasasaScreen extends Screen {
                                     voteOpen = false;
                                     rebuildWidgets();
                                 });
-                                String end = c.board.unlimited() ? tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end") : "结束游戏";
+                                String end = c.board.unlimited() ? tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end") : tr("salasasa.ui.end_game");
                                 button(end, vx + 12 + halfW, vy + 20, vw - 20 - halfW, () -> {
                                     if (c.board.unlimited()) c.board.setUnlimitedEnd();
                                     else c.action(SalasasaProtocol.vote(c.board.id, "end"));
@@ -240,12 +249,12 @@ final class SalasasaScreen extends Screen {
                                     rebuildWidgets();
                                 }).active = !c.board.endingUnlimited();
                             } else {
-                                button("结束游戏", vx + 8, vy + 20, halfW + 24, () -> {
+                                button(tr("salasasa.ui.end_game"), vx + 8, vy + 20, halfW + 24, () -> {
                                     c.action(SalasasaProtocol.vote(c.board.id, "end"));
                                     voteOpen = false;
                                     rebuildWidgets();
                                 });
-                                button("取消", vx + 12 + halfW + 24, vy + 20, vw - 44 - halfW, () -> {
+                                button(tr("salasasa.ui.cancel"), vx + 12 + halfW + 24, vy + 20, vw - 44 - halfW, () -> {
                                     voteOpen = false;
                                     rebuildWidgets();
                                 });
@@ -262,7 +271,7 @@ final class SalasasaScreen extends Screen {
                         int rowY = my + 16;
                         if (!c.online && c.board.isEmptySeat(menuSeat)) {
                             int[] kinds = {0, 2, 3};
-                            String[] names = {"摸切罗伯特", "牌效罗伯特", "高性能罗伯特"};
+                            String[] names = {tr("salasasa.bot.moqie"), tr("salasasa.bot.efficiency"), tr("salasasa.bot.strong")};
                             for (int bi = 0; bi < kinds.length; bi++) {
                                 int k = kinds[bi];
                                 seatMenuButtons.add(button("+" + names[bi], mx + 5, rowY, mw - 10, () -> {
@@ -277,18 +286,18 @@ final class SalasasaScreen extends Screen {
                             }
                         } else {
                             boolean hasProfile = c.online && c.userId > 0 && c.board.seatUid(menuSeat) > 10;
-                            var profBtn = button("查看个人数据", mx + 5, rowY, mw - 10, () -> {
+                            var profBtn = button(tr("salasasa.ui.view_profile"), mx + 5, rowY, mw - 10, () -> {
                                 int uid = c.board.seatUid(menuSeat);
                                 c.board.closeSeatMenu();
                                 c.tools.openProfile(uid);
                             });
                             profBtn.active = hasProfile;
                             seatMenuButtons.add(profBtn);
-                            if (!hasProfile) profBtn.setTooltip(Tooltip.create(Component.literal("仅已登录的平台玩家可查看资料")));
+                            if (!hasProfile) profBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.ui.profile_online_only")));
                             rowY += 21;
                             if (menuSeat != c.board.viewer) {
                                 boolean muted = c.board.isStickerMuted(menuSeat);
-                                seatMenuButtons.add(button(muted ? "取消屏蔽表情" : "屏蔽表情", mx + 5, rowY, mw - 10, () -> {
+                                seatMenuButtons.add(button(muted ? tr("salasasa.ui.unmute_stickers") : tr("salasasa.ui.mute_stickers"), mx + 5, rowY, mw - 10, () -> {
                                     c.board.toggleMuteSticker(menuSeat);
                                     c.board.closeSeatMenu();
                                     rebuildWidgets();
@@ -296,14 +305,14 @@ final class SalasasaScreen extends Screen {
                                 rowY += 21;
                             }
                             if (!c.online && c.board.isBotSeat(menuSeat)) {
-                                var kickBtn = button("踢出机器人", mx + 5, rowY, mw - 10, () -> {
+                                var kickBtn = button(tr("salasasa.ui.kick_bot"), mx + 5, rowY, mw - 10, () -> {
                                     var req = new JsonObject();
                                     req.addProperty("seat_original_index", c.board.seatOriginalIndex(menuSeat));
                                     c.board.closeSeatMenu();
                                     c.local("kickLocalBot", req);
                                     rebuildWidgets();
                                 });
-                                kickBtn.setMessage(Component.literal("踢出机器人").withColor(0xffff8a8a));
+                                kickBtn.setMessage(Component.translatable("salasasa.ui.kick_bot").withColor(0xffff8a8a));
                                 seatMenuButtons.add(kickBtn);
                             }
                         }
@@ -316,65 +325,65 @@ final class SalasasaScreen extends Screen {
                         int halfW = (rowW - 4) / 2;
                         int rightW = rowW - halfW - 4;
                         // Unity-style header tab bar switching settings categories
-                        var tab0 = button("画面与牌尺", px + 8, py + 6, halfW, () -> {
+                        var tab0 = button(tr("salasasa.settings.tab.visual"), px + 8, py + 6, halfW, () -> {
                             settingsTab = 0;
                             rebuildWidgets();
                         });
-                        var tab1 = button("对局与操作", px + 8 + halfW + 4, py + 6, rightW, () -> {
+                        var tab1 = button(tr("salasasa.settings.tab.gameplay"), px + 8 + halfW + 4, py + 6, rightW, () -> {
                             settingsTab = 1;
                             rebuildWidgets();
                         });
-                        if (settingsTab == 0) tab0.setMessage(Component.literal("画面与牌尺").withColor(0xffffd479));
-                        else tab1.setMessage(Component.literal("对局与操作").withColor(0xffffd479));
+                        if (settingsTab == 0) tab0.setMessage(Component.translatable("salasasa.settings.tab.visual").withColor(0xffffd479));
+                        else tab1.setMessage(Component.translatable("salasasa.settings.tab.gameplay").withColor(0xffffd479));
 
                         int bodyY = py + 31;
                         if (settingsTab == 0) {
                             boolean rackOn = HandViewMode.current().hasRack;
                             // Top 2x2 grid: 4 rack settings (一排两个)
-                            button("牌面视角：" + HandViewMode.current().label, px + 8, bodyY, halfW, () -> {
+                            button(tr("salasasa.settings.hand_view", HandViewMode.current().displayName()), px + 8, bodyY, halfW, () -> {
                                 HandViewMode.next();
                                 rebuildWidgets();
                             });
-                            button(rackOn ? "关闭牌尺" : "启用牌尺45°", px + 8 + halfW + 4, bodyY, rightW, () -> {
+                            button(rackOn ? tr("salasasa.settings.rack_off") : tr("salasasa.settings.rack_on"), px + 8 + halfW + 4, bodyY, rightW, () -> {
                                 HandViewMode.set(rackOn ? HandViewMode.STANDARD : HandViewMode.RACK_FACING);
                                 rebuildWidgets();
                             });
-                            var shapeBtn = button("牌尺造型：" + (rackOn ? HandViewMode.rackShape().label : "已关闭"), px + 8, bodyY + 23, halfW, () -> {
+                            var shapeBtn = button(tr("salasasa.settings.rack_shape", rackOn ? HandViewMode.rackShape().displayName() : tr("salasasa.ui.disabled")), px + 8, bodyY + 23, halfW, () -> {
                                 HandViewMode.nextRackShape();
                                 rebuildWidgets();
                             });
                             shapeBtn.active = rackOn;
-                            var styleBtn = button("牌尺配色：" + (rackOn ? HandViewMode.rackStyle().label : "已关闭"), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                            var styleBtn = button(tr("salasasa.settings.rack_style", rackOn ? HandViewMode.rackStyle().displayName() : tr("salasasa.ui.disabled")), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
                                 HandViewMode.nextRackStyle();
                                 rebuildWidgets();
                             });
                             styleBtn.active = rackOn;
-                            button("响应光效：" + PlayPreferences.auraStyle().label, px + 8, bodyY + 46, rowW, () -> {
+                            button(tr("salasasa.settings.aura", PlayPreferences.auraStyle().label()), px + 8, bodyY + 46, rowW, () -> {
                                 PlayPreferences.toggleAuraStyle();
                                 rebuildWidgets();
                             });
                         } else {
                             // Claim style (full width)
-                            button("鸣牌设置：" + PlayPreferences.claimStyle().label, px + 8, bodyY, rowW, () -> {
+                            button(tr("salasasa.settings.claim_style", PlayPreferences.claimStyle().label()), px + 8, bodyY, rowW, () -> {
                                 PlayPreferences.toggleClaimStyle();
                                 rebuildWidgets();
                             });
                             // Unity-exact mouse shortcuts (一排两个)
-                            button("摸切快捷：" + PlayPreferences.moqieShortcut().label, px + 8, bodyY + 23, halfW, () -> {
+                            button(tr("salasasa.settings.moqie_shortcut", PlayPreferences.moqieShortcut().label()), px + 8, bodyY + 23, halfW, () -> {
                                 PlayPreferences.cycleMoqieShortcut();
                                 rebuildWidgets();
                             });
-                            button("过牌快捷：" + PlayPreferences.passShortcut().label, px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
+                            button(tr("salasasa.settings.pass_shortcut", PlayPreferences.passShortcut().label()), px + 8 + halfW + 4, bodyY + 23, rightW, () -> {
                                 PlayPreferences.cyclePassShortcut();
                                 rebuildWidgets();
                             });
                             // Give-up button toggle
-                            button("开启放弃按钮：" + (PlayPreferences.showGiveUpButton() ? "开" : "关"), px + 8, bodyY + 46, rowW, () -> {
+                            button(tr("salasasa.settings.give_up_btn", tr(PlayPreferences.showGiveUpButton() ? "salasasa.ui.on" : "salasasa.ui.off")), px + 8, bodyY + 46, rowW, () -> {
                                 PlayPreferences.toggleShowGiveUpButton();
                                 rebuildWidgets();
                             });
                         }
-                        button("完成", px + 8 + halfW + 4, bodyY + 71, rightW, () -> {
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + 71, rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -383,23 +392,23 @@ final class SalasasaScreen extends Screen {
                 if (c.spectator) button(tr("salasasa.ui.stop_spectating"), width - 72, 6, 66, c::endSpectating);
                 stickerPicker.populate(this);
                 if (leaveConfirmOpen) {
-                    int mw = 196;
-                    int mh = 72;
+                    int mw = leaveDialogWidth();
+                    int mh = leaveDialogHeight();
                     int mx = (width - mw) / 2;
                     int my = (height - mh) / 2;
                     int bw = (mw - 28) / 2;
-                    button("是", mx + 10, my + mh - 27, bw, () -> {
+                    button(tr("salasasa.ui.yes"), mx + 10, my + mh - 27, bw, () -> {
                         leaveConfirmOpen = false;
                         leave();
                     });
-                    button("否", mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
+                    button(tr("salasasa.ui.no"), mx + 18 + bw, my + mh - 27, mw - 28 - bw, () -> {
                         leaveConfirmOpen = false;
                         rebuildWidgets();
                     });
                 }
             }
         }
-        if (!expandedSeats() && !inRoom()) {
+        if (c.page != SEAT && !inRoom()) {
             panelTop = y - 22;
             titleY = y - 15;
         }
@@ -442,7 +451,7 @@ final class SalasasaScreen extends Screen {
         if (!platform) {
             boolean host = flag(c.seat, "host");
             boolean locked = flag(c.seat, "playing") || flag(c.seat, "publishing");
-            String editLabel = "更改本地游戏规则";
+            String editLabel = tr("salasasa.ui.edit_local_rules");
             int editX = x + font.width(title) + 10;
             int accountW = Math.min(w / 2, Math.max(82, font.width(c.accountLabel()) + 12));
             int maxEditW = Math.max(60, (x + w - accountW - 28) - editX);
@@ -452,7 +461,7 @@ final class SalasasaScreen extends Screen {
             editBtn.active = host && !locked;
             if (!editBtn.active) {
                 editBtn.setTooltip(Tooltip.create(Component.literal(
-                        !host ? tr("salasasa.ui.only_the_host_can_set_the_rules") : "对局或公开中无法修改规则")));
+                        !host ? tr("salasasa.ui.only_the_host_can_set_the_rules") : tr("salasasa.ui.cannot_edit_rules"))));
             }
         }
         waitingRoom.populate(this, platform, x, y, w, panelBottom);
@@ -466,8 +475,7 @@ final class SalasasaScreen extends Screen {
         seatButton(style, SeatLobbyButton.Role.NORMAL, label, accountX, top, span, c::openSeatAccount);
         int helpW = 19;
         var dyeHelp = seatButton(style, SeatLobbyButton.Role.NORMAL, "?", accountX - helpW - 4, top, helpW, () -> {});
-        dyeHelp.setTooltip(Tooltip.create(Component.literal(
-                "给麻将桌染色：\n手持任意染料右键麻将桌，可将桌布染成对应颜色。\n手持湿海绵右键麻将桌，可恢复默认桌布颜色。")));
+        dyeHelp.setTooltip(Tooltip.create(Component.translatable("salasasa.ui.dye_help")));
     }
 
     private boolean expandedSeats() {
@@ -497,14 +505,15 @@ final class SalasasaScreen extends Screen {
             seatButtonHeight = SeatLobbyLayout.FOOTER_BUTTON_HEIGHT;
             panelTop = Math.max(2, (height - SeatLobbyLayout.HEADER_HEIGHT - bodyHeight) / 2);
             accountY = panelTop + panelInset;
-            // Match the native button label's text origin. Use the same inset on the
-            // left so the visible brand begins equally far from both panel edges.
-            titleY = accountY + (seatButtonHeight - font.lineHeight) / 2 + 1;
             y = panelTop + SeatLobbyLayout.HEADER_HEIGHT;
         } else {
-            y = Math.max(25, (height - bodyHeight + 15) / 2);
-            accountY = y - 22;
+            int header = SeatLobbyLayout.HEADER_HEIGHT;
+            panelTop = Math.max(2, (height - header - bodyHeight) / 2);
+            accountY = panelTop + SeatLobbyLayout.HEADER_PADDING;
+            y = panelTop + header;
         }
+        int titleBlockHeight = 2 * font.lineHeight + SEAT_TITLE_GAP;
+        titleY = accountY + Math.floorDiv(seatButtonHeight - titleBlockHeight, 2) + 1;
         panelBottom = y + bodyHeight;
         var style = seatStyle();
         accountButton(style, accountY);
@@ -516,7 +525,7 @@ final class SalasasaScreen extends Screen {
         var remote = seatButton(style, SeatLobbyButton.Role.NORMAL, tr("salasasa.ui.connect_to_server"), x + half + 4, row,
                 w - half - 4, () -> c.command("online"));
         remote.active = c.userId > 0;
-        if (!remote.active) remote.setTooltip(Tooltip.create(Component.literal("需要登录后才能连接远程服务器")));
+        if (!remote.active) remote.setTooltip(Tooltip.create(Component.translatable("salasasa.ui.login_required_remote")));
     }
 
     void previewLayout(SeatLobbyLayout layout) {
@@ -541,9 +550,9 @@ final class SalasasaScreen extends Screen {
         environmentButton(SalasasaEnvironment.OFFICIAL, tr("salasasa.ui.remote_service"), 0, third);
         boolean customSel = c.customServerSelected && !c.accountEnvironmentFixed()
                 || (c.accountEnvironmentFixed() && c.environment().isCustom());
-        var customBtn = row("指定服务器", third + gap, 0, third, c::selectCustomMode);
+        var customBtn = row(tr("salasasa.ui.custom_server"), third + gap, 0, third, c::selectCustomMode);
         customBtn.active = !customSel && !c.accountEnvironmentFixed();
-        if (customSel) customBtn.setMessage(Component.literal("指定服务器").withColor(0xffffb65c));
+        if (customSel) customBtn.setMessage(Component.translatable("salasasa.ui.custom_server").withColor(0xffffb65c));
         environmentButton(SalasasaEnvironment.LOCAL, tr("salasasa.ui.local_service"), (third + gap) * 2, w - (third + gap) * 2);
     }
 
@@ -567,7 +576,7 @@ final class SalasasaScreen extends Screen {
             }
         }
         if (c.customServerSelected && !c.accountEnvironmentFixed()) {
-            return c.customServerDraft.isBlank() ? "指定服务器" : c.customServerDraft.strip();
+            return c.customServerDraft.isBlank() ? tr("salasasa.ui.custom_server") : c.customServerDraft.strip();
         }
         var env = c.environment();
         if (env.isLocal()) return tr("salasasa.ui.local_localhost_8081");
@@ -628,8 +637,8 @@ final class SalasasaScreen extends Screen {
             int cardH = 156;
             addModeCardButton(
                     x, y + 14, cardW, cardH,
-                    "竞技模式",
-                    "提供给想要安心打牌的玩家使用，对局中牌桌将处于无敌状态，其他人看到的玩家手牌都将用白板代替，在凑够1~4位玩家以后，可以将房间公开到远程，实现不同MC服务器或者与客户端玩家的同台竞技。",
+                    tr("salasasa.mode.competitive"),
+                    tr("salasasa.mode.competitive.desc"),
                     0xff1a2b42, 0xff223857, 0xff4678b4, 0xffffc468,
                     () -> {
                         c.settings.addProperty("local_mode", "competitive");
@@ -640,8 +649,8 @@ final class SalasasaScreen extends Screen {
                     });
             addModeCardButton(
                     x + cardW + gap, y + 14, w - cardW - gap, cardH,
-                    "休闲模式",
-                    "和MC服务器的朋友快乐玩耍时使用，没有时间限制，可以随时撤离牌桌或上桌，其他玩家也可以围观到大家的手牌。",
+                    tr("salasasa.mode.casual"),
+                    tr("salasasa.mode.casual.desc"),
                     0xff16332c, 0xff1e453b, 0xff3b9b7a, 0xff70ebb4,
                     () -> {
                         c.settings.addProperty("local_mode", "casual");
@@ -688,7 +697,7 @@ final class SalasasaScreen extends Screen {
                             if (key.equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
                             if (!c.online && (key.equals("roundTimerValue") || key.equals("stepTimerValue"))) return;
                             if (LobbyRules.isSichuanPreset(c.preset)
-                                    && Set.of("real_time", "tactical_grace_seconds").contains(key))
+                                    && Set.of("blood_battle", "real_time", "tactical_grace_seconds").contains(key))
                                 return;
                             if (e.getValue().isJsonPrimitive()) options.add(basicOption(key));
                         });
@@ -700,7 +709,7 @@ final class SalasasaScreen extends Screen {
             if (customHepaiOn) options.add(basicOption("hepai_limit"));
         }
         if ((c.preset.equals("majsoul") || c.preset.equals("tenhou")) && c.settings.has("detailed_config")) {
-            options.add(new Option(c.settings, RoomRuleGrid.RIICHI_ADVANCED_KEY, "高级设置", null, null));
+            options.add(new Option(c.settings, RoomRuleGrid.RIICHI_ADVANCED_KEY, tr("salasasa.ui.advanced_settings"), null, null));
             if (riichiAdvancedOpen) {
                 for (var raw : LobbyRules.riichiOptions()) {
                     var o = raw.getAsJsonObject();
@@ -764,7 +773,7 @@ final class SalasasaScreen extends Screen {
                     });
         } else {
             if (!flag(c.seat, "created")) {
-                button("切换模式", x, footer, 72, () -> {
+                button(tr("salasasa.ui.switch_mode"), x, footer, 78, () -> {
                     c.choosingLocalMode = true;
                     refresh();
                 });
@@ -889,7 +898,14 @@ final class SalasasaScreen extends Screen {
                     case "bot_speed" -> new String[] {"instant", "fast", "medium", "slow"};
                     default -> null;
                 };
-        if (values == null) return new Option(c.settings, key, PlatformText.label(RoomRuleSummary.label(key)), null, null);
+        if (values == null) {
+            String optLabel = switch (key) {
+                case "use_custom_seed" -> tr("salasasa.rule.use_custom_seed");
+                case "custom_hepai_limit" -> tr("salasasa.rule.custom_hepai_limit");
+                default -> PlatformText.label(RoomRuleSummary.label(key));
+            };
+            return new Option(c.settings, key, optLabel, null, null);
+        }
         String[] labels = switch (key) {
                     case "jinluo_weather" -> new String[] {
                             tr("salasasa.ui.dragon_pairs_2"), tr("salasasa.ui.seat_and_round_wind_label"), tr("salasasa.ui.terminal_pairs_3"), tr("salasasa.fan.all_simples"), tr("salasasa.ui.no_honors_and_a_missing_suit_label"), tr("salasasa.ui.consecutive_pairs"), tr("salasasa.ui.matching_pairs"), tr("salasasa.fan.tile_hog")
@@ -1116,17 +1132,17 @@ final class SalasasaScreen extends Screen {
                 g.fill(vx, vy, vx + vw, vy + 2, 0xffffa63a);
                 int sec = c.tools.voteRemainingSeconds();
                 String vTitle = switch (vPhase) {
-                    case "voting" -> ("end".equals(vKind) ? "投票结束游戏" : "投票暂停对局") + (sec > 0 ? " (" + sec + "s)" : "");
-                    case "resume_voting" -> "投票恢复对局" + (sec > 0 ? " (" + sec + "s)" : "");
-                    case "paused" -> "对局已暂停" + (sec > 0 ? " (" + sec + "s)" : "");
-                    case "end_countdown" -> "即将结束对局" + (sec > 0 ? " (" + sec + "s)" : "");
-                    case "resume_countdown" -> "即将恢复对局" + (sec > 0 ? " (" + sec + "s)" : "");
-                    case "rejected" -> "投票未通过";
-                    default -> c.online ? "发起对局投票" : "本地对局投票";
+                    case "voting" -> tr("end".equals(vKind) ? "salasasa.vote.end_title" : "salasasa.vote.pause_title") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "resume_voting" -> tr("salasasa.vote.resume_title") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "paused" -> tr("salasasa.vote.paused_title") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "end_countdown" -> tr("salasasa.vote.end_countdown") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "resume_countdown" -> tr("salasasa.vote.resume_countdown") + (sec > 0 ? " (" + sec + "s)" : "");
+                    case "rejected" -> tr("salasasa.vote.rejected_title");
+                    default -> tr(c.online ? "salasasa.vote.start_online" : "salasasa.vote.start_local");
                 };
                 g.drawString(font, vTitle, vx + 8, vy + 6, 0xffffd479, false);
                 if (vPhase.equals("voting") || vPhase.equals("resume_voting")) {
-                    g.drawString(font, "请选择是否同意本次投票", vx + 8, vy + 18, 0xffd0e0dc, false);
+                    g.drawString(font, tr("salasasa.vote.choose_prompt"), vx + 8, vy + 18, 0xffd0e0dc, false);
                 }
             }
             int menuSeat = c.board.seatMenuOpen();
@@ -1143,24 +1159,32 @@ final class SalasasaScreen extends Screen {
                 g.fill(pmx - 1, pmy - 1, pmx + mw + 1, pmy + mh + 1, 0xff466273);
                 g.fill(pmx, pmy, pmx + mw, pmy + mh, 0xf2172530);
                 g.fill(pmx, pmy, pmx + mw, pmy + 2, 0xffffa63a);
-                String hdr = (!c.online && c.board.isEmptySeat(menuSeat)) ? "添加机器人" : c.board.seatName(menuSeat);
+                String hdr = (!c.online && c.board.isEmptySeat(menuSeat)) ? tr("salasasa.ui.add_bot") : c.board.seatName(menuSeat);
                 g.drawString(font, font.plainSubstrByWidth(hdr, mw - 10), pmx + 5, pmy + 5, 0xffffd479, false);
             }
             if (!c.spectator && c.board.active && !c.board.finished()) {
-                g.drawString(font, "按下左Shift退出游戏", 6, height - 36, 0xcce4ede9, true);
+                g.drawString(font, tr("salasasa.ui.leave_hint"), 6, height - 36, 0xcce4ede9, true);
             }
             }
             c.board.renderTopOverlay(g, font, width, height);
             if (leaveConfirmOpen) {
                 g.fill(0, 0, width, height, 0x77000000);
-                int mw = 196;
-                int mh = 72;
+                int mw = leaveDialogWidth();
+                int mh = leaveDialogHeight();
                 int modalX = (width - mw) / 2;
                 int modalY = (height - mh) / 2;
                 g.fill(modalX - 1, modalY - 1, modalX + mw + 1, modalY + mh + 1, 0xff5a7a8c);
                 g.fill(modalX, modalY, modalX + mw, modalY + mh, 0xf2172530);
                 g.fill(modalX, modalY, modalX + mw, modalY + 2, 0xffffa63a);
-                g.drawCenteredString(font, "确定要离开座位吗？", modalX + mw / 2, modalY + 18, 0xfff3eee4);
+                g.drawCenteredString(font, Component.translatable("salasasa.leave.title"),
+                        modalX + mw / 2, modalY + 17, 0xfff3eee4);
+                if (c.online) {
+                    int lineY = modalY + 34;
+                    for (var line : font.split(leaveWarning(), mw - 24)) {
+                        g.drawCenteredString(font, line, modalX + mw / 2, lineY, 0xffdfcda8);
+                        lineY += 11;
+                    }
+                }
             }
         } else {
             var style = seatStyle();
@@ -1178,10 +1202,14 @@ final class SalasasaScreen extends Screen {
             } else {
                 style.drawPanel(g, left, panelTop, right, panelBottom, y);
             }
-            int titleX = expandedSeats() ? left + (titleY - panelTop) : x;
+            int titleX = expandedSeats() ? x + (seatButtonHeight - font.lineHeight) / 2 + 1 : x;
             g.drawString(font, title, titleX, titleY, 0xffffffff, false);
+            if (c.page == SEAT && !inRoom()) {
+                g.drawString(font, Component.translatable("salasasa.ui.player_group"),
+                        titleX, titleY + font.lineHeight + SEAT_TITLE_GAP, 0xffffffff, false);
+            }
             if (c.page == RULES && !c.online) {
-                String badge = c.choosingLocalMode ? "选择本地对局模式" : (isLocalCasual() ? "休闲模式" : "竞技模式");
+                String badge = c.choosingLocalMode ? tr("salasasa.ui.choose_local_mode") : tr(isLocalCasual() ? "salasasa.mode.casual" : "salasasa.mode.competitive");
                 int badgeCol = c.choosingLocalMode ? 0xffbecdc8 : (isLocalCasual() ? 0xff70ebb4 : 0xffffc468);
                 g.drawString(font, badge, x + w - font.width(badge), titleY, badgeCol, false);
             }
@@ -1198,14 +1226,14 @@ final class SalasasaScreen extends Screen {
             else if (c.page == SEAT) seatLobby.render(g, font);
             if (c.page == LOGIN && accountForm.isSignedInView()) {
                 g.fill(x, y + 6, x + w, y + 58, 0x55101c22);
-                g.drawString(font, "已登录：" + c.accountLabel() + "  (UID " + c.userId + ")", x + 8, y + 14, 0xffffd479, false);
+                g.drawString(font, tr("salasasa.ui.signed_in_as", c.accountLabel(), c.userId), x + 8, y + 14, 0xffffd479, false);
                 var env = c.environment();
-                String svc = env.isLocal() ? "本地服务" : env.isCustom() ? "指定服务器" : "远程服务";
-                g.drawString(font, "当前服务：" + svc + " (" + destination() + ")", x + 8, y + 34, 0xff9ee8ff, false);
+                String svc = env.isLocal() ? tr("salasasa.ui.local_service") : env.isCustom() ? tr("salasasa.ui.custom_server") : tr("salasasa.ui.remote_service");
+                g.drawString(font, tr("salasasa.ui.current_service", svc, destination()), x + 8, y + 34, 0xff9ee8ff, false);
             } else if (c.page == LOGIN || c.page == REGISTER) {
                 boolean customMode = c.customServerSelected && !c.accountEnvironmentFixed();
                 List<String> fields = new ArrayList<>();
-                if (customMode) fields.add("服务器域名");
+                if (customMode) fields.add(tr("salasasa.account.server_domain"));
                 if (c.page == LOGIN) {
                     fields.add(tr("salasasa.ui.username"));
                     fields.add(tr("salasasa.ui.password"));

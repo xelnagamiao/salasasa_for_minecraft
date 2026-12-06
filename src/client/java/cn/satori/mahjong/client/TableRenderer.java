@@ -29,6 +29,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         List<Integer> robots = List.of();
         int botSeats;
         int lightCoords;
+        int rackViewer;
         String feltTexture = "felt";
         String leatherTexture = "leather";
         String walnutTexture = "walnut";
@@ -76,6 +77,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         state.selected = null;
         state.selectedEdges = List.of();
         state.reaction = null;
+        state.rackViewer = -1;
         state.reactionEdges = List.of();
         state.complete =
                 table.getLevel() != null
@@ -121,6 +123,8 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.dice = salasasa.board.dice(now);
             state.rotation =
                     TableOrientation.sceneDegrees(salasasa.board.viewer, SeatedCamera.direction());
+            if (physicallySeated && !salasasa.spectator && salasasa.library.table == null)
+                state.rackViewer = salasasa.board.viewer;
             String reactKey = salasasa.board.reactionDiscardKey();
             if (reactKey != null) {
                 reactionKey(table, state, reactKey, camera);
@@ -156,6 +160,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             state.dice = c.scene.dice(now);
             state.shutter = c.scene.shutter(now);
             state.rotation = TableOrientation.sceneDegrees(c.view.viewerSeat, c.seatDirection);
+            if (c.hosted != null && c.seated()) state.rackViewer = c.view.viewerSeat;
             state.center = c.scene.center(now);
             state.robots = c.view.aiSeats();
             reaction(table, state, c.scene, now, camera);
@@ -315,6 +320,10 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                 state.leatherTexture,
                 state.walnutTexture,
                 state.brassTexture);
+        if (SatoriClient.TABLES.worldTables.highlighted(table)) {
+            net.minecraft.client.renderer.LevelRenderer.renderLineBox(pose, buffers.getBuffer(RenderType.lines()),
+                    -1.52, -.02, -1.52, 1.52, 1.32, 1.52, 1f, .875f, 0f, 1f);
+        }
         int destroyStage = destroyStageForTable(mc, table);
         if (destroyStage >= 0) {
             furniture.submitCracks(pose, buffers, destroyStage);
@@ -328,7 +337,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
             }
         }
         pose.mulPose(Axis.YP.rotationDegrees(state.rotation));
-        TableTilePass.collect(table.getBlockPos(), state.tiles, state.rotation, state.center);
+        TableTilePass.collect(table.getBlockPos(), state.tiles, state.rotation, state.center, state.rackViewer);
         for (var die : state.dice) diceModel.submit(die, pose, buffers, state.lightCoords);
         center.submit(state.center, pose, buffers, state.indicatorPulse, state.satoriTable);
         for (int seat : state.robots)

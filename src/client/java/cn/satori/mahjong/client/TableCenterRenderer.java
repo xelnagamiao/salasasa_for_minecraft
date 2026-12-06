@@ -14,6 +14,10 @@ import net.minecraft.client.renderer.RenderType;
 
 /** Native rendering of the same center square, score ring and wind badges as MahjongBoard3D. */
 final class TableCenterRenderer {
+    private static final float OUTER_BORDER_Y = TableCenter.SCORE_SURFACE_Y - TableCenter.PRINT_LAYER_STEP;
+    private static final float MARKING_Y = TableCenter.SCORE_SURFACE_Y + TableCenter.PRINT_LAYER_STEP;
+    private static final float INNER_SURFACE_Y = MARKING_Y + TableCenter.PRINT_LAYER_STEP;
+
     // Opaque, non-blended quads with depth write so center surfaces never sort over TableCenterGlyphs.
     private static final RenderType PANEL =
             RenderType.create(
@@ -32,11 +36,11 @@ final class TableCenterRenderer {
                             .createCompositeState(false));
     void submit(TableCenter center, PoseStack pose, MultiBufferSource buffers, float indicatorPulse, boolean satoriTable) {
         float u = TableCenter.UNIT;
-        rect(-218, -218, 218, 218, 1.042f, 0xFF22375C, pose, buffers);
-        rect(-211, -211, 211, 211, 1.043f, 0xFF14233D, pose, buffers);
+        rect(-218, -218, 218, 218, OUTER_BORDER_Y, 0xFF22375C, pose, buffers);
+        rect(-211, -211, 211, 211, TableCenter.SCORE_SURFACE_Y, 0xFF14233D, pose, buffers);
         float inner = TableCenter.INNER_HALF / u;
-        rect(-inner - 1, -inner - 1, inner + 1, inner + 1, 1.044f, 0xFF526D8B, pose, buffers);
-        rect(-inner, -inner, inner, inner, 1.045f, 0xFF0D1A30, pose, buffers);
+        rect(-inner - 1, -inner - 1, inner + 1, inner + 1, MARKING_Y, 0xFF526D8B, pose, buffers);
+        rect(-inner, -inner, inner, inner, INNER_SURFACE_Y, 0xFF0D1A30, pose, buffers);
         if (center == null) {
             text(satoriTable ? "SATORI" : "SALASASA", 0, -24, satoriTable ? 39 : 30, 0xFFF0D489, pose, buffers);
             text(tr("salasasa.center.left", 0), 0, 34, 34, 0xFFCFE0F2, pose, buffers);
@@ -55,7 +59,7 @@ final class TableCenterRenderer {
                     146,
                     -146,
                     212,
-                    1.047f,
+                    MARKING_Y,
                     info.dealer() ? 0xFFC8601E : 0xFF1E304C,
                     pose,
                     buffers);
@@ -65,7 +69,7 @@ final class TableCenterRenderer {
                     124,
                     100,
                     130,
-                    1.048f,
+                    MARKING_Y,
                     info.active() ? activeBarColor : 0xFF344357,
                     pose,
                     buffers);

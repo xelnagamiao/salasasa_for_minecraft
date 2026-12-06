@@ -10,6 +10,75 @@ import java.util.*;
 
 class TableAnimationTest {
     @Test
+    void sichuanSelfDrawMovesOnlyTheDrawnTileToTheFlowerArea() {
+        var kept = TableLayout.handTile("hand-0-0", 0, 5, 0, 1, false, false);
+        var drawn = TableLayout.handTile("hand-0-drawn", 0, 37, 1, 1, true, false);
+        var win = SalasasaTableLayout.sichuanWinTile(0, 0, 37, true);
+        var motion = new TableTransition(List.of(kept, drawn), List.of(kept, win),
+                events("[{\"type\":\"sichuan_hu\",\"actor\":0,\"target\":0,\"hand_key\":\"hand-0-drawn\"}]"),
+                0, TableWall.counted(20));
+        assertEquals(drawn.x(), motion.sample(0).getLast().x());
+        assertEquals(drawn.z(), motion.sample(0).getLast().z());
+        assertEquals(kept, motion.sample(100_000_000L).getFirst());
+        assertEquals(List.of(kept, win), motion.sample(400_000_000L));
+        assertEquals(90f, win.pitch());
+        assertEquals(37, win.face());
+    }
+
+    @Test
+    void riichiStickSitsBelowItsScoreInsideTheCenterConsole() {
+        for (int seat = 0; seat < 4; seat++) {
+            var tile = TableLayout.riichiStick("stick-" + seat, seat);
+            float radius = Math.max(Math.abs(tile.x()), Math.abs(tile.z()));
+            // The 46px score glyph's atlas cell extends 33.46 reference pixels from its anchor.
+            float scoreLowerEdge = TableCenter.SCORE_RADIUS + 34 * TableCenter.UNIT;
+            assertTrue(radius - .14f / 16 > scoreLowerEdge, "stick overlaps the score for seat " + seat);
+            assertTrue(radius + .14f / 16 < 211 * TableCenter.UNIT,
+                    "stick leaves the center panel for seat " + seat);
+            float halfThickness = TableCenter.RIICHI_STICK_HALF_MODEL_HEIGHT / 16;
+            assertEquals(TableCenter.RIICHI_STICK_BASE_Y, tile.y() - halfThickness, .00001f);
+            assertTrue(tile.y() + halfThickness - TableCenter.SCORE_SURFACE_Y < .005f);
+            assertEquals(seat * 90f, tile.yaw());
+        }
+    }
+
+    @Test
+    void drawSettlementTipsOnlyTheRevealedHand() {
+        var hidden = TableLayout.handTile("hand-0-0", 0, 37, 0, 1, false, false);
+        var unopened = TableLayout.handTile("hand-1-0", 1, 37, 0, 1, false, false);
+        var revealed = TableLayout.handTile("hand-0-0", 0, 4, 0, 1, false, true);
+        var motion = new TableTransition(List.of(hidden, unopened), List.of(revealed, unopened),
+                events("[{\"type\":\"settlement_reveal\"}]"), 0, null);
+        assertEquals(0, motion.sample(0).getFirst().pitch());
+        var half = motion.sample(350_000_000L);
+        assertTrue(half.getFirst().pitch() < 0 && half.getFirst().pitch() > -90);
+        assertEquals(unopened, half.getLast());
+        assertEquals(List.of(revealed, unopened), motion.sample(700_000_000L));
+    }
+
+    @Test
+    void closingTheRightGapIsFlatButAnInteriorInsertionLiftsAndSettles() {
+        var hand0 = TableLayout.handTile("hand-0-0", 0, 3, 0, 1, false, false);
+        var hand1 = TableLayout.handTile("hand-0-1", 0, 7, 1, 1, false, false);
+        var draw = TableLayout.handTile("hand-0-drawn", 0, 8, 2, 1, true, false);
+        var right = TableLayout.handTile("hand-0-1", 0, 8, 1, 1, false, false);
+        var river = TableLayout.tile("river-0-0", 0, 7, 0, .4f, false, false);
+        var wall = TableWall.counted(5);
+        var close = new TableTransition(List.of(hand0, hand1, draw), List.of(hand0, right, river),
+                events("[{\"type\":\"dahai\",\"actor\":0,\"hand_key\":\"hand-0-1\",\"merged_draw_key\":\"hand-0-1\"}]"), 0, wall);
+        for (long millis = 150; millis <= 380; millis += 20) {
+            var tile = close.sample(millis * 1_000_000L).get(1);
+            assertEquals(right.y(), tile.y(), 0.0001);
+        }
+        var left = TableLayout.handTile("hand-0-1", 0, 8, 0, 1, false, false);
+        var cut = TableLayout.tile("river-0-0", 0, 3, 0, .4f, false, false);
+        var insert = new TableTransition(List.of(hand0, hand1, draw), List.of(left, cut),
+                events("[{\"type\":\"dahai\",\"actor\":0,\"hand_key\":\"hand-0-0\",\"merged_draw_key\":\"hand-0-1\"}]"), 0, wall);
+        assertTrue(insert.sample(345_000_000L).getFirst().y() > draw.y());
+        assertTrue(insert.sample(550_000_000L).getFirst().y() > left.y());
+        assertEquals(left, insert.sample(640_000_000L).getFirst());
+    }
+    @Test
     void guobiaoRonReusesThePhysicalRiverTileAndTipsOverTheWinningHand() {
         var claimed = TableLayout.tile("river-1-4", 1, 4, .20f, .52f, false, false);
         var retained = TableLayout.tile("river-1-3", 1, 4, .08f, .52f, false, false);
@@ -35,12 +104,13 @@ class TableAnimationTest {
         var scene = new TableScene();
         UUID game = UUID.randomUUID();
         var river = List.of(TableLayout.tile("river-0-0", 0, 2, 0, .14f, false, false));
+        var riverWithWall = List.of(river.getFirst(), TableLayout.wall(0, 0));
         var meld = List.of(TableLayout.tile("meld-1-0-0", 1, 2, 0, .20f, false, true));
         var empty = new JsonArray();
         scene.catchUpLive(0);
         scene.updateProjected(game, 1, List.of(), null, null, null,
                 empty, 0, true); // Resync after flowers has no opening animation.
-        scene.updateProjected(game, 2, river, null, null, null,
+        scene.updateProjected(game, 2, riverWithWall, null, null, null,
                 events("[{\"type\":\"dahai\",\"actor\":0}]"), 1, false);
         scene.updateProjected(game, 3, meld, null, null, null,
                 events("[{\"type\":\"chi\",\"actor\":1,\"target\":0}]"), 2, false);

@@ -14,8 +14,11 @@ public final class TableLighting {
             TableBlockEntity table) {
         if (level.getGameTime() % 20 == 0) {
             refresh(level, center);
-            if (level instanceof net.minecraft.server.level.ServerLevel serverLevel)
-                table.session.refresh();
+            if (level instanceof net.minecraft.server.level.ServerLevel serverLevel) {
+                if (table.isSatoriTable()) {
+                    if (!table.gameId().isEmpty()) HostedServer.get(serverLevel.getServer()).observe(table);
+                } else table.session.refresh();
+            }
         }
     }
 

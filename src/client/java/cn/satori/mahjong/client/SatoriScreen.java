@@ -150,16 +150,21 @@ abstract class SatoriScreen extends Screen implements TablePage {
         graphics.pose().popPose();
     }
 
+    protected String statusMessage() {
+        return client.statusMessage();
+    }
+
     @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, 0x99081014);
         graphics.fill(left, top, left + panelWidth, top + panelHeight, 0xEE14242A);
         graphics.fill(left, top, left + panelWidth, top + 3, 0xFF62DCC2);
         label(graphics, title, 12, 12, 0xFFF3EBDC);
-        if (!client.statusMessage().isBlank())
+        var status = statusMessage();
+        if (!status.isBlank())
             label(
                     graphics,
-                    tr("message." + client.statusMessage()),
+                    tr("message." + status),
                     12,
                     panelHeight - 14,
                     0xFFFFD78C);

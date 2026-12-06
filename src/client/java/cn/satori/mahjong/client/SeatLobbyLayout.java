@@ -9,7 +9,7 @@ enum SeatLobbyLayout {
     static final int ACTION_HEIGHT = 16;
     static final int FOOTER_BUTTON_HEIGHT = 21;
     static final int HEADER_PADDING = 10;
-    static final int HEADER_HEIGHT = HEADER_PADDING + FOOTER_BUTTON_HEIGHT + 6;
+    static final int HEADER_HEIGHT = HEADER_PADDING + FOOTER_BUTTON_HEIGHT + 11;
     final int width;
     final int pitch;
 

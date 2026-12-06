@@ -701,7 +701,7 @@ public final class HostedInteractionChecks implements AutoCloseable {
                                 require(
                                         !mc.level
                                                 .getBlockState(HostedNativeFixture.CENTER)
-                                                .is(SatoriMahjong.table()),
+                                                .is(SatoriMahjong.SATORI_TABLE),
                                         "Center survived edge destruction")));
         return steps;
     }

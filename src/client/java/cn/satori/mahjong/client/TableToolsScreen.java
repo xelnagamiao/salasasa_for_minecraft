@@ -232,7 +232,7 @@ final class TableToolsScreen extends Screen {
                 if (c.online) cast(tr("salasasa.ui.vote_to_pause"), "pause");
                 if (c.board.unlimited()) {
                     if (!c.board.endingUnlimited()) item(tr(c.board.withdrew() ? "salasasa.unlimited.back" : "salasasa.unlimited.end"), c.board::setUnlimitedEnd);
-                } else cast("结束游戏", "end");
+                } else cast(tr("salasasa.ui.end_game"), "end");
             }
         }
     }

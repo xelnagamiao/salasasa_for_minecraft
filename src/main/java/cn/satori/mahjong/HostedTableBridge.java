@@ -58,6 +58,52 @@ final class HostedTableBridge {
         this.pos = pos.immutable();
     }
 
+    JsonObject overview() {
+        if (retired
+                || state == null
+                || publicView == null
+                || !Set.of("playing", "paused").contains(state.get("phase").getAsString()))
+            return null;
+        var row = new JsonObject();
+        row.addProperty("table_id", id.toString());
+        row.addProperty("game_id", gameId());
+        row.addProperty("dimension", dimension.location().toString());
+        row.addProperty("x", pos.getX());
+        row.addProperty("y", pos.getY());
+        row.addProperty("z", pos.getZ());
+        row.add("phase", state.get("phase"));
+        var seats = publicView.getAsJsonObject("public").getAsJsonArray("seats").deepCopy();
+        var names = publicView.getAsJsonObject("display").getAsJsonArray("seat_names");
+        for (var raw : seats) {
+            var seat = raw.getAsJsonObject();
+            if (seat.get("kind").getAsString().equals("human"))
+                seat.add("name", names.get(seat.get("seat").getAsInt()));
+        }
+        row.add("seats", seats);
+        return row;
+    }
+
+    boolean highlight(ServerPlayer player) {
+        if (overview() == null || !player.level().dimension().equals(dimension)) return false;
+        var level = host.server.getLevel(dimension);
+        if (level == null
+                || !level.hasChunkAt(pos)
+                || !(level.getBlockEntity(pos) instanceof TableBlockEntity table)
+                || !table.cloudTableId().equals(id)) return false;
+        var packet = new JsonObject();
+        packet.addProperty("kind", "highlight");
+        packet.addProperty("table_id", id.toString());
+        SatoriMahjong.hostedState(
+                player, new HostedPackets.State(dimension, pos, false, false, packet.toString()));
+        return true;
+    }
+
+    boolean active() {
+        return busy
+                || state == null && restoringGame
+                || state != null && !state.get("game_id").isJsonNull();
+    }
+
     void retire() {
         retired = true;
         pending.clear();
@@ -528,6 +574,7 @@ final class HostedTableBridge {
     private void send(ServerPlayer p, boolean open, JsonObject reply) {
         var packet = new JsonObject();
         packet.addProperty("configured", host.authenticated());
+        packet.addProperty("can_manage_account", host.canManageAccount(p, pos));
         packet.addProperty("ai_enabled", host.aiEnabled());
         packet.addProperty("error", host.authenticated() ? error : host.error());
         packet.addProperty("table_id", id.toString());

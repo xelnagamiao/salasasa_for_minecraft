@@ -43,6 +43,18 @@ final class HostedClient {
         return packet.has("configured") && packet.get("configured").getAsBoolean();
     }
 
+    boolean canManageAccount() {
+        return packet.has("can_manage_account") && packet.get("can_manage_account").getAsBoolean();
+    }
+
+    void openAccountSettings() {
+        if (!canManageAccount() || client.table == null) return;
+        var request = new JsonObject();
+        request.addProperty("kind", "open");
+        SatoriClient.sendHosted(new HostedPackets.Request(
+                client.dimension, client.table.pos(), true, request.toString()));
+    }
+
     String phase() {
         return table() == null ? "loading" : table().get("phase").getAsString();
     }

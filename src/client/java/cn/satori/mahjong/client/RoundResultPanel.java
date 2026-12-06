@@ -12,7 +12,9 @@ import net.minecraft.network.chat.Component;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Standalone Unity-style round settlement / Hu panel with sorted hand, compass 4-seat layout, and hide/show toggle. */
 final class RoundResultPanel {
@@ -23,9 +25,9 @@ final class RoundResultPanel {
     private static final long POPUP_DURATION_NS = 350_000_000L;
     private static final long FAN_STEP_NS = 500_000_000L;
     private static final long FAN_FADE_NS = 140_000_000L;
+    private static final long DRAW_CAPTION_NS = 2_000_000_000L;
+    private static final long NOTEN_PENALTY_NS = 3_000_000_000L;
     private static final int SEAT_CARD_HEIGHT = 22;
-    private static final int SEAT_ROW_STEP = SEAT_CARD_HEIGHT + 3;
-    private static final int SEAT_BLOCK_HEIGHT = SEAT_ROW_STEP + SEAT_CARD_HEIGHT;
 
     final String heading;
     final String summary;
@@ -40,6 +42,11 @@ final class RoundResultPanel {
     final List<FanValueLookup.FanEntry> fans;
     final List<SeatScore> seats;
     final boolean isWin;
+    private Map<Integer, List<Integer>> waits = Map.of();
+    private boolean draw, penalty, staged, finalStep;
+    private boolean refund;
+    private int focus = -1;
+    private long revealDelay;
     private long createdAt = System.nanoTime();
     private boolean widgetsRevealed;
     private boolean confirmRevealed;
@@ -47,8 +54,7 @@ final class RoundResultPanel {
     boolean hidden;
 
     boolean isReadyToShow() {
-        long delay = isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
-        return System.nanoTime() - createdAt >= delay;
+        return System.nanoTime() - createdAt >= delay();
     }
 
     boolean needsWidgetRefresh() {
@@ -64,8 +70,35 @@ final class RoundResultPanel {
     }
 
     void skipAnimation() {
-        createdAt = System.nanoTime() - WIN_REVEAL_DELAY_NS - POPUP_DURATION_NS
+        createdAt = System.nanoTime() - delay() - POPUP_DURATION_NS - drawHold()
                 - (fans.size() + 2L) * FAN_STEP_NS;
+    }
+
+    private long delay() {
+        if (revealDelay != 0) return revealDelay;
+        if (staged) return DRAW_REVEAL_DELAY_NS;
+        return isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+    }
+
+    boolean allowsAcknowledgement() {
+        return !staged || finalStep;
+    }
+
+    boolean isStaged() { return staged; }
+
+    boolean isDraw() { return draw; }
+
+    void markLastStep() { finalStep = true; }
+
+    boolean stepComplete() {
+        long hold = draw ? drawHold() : 2_500_000_000L + (refund ? 500_000_000L : 0);
+        return sincePopup(System.nanoTime()) >= fans.size() * FAN_STEP_NS + hold;
+    }
+
+    private long drawHold() { return DRAW_CAPTION_NS + (penalty ? NOTEN_PENALTY_NS : 0); }
+
+    private boolean waitingCaption() {
+        return draw && sincePopup(System.nanoTime()) < DRAW_CAPTION_NS;
     }
 
     RoundResultPanel(String heading, String summary, String channel, int viewer,
@@ -89,11 +122,30 @@ final class RoundResultPanel {
 
     static RoundResultPanel fromPacket(PlayBoard board, JsonObject j, boolean sichuan, int[] prevScores) {
         int winner = PlayBoard.number(j, "hepai_player_index", -1);
+        String step = PlayBoard.text(j, "liuju_step");
+        boolean check = sichuan && step.equals("chajiao");
+        boolean staged = sichuan && !step.isEmpty();
+        if (check && winner < 0) {
+            var findings = cn.salasasa.platform.HongqueWire.object(j, "liuju_status");
+            winner = PlayBoard.number(j, "win_player_index", -1);
+            if (winner < 0 && findings != null && findings.size() == 1) {
+                for (int seat = 0; seat < board.playerCount(); seat++)
+                    if (findings.has(Integer.toString(seat))) winner = seat;
+            }
+        }
         boolean hasWinner = winner >= 0 && winner < 4;
         String huClass = PlayBoard.text(j, "hu_class");
+        boolean draw = !staged && List.of("ryuukyoku", "liuju", "jiuzhongjiupai", "four_wind_abort",
+                "four_kan_abort", "four_riichi_abort", "three_ron_abort").contains(huClass);
         boolean isZimo = PlayBoard.bool(j, "is_zimo") || huClass.equals("hu_self");
         String heading;
-        if (hasWinner) {
+        if (check) {
+            heading = tr("salasasa.result.check") + (hasWinner ? " · " + board.seatName(winner) : "");
+        } else if (sichuan && step.equals("settle_gang")) {
+            heading = tr("salasasa.ui.kong_payments");
+        } else if (sichuan && step.equals("cha_refund")) {
+            heading = tr("salasasa.result.kong_refund");
+        } else if (hasWinner) {
             String winType = isZimo ? tr("salasasa.ui.self_draw") : tr("salasasa.ui.ron");
             heading = board.seatName(winner) + " · " + winType;
         } else if (!huClass.isEmpty()) {
@@ -101,6 +153,9 @@ final class RoundResultPanel {
         } else {
             heading = tr("salasasa.ui.round_result");
         }
+        if (board.resultChannel().equals("GB") && huClass.equals("liuju"))
+            heading = tr("salasasa.result.draw");
+        if (draw && !PlayBoard.ints(j, "nagashi_mangan_winners").isEmpty()) heading = tr("salasasa.result.nagashi");
 
         String channel = sichuan ? "sichuan" : board.resultChannel();
         List<FanValueLookup.FanEntry> fans = new ArrayList<>();
@@ -108,13 +163,22 @@ final class RoundResultPanel {
             fans.add(FanValueLookup.format(channel, board.handPattern(f)));
         }
         String summary = "";
-        if (j.has("hongque_base") && hasWinner) {
+        if (check) {
+            var findings = cn.salasasa.platform.HongqueWire.object(j, "liuju_status");
+            String finding = findings == null ? "" : PlayBoard.text(findings, Integer.toString(winner));
+            summary = tr("salasasa.result.check." + switch (finding) {
+                case "ting", "hua_zhu", "hua_zhu_active", "hua_zhu_passive",
+                        "hua_zhu_no_payee", "no_ting_no_payee" -> finding;
+                default -> "no_ting";
+            });
+            if (PlayBoard.bool(j, "liuju_refund")) summary += "  ·  " + tr("salasasa.result.kong_refund");
+        } else if (j.has("hongque_base") && hasWinner) {
             summary = tr("salasasa.hongque.score", PlayBoard.number(j, "hongque_base", 0),
                     PlayBoard.number(j, "hongque_fan", 0), PlayBoard.number(j, "hu_score", 0));
         } else if (j.has("han")) {
             summary = tr("salasasa.score.riichi", PlayBoard.number(j, "han", 0), PlayBoard.number(j, "fu", 0));
             if (j.has("hu_score") && PlayBoard.number(j, "hu_score", 0) > 0) {
-                summary += "  " + PlayBoard.number(j, "hu_score", 0) + " 点";
+                summary += "  " + PlayBoard.number(j, "hu_score", 0) + net.minecraft.client.resources.language.I18n.get("salasasa.ui.points_unit");
             }
         } else if (j.has("hu_score") && hasWinner) {
             summary = tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
@@ -128,12 +192,17 @@ final class RoundResultPanel {
         }
 
         List<Integer> hand = new ArrayList<>();
-        if (j.has("hepai_player_hand")) {
+        var checkHands = cn.salasasa.platform.HongqueWire.object(j, "liuju_hands");
+        if (check) {
+            if (checkHands != null) hand.addAll(PlayBoard.ints(checkHands, Integer.toString(winner)));
+        } else if (j.has("hepai_player_hand")) {
             hand.addAll(PlayBoard.ints(j, "hepai_player_hand"));
         } else if (hasWinner) {
             hand.addAll(board.seatHand(winner));
         }
-        int winTile = PlayBoard.number(j, "win_tile", PlayBoard.number(j, "hepai_tile", 0));
+        int winTile = check ? 0 : PlayBoard.number(j, "win_tile", PlayBoard.number(j, "hepai_tile", 0));
+        if (winTile <= 0 && step.equals("settle_hu") && j.has("hepai_player_hand") && !hand.isEmpty())
+            winTile = hand.getLast(); // The Python end-of-hand payload puts the winning tile last.
         if (winTile > 0) {
             int idx = hand.lastIndexOf(winTile);
             if (idx >= 0) hand.remove(idx);
@@ -200,12 +269,36 @@ final class RoundResultPanel {
                     board.seatName(i),
                     currentScore,
                     delta,
-                    i == winner,
+                    !check && i == winner,
                     isZimo && delta < 0));
         }
 
-        return new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
-                List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner);
+        var panel = new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
+                List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner && !check);
+        panel.draw = draw;
+        panel.penalty = draw && (PlayBoard.bool(j, "exhaustive_penalty") || seatScores.stream().anyMatch(s -> s.delta != 0));
+        panel.staged = staged;
+        panel.refund = PlayBoard.bool(j, "liuju_refund");
+        panel.finalStep = PlayBoard.bool(j, "liuju_status_final")
+                || List.of("round_end_by_ready", "match_end").contains(PlayBoard.text(j, "next_status"));
+        panel.focus = staged ? winner : -1;
+        panel.waits = waits(j, board.playerCount());
+        var tenpai = cn.salasasa.platform.HongqueWire.object(j, "tenpai_hands");
+        if (draw && tenpai != null && !tenpai.isEmpty())
+            panel.revealDelay = 1_500_000_000L;
+        return panel;
+    }
+
+    private static Map<Integer, List<Integer>> waits(JsonObject packet, int players) {
+        var data = cn.salasasa.platform.HongqueWire.object(packet, "tenpai_tiles");
+        if (data == null) return Map.of();
+        var waits = new LinkedHashMap<Integer, List<Integer>>();
+        for (int i = 0; i < players; i++) {
+            var tiles = PlayBoard.ints(data, Integer.toString(i)).stream().filter(tile -> tile > 0)
+                    .map(PlayBoard::normal).distinct().sorted().toList();
+            if (!tiles.isEmpty()) waits.put(i, tiles);
+        }
+        return Map.copyOf(waits);
     }
 
     int panelWidth(int screenWidth) {
@@ -221,9 +314,13 @@ final class RoundResultPanel {
                 + (hasDora ? 24 : 0)
                 + (fanRows > 0 ? fanRows * 14 + 8 : 0)
                 + (!summary.isEmpty() ? 16 : 0)
-                + SEAT_BLOCK_HEIGHT
+                + 2 * seatRowStep() + seatCardHeight()
                 + 8;
     }
+
+    private int seatCardHeight() { return SEAT_CARD_HEIGHT + (waits.isEmpty() ? 0 : 14); }
+
+    private int seatRowStep() { return (seatCardHeight() + 5) / 2; }
 
     void populate(SalasasaScreen screen, Runnable confirmAction, boolean hasReady, boolean selfReady) {
         if (!isReadyToShow()) return;
@@ -241,12 +338,12 @@ final class RoundResultPanel {
             screen.refresh();
         });
         if (hidden) return;
-        if (confirmAction != null) {
+        confirmRevealed = revealFinished(System.nanoTime());
+        if (confirmAction != null && confirmRevealed) {
             String btnLabel = selfReady ? tr("salasasa.ui.round_ready")
-                    : hasReady ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
+                    : hasReady && !staged ? tr("salasasa.ui.ready_label") : tr("salasasa.ui.confirm");
             int btnW = Math.max(76, Math.min(108, (w - 30) / 3 - 8));
-            confirmRevealed = revealFinished(System.nanoTime());
-            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction).active = !selfReady && confirmRevealed;
+            screen.button(btnLabel, left + w - btnW - 10, top + h - 26, btnW, confirmAction).active = !selfReady;
         }
     }
 
@@ -262,11 +359,11 @@ final class RoundResultPanel {
     }
 
     private long sincePopup(long now) {
-        return now - createdAt - (isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS) - POPUP_DURATION_NS;
+        return now - createdAt - delay() - POPUP_DURATION_NS;
     }
 
     private boolean revealFinished(long now) {
-        return sincePopup(now) >= (fans.size() + 1L) * FAN_STEP_NS;
+        return sincePopup(now) >= (draw ? drawHold() : (fans.size() + 1L) * FAN_STEP_NS);
     }
 
     boolean finishedReveal() {
@@ -275,7 +372,7 @@ final class RoundResultPanel {
 
     void render(GuiGraphics g, Font font, int screenWidth, int screenHeight, BitSet readySeats) {
         if (hidden || !isReadyToShow()) return;
-        long delay = isWin ? WIN_REVEAL_DELAY_NS : DRAW_REVEAL_DELAY_NS;
+        long delay = delay();
         float k = Math.clamp((System.nanoTime() - createdAt - delay) / (float) POPUP_DURATION_NS, 0f, 1f);
         float ease = k * k * (3f - 2f * k);
         float scale = 1.18f - 0.18f * ease;
@@ -302,7 +399,9 @@ final class RoundResultPanel {
         g.fill(left, top, right, top + 2, isWin ? 0xffffa63a : 0xff7fb6c4);
 
         // Header
-        g.drawString(font, heading, left + 10, top + 9, isWin ? 0xffffd479 : 0xffe4ede9, false);
+        String phaseHeading = penalty && !waitingCaption() && !heading.equals(tr("salasasa.result.nagashi"))
+                ? tr("salasasa.result.noten_penalty") : heading;
+        g.drawString(font, phaseHeading, left + 10, top + 9, isWin ? 0xffffd479 : 0xffe4ede9, false);
         int y = top + 26;
 
         // Visual tiles row: sorted concealed + gap + melds + gap + winTile
@@ -340,7 +439,7 @@ final class RoundResultPanel {
             int dw = 14;
             int dh = 19;
             if (!dora.isEmpty()) {
-                String lbl = "宝牌指示 ";
+                String lbl = net.minecraft.client.resources.language.I18n.get("salasasa.ui.dora_prefix");
                 g.drawString(font, lbl, dx, y + 5, 0xffb8d4dc, false);
                 dx += font.width(lbl);
                 for (int t : dora) {
@@ -350,7 +449,7 @@ final class RoundResultPanel {
                 dx += 12;
             }
             if (!uraDora.isEmpty()) {
-                String lbl = "里宝牌指示 ";
+                String lbl = net.minecraft.client.resources.language.I18n.get("salasasa.ui.ura_dora_prefix");
                 g.drawString(font, lbl, dx, y + 5, 0xffd7b8ff, false);
                 dx += font.width(lbl);
                 for (int t : uraDora) {
@@ -406,10 +505,10 @@ final class RoundResultPanel {
 
         // Keep the relative seats, with the local seat directly below the opposite seat.
         int cardW = (w - 32) / 3;
-        int cardH = SEAT_CARD_HEIGHT;
+        int cardH = seatCardHeight();
         int topRowY = y;
-        int midRowY = y + 2;
-        int botRowY = y + SEAT_ROW_STEP;
+        int midRowY = y + seatRowStep();
+        int botRowY = y + 2 * seatRowStep();
 
         for (SeatScore s : seats) {
             int rel = cn.satori.mahjong.protocol.TableOrientation.relativeSeat(viewer, s.seat, seats.size());
@@ -429,23 +528,41 @@ final class RoundResultPanel {
                 cy = botRowY;
             }
             boolean ready = readySeats.get(s.seat);
-            int bg = ready ? 0xff21483e : s.winner ? 0xff29425a : 0xff1e303d;
+            boolean focused = s.seat == focus;
+            int bg = focused ? 0xff562c36 : ready ? 0xff21483e : s.winner ? 0xff29425a : 0xff1e303d;
             g.fill(cx, cy, cx + cardW, cy + cardH, bg);
-            g.fill(cx, cy, cx + cardW, cy + 2, ready ? 0xff63d7a4 : s.winner ? 0xffffa63a : 0xff466273);
+            g.fill(cx, cy, cx + cardW, cy + 2, focused ? 0xffd87786 : ready ? 0xff63d7a4 : s.winner ? 0xffffa63a : 0xff466273);
             String readyLabel = ready ? tr("salasasa.ui.round_ready") : "";
             int readyWidth = ready ? font.width(readyLabel) + 5 : 0;
             String label = font.plainSubstrByWidth(s.wind + " " + s.name, Math.max(0, cardW - 8 - readyWidth));
             g.drawString(font, label, cx + 4, cy + 3, 0xffe4ede9, false);
             if (ready) g.drawString(font, readyLabel, cx + cardW - readyWidth, cy + 3, 0xff9af0b8, false);
-            String totalStr = Integer.toString(s.total);
+            boolean showDelta = !waitingCaption();
+            String totalStr = Integer.toString(showDelta ? s.total : s.total - s.delta);
             g.drawString(font, totalStr, cx + 4, cy + 13, 0xffc6d4d8, false);
             String deltaStr = s.delta > 0 ? "+" + s.delta : Integer.toString(s.delta);
             int deltaColor = s.delta > 0 ? 0xff66e078 : s.delta < 0 ? (s.tsumoLoss ? 0xff55b8ff : 0xffff6b6b) : 0xff9fb0b5;
-            g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 13, deltaColor, false);
+            if (showDelta)
+                g.drawString(font, deltaStr, cx + cardW - font.width(deltaStr) - 4, cy + 13, deltaColor, false);
+            var tiles = waits.getOrDefault(s.seat, List.of());
+            if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
         if (animating) {
             com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
             g.pose().popPose();
+        }
+    }
+
+    private static void drawWaits(GuiGraphics g, Font font, List<Integer> tiles, int x, int y, int width) {
+        String label = tr("salasasa.result.waits");
+        boolean showLabel = width - font.width(label) - 11 >= tiles.size() * 6;
+        if (showLabel) g.drawString(font, label, x + 4, y + 25, 0xffc6e4d8, false);
+        int xTile = x + (showLabel ? 7 + font.width(label) : 4);
+        int tileW = Math.min(10, (x + width - 4 - xTile) / tiles.size());
+        if (tileW < 4) return;
+        for (int tile : tiles) {
+            GuiTile.draw(g, PlayBoard.face(tile), xTile, y + 22, tileW - 1, Math.min(13, tileW + 3));
+            xTile += tileW;
         }
     }
 }

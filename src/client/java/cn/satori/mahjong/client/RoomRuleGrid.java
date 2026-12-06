@@ -95,14 +95,14 @@ final class RoomRuleGrid {
             // Special collapsible header button for Riichi advanced settings
             if (RIICHI_ADVANCED_KEY.equals(option.key())) {
                 boolean expanded = screen.isRiichiAdvancedOpen();
-                String caption = expanded ? "收起 ▴" : "展开 ▾";
+                String caption = net.minecraft.client.resources.language.I18n.get(expanded ? "salasasa.ui.collapse_up" : "salasasa.ui.expand_down");
                 var btn = screen.button(caption, controlX, cellY, controlW, () -> {
                     screen.toggleRiichiAdvanced();
                     screen.refresh();
                 });
                 btn.setHeight(19);
                 btn.setMessage(Component.literal(caption).withColor(expanded ? 0xffffb65c : 0xff8ed6b8));
-                btn.setTooltip(Tooltip.create(Component.literal("展开或收起立直麻将高级规则设置")));
+                btn.setTooltip(Tooltip.create(Component.translatable("salasasa.ui.riichi_advanced_tip")));
                 continue;
             }
 
@@ -164,7 +164,7 @@ final class RoomRuleGrid {
                 button.setHeight(19);
                 if (boolOn) button.setMessage(Component.literal(display).withColor(0xffffb65c));
                 button.setTooltip(Tooltip.create(Component.literal(option.label() + " · " + display)));
-                button.active = !locked && !("sichuan_exchange".equals(screen.c.preset) && option.key().equals("blood_battle"));
+                button.active = !locked;
             } else {
                 var field = screen.widget(new CenteredEditBox(font, controlX, cellY, controlW, 19, Component.literal(option.label())));
                 field.setTooltip(tooltip);

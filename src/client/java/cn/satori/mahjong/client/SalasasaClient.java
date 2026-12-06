@@ -137,7 +137,7 @@ final class SalasasaClient {
     String environmentLabel() {
         var env = environment();
         if (env.isLocal()) return tr("salasasa.ui.local_service");
-        if (env.isCustom()) return "指定服务器 (" + env.displayHost() + ")";
+        if (env.isCustom()) return tr("salasasa.ui.custom_server_host", env.displayHost());
         return tr("salasasa.ui.official_service");
     }
 
@@ -206,9 +206,19 @@ final class SalasasaClient {
         return Boolean.parseBoolean(str(o, key, "false"));
     }
 
+    private boolean remoteLobbyWelcomed;
+
     void show(Page next) {
         page = next;
-        mc.setScreen(new SalasasaScreen(this));
+        var lobby = new SalasasaScreen(this);
+        if (next == Page.ROOMS && online && userId > 0 && !environment().isLocal() && !remoteLobbyWelcomed) {
+            remoteLobbyWelcomed = true;
+            mc.setScreen(new net.minecraft.client.gui.screens.AlertScreen(
+                    () -> mc.setScreen(lobby),
+                    net.minecraft.network.chat.Component.translatable("salasasa.remote_lobby.welcome_title"),
+                    net.minecraft.network.chat.Component.translatable("salasasa.remote_lobby.welcome_text"),
+                    net.minecraft.network.chat.Component.translatable("gui.ok"), false));
+        } else mc.setScreen(lobby);
     }
 
     void openLeaveConfirm() {
@@ -517,8 +527,8 @@ final class SalasasaClient {
                     mc.setScreen(parent);
                     answer.accept(accepted);
                 },
-                net.minecraft.network.chat.Component.literal("公开当前手牌？"),
-                net.minecraft.network.chat.Component.literal("桌边所有玩家都能看到你的当前手牌。之后的摸牌不会自动公开。")));
+                net.minecraft.network.chat.Component.translatable("salasasa.share.title"),
+                net.minecraft.network.chat.Component.translatable("salasasa.share.body")));
     }
 
     void receive(JsonObject j) {
@@ -724,6 +734,7 @@ final class SalasasaClient {
     }
 
     void reset() {
+        remoteLobbyWelcomed = false;
         detachTable();
     }
 

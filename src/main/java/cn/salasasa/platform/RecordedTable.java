@@ -69,6 +69,8 @@ public final class RecordedTable {
 
   public int playerCount() { return playerCount; }
 
+  public boolean riichi() { return riichi; }
+
   private JsonObject round(int index) {
     return rounds.values().stream().skip(index).findFirst().orElseThrow();
   }

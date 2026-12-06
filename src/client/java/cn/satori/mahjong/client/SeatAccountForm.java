@@ -38,10 +38,10 @@ final class SeatAccountForm {
             int btnY = y + 22 * 3 + 4;
             screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
                     x, btnY, third, c::closeAccountPage);
-            var profileBtn = screen.button("个人资料", x + third + gap, btnY, third,
+            var profileBtn = screen.button(tr("salasasa.account.profile"), x + third + gap, btnY, third,
                     () -> c.tools.openProfile(c.userId));
             profileBtn.active = c.userId > 10;
-            screen.button("退出登录", x + 2 * (third + gap), btnY, width - 2 * (third + gap), c::signOut);
+            screen.button(tr("salasasa.account.sign_out"), x + 2 * (third + gap), btnY, width - 2 * (third + gap), c::signOut);
             return;
         }
         signedInView = false;
@@ -59,8 +59,8 @@ final class SeatAccountForm {
         EditBox domainBox = null;
         if (customMode) {
             String initDomain = reuseDraft ? draft.get(dIdx++) : c.customServerDraft;
-            domainBox = screen.field("服务器域名", rowIdx++, false, initDomain);
-            domainBox.setHint(Component.literal("如 mahjong.example.com"));
+            domainBox = screen.field(tr("salasasa.account.server_domain"), rowIdx++, false, initDomain);
+            domainBox.setHint(Component.translatable("salasasa.account.server_hint"));
             domainBox.setResponder(v -> c.customServerDraft = v);
         }
 
@@ -95,13 +95,13 @@ final class SeatAccountForm {
         if (register) {
             int termsY = y + 22 * (5 + extraRow);
             var font = Minecraft.getInstance().font;
-            var check = Checkbox.builder(Component.literal("我同意萨拉飒飒用户规约"), font)
+            var check = Checkbox.builder(Component.translatable("salasasa.account.agree_terms"), font)
                     .pos(x, termsY + 1)
                     .selected(agreedTerms)
                     .onValueChange((box, value) -> agreedTerms = value)
                     .build();
             screen.widget(check);
-            String linkText = "查看用户规约";
+            String linkText = tr("salasasa.account.view_terms");
             int linkW = font.width(linkText) + 10;
             screen.widget(new Button(x + width - linkW, termsY, linkW, 18, Component.literal(linkText),
                     b -> Minecraft.getInstance().setScreen(new RegulationsScreen(screen, () -> agreedTerms = true)),
@@ -123,7 +123,7 @@ final class SeatAccountForm {
             if (finalDomainBox != null) {
                 var parsed = SalasasaEnvironment.custom(finalDomainBox.getValue());
                 if (parsed.isEmpty()) {
-                    formError = "请输入有效的服务器域名（如 mahjong.example.com）";
+                    formError = tr("salasasa.account.invalid_domain");
                     return;
                 }
                 c.applyCustomEnvironmentForAuth(parsed.get());
@@ -132,7 +132,7 @@ final class SeatAccountForm {
             if (register && email.getValue().isBlank()) { formError = tr("salasasa.ui.enter_your_email"); return; }
             if (name.isEmpty() || secret.isEmpty()) { formError = tr("salasasa.ui.enter_your_username_and_password"); return; }
             if (register && !secret.equals(confirm.getValue())) { formError = tr("salasasa.ui.passwords_do_not_match"); return; }
-            if (register && !agreedTerms) { formError = "请先阅读并同意《萨拉飒飒平台账户规约》"; return; }
+            if (register && !agreedTerms) { formError = tr("salasasa.account.must_agree"); return; }
             formError = "";
             c.authenticate(register ? SalasasaProtocol.register(email.getValue().strip(), name, secret, confirm.getValue())
                                     : SalasasaProtocol.login(name, secret));
@@ -144,7 +144,7 @@ final class SeatAccountForm {
             int third = (width - gap * 2) / 3;
             screen.button(c.spectator ? tr("salasasa.ui.back_to_spectator_view") : tr("salasasa.ui.table"),
                     x, btnY, third, c::closeAccountPage);
-            screen.button("返回登录", x + third + gap, btnY, third, () -> {
+            screen.button(tr("salasasa.account.back_login"), x + third + gap, btnY, third, () -> {
                 formError = "";
                 c.openAccountPage(SalasasaClient.Page.LOGIN);
             });

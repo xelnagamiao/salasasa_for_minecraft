@@ -106,4 +106,10 @@ public final class SalasasaTableLayout {
                 + (index / 4 - 1) * (TileGeometry.HEIGHT + TileGeometry.GAP) * s;
         return TableLayout.tile("flower-" + seat + "-" + index, seat, face, along, away, false, false);
     }
+
+    public static TableScene.Tile sichuanWinTile(int seat, int index, int face, boolean selfDraw) {
+        var slot = flower(seat, index, face);
+        return new TableScene.Tile("sichuan-win-" + seat, seat, face, slot.x(), slot.y(), slot.z(),
+                slot.yaw(), false, false, selfDraw ? 90 : -90, slot.scale());
+    }
 }

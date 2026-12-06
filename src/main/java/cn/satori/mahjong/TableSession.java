@@ -220,6 +220,14 @@ public final class TableSession implements AutoCloseable {
         return host;
     }
 
+    String preset() {
+        return preset;
+    }
+
+    JsonObject options() {
+        return options;
+    }
+
     boolean localPlaying() {
         return engine != null || launching;
     }
@@ -923,8 +931,8 @@ public final class TableSession implements AutoCloseable {
 
     private boolean canEditOutsideChair(ServerPlayer p, int chair) {
         if (p == null || p.isPassenger() || p.level() != table.getLevel() || chair < 0 || chair >= 4
-                || table.isSatoriTable() || launching || mixed.publishing()
-                || (!lobby.created() && engine == null)) return false;
+                || table.isSatoriTable() || launching || mixed.publishing() || handDisplay != null
+                || lobby.anyBrowsing()) return false;
         var center = table.getBlockPos();
         var chairPos = TableSeating.chair(center, chair);
         return p.distanceToSqr(chairPos.getCenter()) <= 36 && p.level().mayInteract(p, center)
@@ -933,7 +941,8 @@ public final class TableSession implements AutoCloseable {
     }
 
     boolean openChairBotMenu(ServerPlayer p, int chair) {
-        if (!canEditOutsideChair(p, chair) || bots.containsKey(chair) || seated().containsKey(chair)) return false;
+        if (!canEditOutsideChair(p, chair) || bots.containsKey(chair) || seated().containsKey(chair)
+                || engine != null && !isOpenMatchSeat(chair)) return false;
         var body = new JsonObject();
         body.addProperty("chair", chair);
         body.addProperty("revision", rosterRevision);

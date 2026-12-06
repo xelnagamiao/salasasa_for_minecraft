@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client;
 
+import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.TableScene;
 import cn.satori.mahjong.protocol.TileLighting;
 
@@ -14,12 +15,13 @@ import org.joml.Vector3f;
 
 /** Riichi sticks use native cubes; tile bodies use the shared instanced mesh. */
 final class TableStickModel {
+    private static final float HALF_HEIGHT = TableCenter.RIICHI_STICK_HALF_MODEL_HEIGHT;
     private final ModelPart stick =
             ElectricTableModel.bake(
-                    CubeListBuilder.create().addBox(-2.1f, -.045f, -.14f, 4.2f, .09f, .28f));
+                    CubeListBuilder.create().addBox(-2.1f, -HALF_HEIGHT, -.14f, 4.2f, 2 * HALF_HEIGHT, .28f));
     private final ModelPart dot =
             ElectricTableModel.bake(
-                    CubeListBuilder.create().addBox(-.11f, 0, -.09f, .22f, .05f, .18f));
+                    CubeListBuilder.create().addBox(-.11f, 0, -.09f, .22f, HALF_HEIGHT + .005f, .18f));
 
     void render(
             TableScene.Tile tile,

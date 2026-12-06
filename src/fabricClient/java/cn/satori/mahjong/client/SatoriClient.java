@@ -64,6 +64,7 @@ public final class SatoriClient implements ClientModInitializer {
                 HostedPackets.State.TYPE, (packet, context) -> {
                     var json = com.google.gson.JsonParser.parseString(packet.json()).getAsJsonObject();
                     if (json.has("salasasa")) SalasasaClient.INSTANCE.accept(packet, json);
+                    else TABLES.hosted(packet);
                 });
         EntityRendererRegistry.register(SatoriMahjong.seatEntityType(), NoopRenderer::new);
         ClientTickEvents.START_CLIENT_TICK.register(
@@ -83,6 +84,7 @@ public final class SatoriClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(
                 client -> {
                     SalasasaClient.INSTANCE.tick();
+                    TABLES.tick();
                     SeatedCamera.tick();
                 });
         BlockEntityRenderers.register(SatoriMahjong.tableEntityType(), TableRenderer::new);

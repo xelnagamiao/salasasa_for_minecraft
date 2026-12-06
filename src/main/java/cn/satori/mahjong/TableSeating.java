@@ -118,6 +118,9 @@ public final class TableSeating {
                 return false;
             }
             if (!table.session.allowsSeat(player, seat)) return false;
+        } else if (!HostedServer.get(level.getServer()).allowsSeat(player, table, seat)) {
+            player.displayClientMessage(Component.translatable("satori.seat.occupied"), true);
+            return false;
         }
         final int targetSeat = seat;
         if (!furnish(level, center)) {

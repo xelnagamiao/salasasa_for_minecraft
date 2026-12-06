@@ -126,7 +126,7 @@ final class WaitingRoomPanel {
         } else {
             // Left: "机器人出牌速度" label + upward-opening speed dropdown; right 3 buttons share remaining width
             var font = Minecraft.getInstance().font;
-            String speedPrefix = "机器人出牌速度";
+            String speedPrefix = tr("salasasa.ui.bot_speed");
             int prefixW = font.width(speedPrefix) + 4;
             speedLabelX = x;
             speedLabelY = footer + (18 - font.lineHeight) / 2 + 1;
@@ -161,10 +161,14 @@ final class WaitingRoomPanel {
 
             var publish = s.button(tr("salasasa.ui.publish_room"),
                     bx1, footer, btnW1, () -> c.command("publishRoom"));
-            publish.active = flag(state, "retryPublish") || host && everyoneBound && !locked;
+            boolean rulePublishable = !state.has("canPublishRule") || flag(state, "canPublishRule");
+            publish.active = flag(state, "retryPublish") || host && everyoneBound && rulePublishable && !locked;
             if (!everyoneBound && !flag(state, "retryPublish"))
                 publish.setTooltip(Tooltip.create(Component.literal(
                         tr("salasasa.ui.all_seated_players_must_sign_in_to_the_same_salasasa_service_before_publishing"))));
+            else if (!rulePublishable && !flag(state, "retryPublish"))
+                publish.setTooltip(Tooltip.create(Component.literal(
+                        str(state, "publishBlockedReason", "当前 Salasasa 服务端暂不支持公开此规则"))));
             s.button(tr("salasasa.ui.leave_seat"), bx2, footer, btnW2, s::leave);
             if (flag(state, "playing")) {
                 s.button(tr("salasasa.ui.joining_match"), bx3, footer, btnW3, () -> {}).active = false;
@@ -271,7 +275,7 @@ final class WaitingRoomPanel {
             b.setTooltip(Tooltip.create(Component.literal(tr("salasasa.profile.view", seat.name()))));
         } else {
             b.setTooltip(Tooltip.create(Component.literal(
-                    platform ? tr("salasasa.ui.this_seat_is_not_signed_in_to_salasasa") : "本地房间无法查看玩家资料")));
+                    platform ? tr("salasasa.ui.this_seat_is_not_signed_in_to_salasasa") : tr("salasasa.ui.local_no_profile"))));
         }
     }
 
@@ -279,7 +283,7 @@ final class WaitingRoomPanel {
         g.drawString(font, font.plainSubstrByWidth(caption, ruleX - x - 8), x + 1, y + 1, 0xfff1e6d6, false);
         g.drawString(font, tr("salasasa.ui.room_rules"), ruleX + 1, y + 1, 0xfff1e6d6, false);
         if (showSpeedLabel) {
-            g.drawString(font, "机器人出牌速度", speedLabelX, speedLabelY, 0xfff1e6d6, false);
+            g.drawString(font, tr("salasasa.ui.bot_speed"), speedLabelX, speedLabelY, 0xfff1e6d6, false);
         }
         for (var card : cards) {
             int cx = card.x(), cy = card.y(), cw = card.w(), ch = card.h();

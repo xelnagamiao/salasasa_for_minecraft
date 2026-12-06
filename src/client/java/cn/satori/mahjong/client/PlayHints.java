@@ -46,18 +46,19 @@ final class PlayHints {
 
     void indicators(List<Integer> physical, boolean sanma) {
         doraFaces.clear();
+        if (!doraEnabled) return;
         for (int tile : physical) {
-            tile =
-                    switch (tile) {
-                        case 105 -> 15;
-                        case 205 -> 25;
-                        case 305 -> 35;
-                        default -> tile;
-                    };
+            tile = PlayBoard.normal(tile);
             if (tile < 11 || tile > 47 || tile % 10 == 0) continue;
             int next = Riichi.doraFromIndicator(tile, sanma);
             if (next >= 11 && next <= 47) doraFaces.add(PlayBoard.face(next));
         }
+    }
+
+    int doraStyle(Tile tile) {
+        int face = tile.face();
+        if (!doraEnabled || face < 0 || face > 36 || tile.faceDownMeld() && tile.canPeek()) return NONE;
+        return doraFaces.contains(normalizedFace(face)) || red && face >= 34 ? DORA : NONE;
     }
 
     void discard(int seat, int index, boolean drawn) {
@@ -114,8 +115,7 @@ final class PlayHints {
         if (face < 0 || face == 37) return hint;
         if (grayEnabled && drawnDiscards.contains(tile.key())) hint |= GRAY;
         int normalized = normalizedFace(face);
-        if (!tile.key().startsWith("wall-") && doraEnabled && (doraFaces.contains(normalized) || red && face >= 34 && face <= 36))
-            hint |= DORA;
+        hint |= doraStyle(tile);
         boolean hand = tile.key().startsWith("hand-");
         if (tile.key().equals(hoveredTile)) hint |= POINTER;
         if (tenhouActive && seat == tenhouSeat && hand) {

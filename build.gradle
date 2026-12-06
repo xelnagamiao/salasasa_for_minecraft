@@ -219,6 +219,20 @@ sourceSets {
         runtimeClasspath += sourceSets.main.output + sourceSets.client.output + sourceSets.client.runtimeClasspath
     }
 }
+tasks.named('compileVerify1211Java', JavaCompile) {
+    source fileTree('src/testFixtures/java') {
+        include 'cn/satori/mahjong/HostedNativeFixture.java'
+        include 'cn/satori/mahjong/protocol/LocalTableSessionsFixture.java'
+        include 'cn/satori/mahjong/protocol/HostedTransportFixture.java'
+        include 'cn/satori/mahjong/protocol/HostedRenderFixture.java'
+    }
+}
+tasks.named('processVerify1211Resources', ProcessResources) {
+    from('src/gametest/resources') {
+        include 'cloud-view.json', 'electric-examples.json', 'table-stream-examples.json',
+                'sichuan-exchange.json', 'sichuan-examples.json'
+    }
+}
 def verify1211Jar = tasks.register('verify1211Jar', Jar) {
     archiveClassifier = 'verify1211-dev'
     from sourceSets.verify1211.output

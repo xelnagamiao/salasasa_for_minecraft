@@ -6,7 +6,27 @@ import java.util.List;
 
 /** Stable physical slots in platform draw order. The platform supplies the face separately. */
 public final class ProjectedWall {
-    public enum Replacement { PAIRED_TAIL, RINSHAN, SANMA_RINSHAN, FRONT }
+    public enum Replacement {
+        PAIRED_TAIL, RINSHAN, SANMA_RINSHAN, FRONT;
+
+        public static Replacement forRule(String roomRule, int players) {
+            return switch (roomRule) {
+                case "GB", "guobiao", "qingque", "hongque" -> PAIRED_TAIL;
+                case "riichi" -> players == 3 ? SANMA_RINSHAN : RINSHAN;
+                case "sichuan" -> FRONT;
+                default -> throw new IllegalArgumentException("Unsupported wall rule " + roomRule);
+            };
+        }
+
+        public int index(int size, int previousReplacements) {
+            return switch (this) {
+                case PAIRED_TAIL -> size - (previousReplacements % 2 == 0 && size > 1 ? 2 : 1);
+                case RINSHAN -> size - 1;
+                case SANMA_RINSHAN -> Math.max(0, size - (previousReplacements < 4 ? 1 : 11));
+                case FRONT -> 0;
+            };
+        }
+    }
 
     private final List<Integer> slots = new ArrayList<>(136);
     private Replacement rule = Replacement.FRONT;
@@ -37,9 +57,7 @@ public final class ProjectedWall {
         }
         int index = 0;
         if (replacement && rule != Replacement.FRONT) {
-            boolean takeSecondLast = rule == Replacement.PAIRED_TAIL && tailDraws % 2 == 0 && slots.size() > 1;
-            index = slots.size() - (takeSecondLast ? 2 : 1);
-            if (rule == Replacement.SANMA_RINSHAN && tailDraws >= 4) index = Math.max(0, slots.size() - 11);
+            index = rule.index(slots.size(), tailDraws);
             tailDraws++;
         }
         drawn = slots.remove(index);

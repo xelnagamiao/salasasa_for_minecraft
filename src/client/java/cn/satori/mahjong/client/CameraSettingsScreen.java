@@ -61,28 +61,28 @@ final class CameraSettingsScreen extends Screen implements TablePage {
                 value -> SeatedCamera.settings(SeatedCamera.settings().withYaw(value)));
         addRenderableWidget(
                 Button.builder(
-                                Component.literal("手牌视角: " + HandViewMode.current().label),
+                                Component.translatable("salasasa.camera.hand_view", HandViewMode.current().displayName()),
                                 b -> {
                                     HandViewMode.next();
-                                    b.setMessage(Component.literal("手牌视角: " + HandViewMode.current().label));
+                                    b.setMessage(Component.translatable("salasasa.camera.hand_view", HandViewMode.current().displayName()));
                                 })
                         .bounds(left + 10, 118, panelWidth - 20, 20)
                         .build());
         addRenderableWidget(
                 Button.builder(
-                                Component.literal("牌尺配色: " + HandViewMode.rackStyle().label),
+                                Component.translatable("salasasa.camera.rack_style", HandViewMode.rackStyle().displayName()),
                                 b -> {
                                     HandViewMode.nextRackStyle();
-                                    b.setMessage(Component.literal("牌尺配色: " + HandViewMode.rackStyle().label));
+                                    b.setMessage(Component.translatable("salasasa.camera.rack_style", HandViewMode.rackStyle().displayName()));
                                 })
                         .bounds(left + 10, 142, panelWidth - 20, 20)
                         .build());
         addRenderableWidget(
                 Button.builder(
-                                Component.literal("牌尺造型: " + HandViewMode.rackShape().label),
+                                Component.translatable("salasasa.camera.rack_shape", HandViewMode.rackShape().displayName()),
                                 b -> {
                                     HandViewMode.nextRackShape();
-                                    b.setMessage(Component.literal("牌尺造型: " + HandViewMode.rackShape().label));
+                                    b.setMessage(Component.translatable("salasasa.camera.rack_shape", HandViewMode.rackShape().displayName()));
                                 })
                         .bounds(left + 10, 166, panelWidth - 20, 20)
                         .build());

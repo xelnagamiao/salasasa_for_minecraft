@@ -298,6 +298,7 @@ final class LobbyLibrary {
       var packet = table.frame(round, step, table.playerSeat(round, viewer));
       var info = packet.getAsJsonObject("game_info");
       info.addProperty("show_moqie_hint", showDrawnDiscards);
+      info.addProperty("dora_tips", PlayPreferences.replayDoraHints());
       if (anonymous) {
         var players = info.getAsJsonArray("players_info");
         for (int i = 0; i < players.size(); i++)

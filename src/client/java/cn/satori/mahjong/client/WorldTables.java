@@ -24,7 +24,10 @@ final class WorldTables {
         }
     }
 
+    private record Highlight(UUID id, long started) {}
+
     private final Map<ClientTables.Address, Table> tables = new HashMap<>();
+    private final Map<ClientTables.Address, Highlight> highlights = new HashMap<>();
     private LongSupplier clock = System::nanoTime;
 
     void clock(LongSupplier clock) {
@@ -34,20 +37,33 @@ final class WorldTables {
     }
 
     void accept(HostedPackets.State packet, JsonObject json) {
-        if (!"table_view".equals(json.get("kind").getAsString())) return;
         var address = new ClientTables.Address(packet.dimension(), packet.pos());
-        if (json.get("view").isJsonNull()) {
-            tables.remove(address);
-            return;
-        }
         UUID id = UUID.fromString(json.get("table_id").getAsString());
-        var previous = tables.get(address);
-        var feed =
-                previous != null && previous.id.equals(id)
-                        ? previous.feed
-                        : new TableRenderFeed(clock);
-        feed.accept(json);
-        tables.put(address, new Table(id, feed));
+        switch (json.get("kind").getAsString()) {
+            case "highlight" -> {
+                long now = System.nanoTime();
+                highlights
+                        .entrySet()
+                        .removeIf(e -> now - e.getValue().started >= TableHighlight.DURATION);
+                highlights.put(address, new Highlight(id, now));
+                var mc = net.minecraft.client.Minecraft.getInstance();
+                if (mc.screen instanceof ControlScreen) mc.setScreen(null);
+            }
+            case "table_view" -> {
+                if (json.get("view").isJsonNull()) {
+                    tables.remove(address);
+                    return;
+                }
+                var previous = tables.get(address);
+                var feed =
+                        previous != null && previous.id.equals(id)
+                                ? previous.feed
+                                : new TableRenderFeed(clock);
+                feed.accept(json);
+                tables.put(address, new Table(id, feed));
+            }
+            default -> throw new IllegalArgumentException("unknown_world_table_packet");
+        }
     }
 
     Table forTable(TableBlockEntity block) {
@@ -63,7 +79,18 @@ final class WorldTables {
                 : null;
     }
 
+    boolean highlighted(TableBlockEntity block) {
+        if (block.getLevel() == null) return false;
+        var address = new ClientTables.Address(block.getLevel().dimension(), block.getBlockPos());
+        var value = highlights.get(address);
+        if (value == null || !value.id.equals(block.cloudTableId())) return false;
+        long elapsed = System.nanoTime() - value.started;
+        if (elapsed >= TableHighlight.DURATION) highlights.remove(address);
+        return TableHighlight.visible(elapsed);
+    }
+
     void clear() {
         tables.clear();
+        highlights.clear();
     }
 }

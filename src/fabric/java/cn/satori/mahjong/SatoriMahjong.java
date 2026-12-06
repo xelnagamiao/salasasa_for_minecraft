@@ -73,6 +73,20 @@ public final class SatoriMahjong implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            var pos = hit.getBlockPos();
+            if (!(player instanceof ServerPlayer serverPlayer) || !player.isShiftKeyDown()
+                    || hand != net.minecraft.world.InteractionHand.MAIN_HAND
+                    || player.isSpectator() || !serverPlayer.canInteractWithBlock(pos, 0))
+                return net.minecraft.world.InteractionResult.PASS;
+            var state = level.getBlockState(pos);
+            if (state.getBlock() instanceof TableBlock table && table.isSatori()
+                    && HostedServer.get(serverPlayer.server).openControl(serverPlayer, TableBlock.center(pos, state)))
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            if (state.getBlock() instanceof ChairBlock chair && chair.openBotMenu(serverPlayer, pos))
+                return net.minecraft.world.InteractionResult.SUCCESS;
+            return net.minecraft.world.InteractionResult.PASS;
+        });
         net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents.SERVER_STOPPED.register(
                 server -> {
                     TableSession.stop(server);

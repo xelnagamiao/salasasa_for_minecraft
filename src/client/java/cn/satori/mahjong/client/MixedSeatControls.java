@@ -44,12 +44,18 @@ final class MixedSeatControls {
                 var s = e.getAsJsonObject();
                 if (s.has("uuid") && !s.has("platformId")) everyone = false;
             }
+        boolean rulePublishable = !c.seat.has("canPublishRule") || flag(c.seat, "canPublishRule");
         publish.active =
                 flag(c.seat, "retryPublish") || host
                                 && created
                                 && everyone
+                                && rulePublishable
                                 && !flag(c.seat, "publishing")
                                 && !flag(c.seat, "playing");
+        if (!rulePublishable && !flag(c.seat, "retryPublish")) {
+            publish.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+                    Component.literal(str(c.seat, "publishBlockedReason", "当前 Salasasa 服务端暂不支持公开此规则"))));
+        }
     }
 
 

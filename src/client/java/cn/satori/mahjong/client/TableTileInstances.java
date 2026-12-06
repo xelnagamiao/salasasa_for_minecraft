@@ -101,6 +101,7 @@ final class TableTileInstances implements AutoCloseable {
             #version 330 core
             uniform sampler2D Sampler0;
             uniform sampler2D Sampler1;
+            uniform float DoraElapsed;
 
             in vec4 vertexColor;
             in vec2 texCoord;
@@ -124,6 +125,14 @@ final class TableTileInstances implements AutoCloseable {
             }
             float satoriCornerVisibility(vec4 corners, vec2 uv) {
                 return mix(mix(corners.x, corners.y, uv.x), mix(corners.z, corners.w, uv.x), uv.y);
+            }
+            // Salasasa Unity's DoraSheenCommon profile and 88% face bounds.
+            float doraStripe(vec2 uv) {
+                vec2 face = 0.5 + (vec2(uv.x, 1.0 - uv.y) - 0.5) / 0.88;
+                if (any(lessThan(face, vec2(0.0))) || any(greaterThan(face, vec2(1.0)))) return 0.0;
+                float center = 1.35 - DoraElapsed * 4.18;
+                float distance = abs(face.y - 1.299 * face.x - center) / 0.181;
+                return 1.635 * exp2(-1.442695 * pow(min(distance, 10.0), 2.9));
             }
             vec3 satoriStudioEnvironment(vec3 reflected, vec3 ceiling, float roughness) {
                 float sourceVariance = 0.060;
@@ -178,7 +187,8 @@ final class TableTileInstances implements AutoCloseable {
                         studioUp, printedSurface, surface, visibility);
                 vec3 rgb = satoriLinearToSrgb(lit);
                 if ((tileHint & 1) != 0) rgb = mix(rgb, vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), 0.8) * 0.68;
-                if ((tileHint & 2) != 0) rgb = mix(rgb, vec3(1.0, 0.76, 0.30), 0.25);
+                if ((tileHint & 2) != 0 && printedSurface > 0.98)
+                    rgb = min(rgb + vec3(doraStripe(texCoord)), vec3(1.0));
                 if ((tileHint & 8) != 0) rgb = mix(rgb, vec3(0.25, 0.77, 1.0), 0.18);
                 if ((tileHint & 4) != 0) rgb = mix(rgb, vec3(0.25, 0.77, 1.0), 0.48);
                 if ((tileHint & 16) != 0) rgb = mix(rgb, vec3(1.0, 0.18, 0.18), 0.55);
@@ -235,6 +245,7 @@ final class TableTileInstances implements AutoCloseable {
     private final int uModelView;
     private final int uProj;
     private final int uColorMod;
+    private final int uDoraElapsed;
     private final int uboInstances;
     private final int uboVisibility;
     private final List<Mesh> meshes;
@@ -248,6 +259,7 @@ final class TableTileInstances implements AutoCloseable {
         uModelView = GL20.glGetUniformLocation(program, "ModelViewMat");
         uProj = GL20.glGetUniformLocation(program, "ProjMat");
         uColorMod = GL20.glGetUniformLocation(program, "ColorModulator");
+        uDoraElapsed = GL20.glGetUniformLocation(program, "DoraElapsed");
         int uSampler0 = GL20.glGetUniformLocation(program, "Sampler0");
         int uSampler1 = GL20.glGetUniformLocation(program, "Sampler1");
         int blkInstances = GL31.glGetUniformBlockIndex(program, "TileInstances");
@@ -422,6 +434,7 @@ final class TableTileInstances implements AutoCloseable {
         GL20.glUniformMatrix4fv(uProj, false, matBuf);
         float[] col = RenderSystem.getShaderColor();
         GL20.glUniform4f(uColorMod, col[0], col[1], col[2], col[3]);
+        GL20.glUniform1f(uDoraElapsed, Math.floorMod(System.nanoTime(), 2_060_000_000L) / 1_000_000_000f);
 
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 0, uboInstances);
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 1, uboVisibility);

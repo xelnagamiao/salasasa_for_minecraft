@@ -89,8 +89,12 @@ public final class TableSeatEntity extends Entity {
     @Override
     protected void removePassenger(Entity passenger) {
         super.removePassenger(passenger);
-        if (level() instanceof ServerLevel serverLevel)
-            if (serverLevel.getBlockEntity(center()) instanceof TableBlockEntity table) table.session.refresh();
+        if (level() instanceof ServerLevel serverLevel
+                && serverLevel.getBlockEntity(center()) instanceof TableBlockEntity table) {
+            if (table.isSatoriTable()) {
+                HostedServer.get(serverLevel.getServer()).occupantsChanged(serverLevel.dimension(), center());
+            } else table.session.refresh();
+        }
     }
 
     @Override

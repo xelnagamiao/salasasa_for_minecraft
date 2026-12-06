@@ -5,44 +5,56 @@ import cn.satori.mahjong.protocol.TileGeometry;
 
 /** Client-side seated hand tile orientation modes, curated palettes, and 3 finalized 3D rack shapes. */
 public enum HandViewMode {
-    RACK_FACING("牌尺45°", -45f, true),
-    RACK_GENTLE("牌尺30°", -30f, true),
-    RACK_STEEP("牌尺62°", -62f, true),
-    FLAT("平放手牌", -86f, false),
-    STANDARD("标准立牌", 0f, false);
+    RACK_FACING("salasasa.view.rack45", -45f, true),
+    RACK_GENTLE("salasasa.view.rack30", -30f, true),
+    RACK_STEEP("salasasa.view.rack62", -62f, true),
+    FLAT("salasasa.view.flat", -86f, false),
+    STANDARD("salasasa.view.standard", 0f, false);
 
     public enum RackStyle {
-        LAVENDER("紫藤星梦", "rack_lavender", "rack_snow", "rack_silver"),
-        SKY("晴空琉璃", "rack_sky", "rack_snow", "rack_softgold"),
-        CYAN("碧青流光", "rack_cyan", "rack_snow", "rack_cyangem"),
-        LACQUER("樱红漆艺", "red", "ivory", "brass"),
-        OBSIDIAN("黑曜鎏金", "rack_obsidian", "brass", "rack_amberred"),
-        STARLIGHT("星夜深蓝", "rack_navy", "rack_silver", "rack_softgold"),
-        CRIMSON_NIGHT("暗夜绯红", "rack_charcoal", "rack_crimson", "rack_silver");
+        LAVENDER("salasasa.rack.style.lavender", "rack_lavender", "rack_snow", "rack_silver"),
+        SKY("salasasa.rack.style.sky", "rack_sky", "rack_snow", "rack_softgold"),
+        CYAN("salasasa.rack.style.cyan", "rack_cyan", "rack_snow", "rack_cyangem"),
+        LACQUER("salasasa.rack.style.lacquer", "red", "ivory", "brass"),
+        OBSIDIAN("salasasa.rack.style.obsidian", "rack_obsidian", "brass", "rack_amberred"),
+        STARLIGHT("salasasa.rack.style.starlight", "rack_navy", "rack_silver", "rack_softgold"),
+        CRIMSON_NIGHT("salasasa.rack.style.crimson", "rack_charcoal", "rack_crimson", "rack_silver");
 
-        public final String label;
+        public final String labelKey;
         public final String bodyMat;
         public final String trimMat;
         public final String gemMat;
 
-        RackStyle(String label, String bodyMat, String trimMat, String gemMat) {
-            this.label = label;
+        RackStyle(String labelKey, String bodyMat, String trimMat, String gemMat) {
+            this.labelKey = labelKey;
             this.bodyMat = bodyMat;
             this.trimMat = trimMat;
             this.gemMat = gemMat;
         }
+
+        public String displayName() {
+            return net.minecraft.client.resources.language.I18n.get(labelKey);
+        }
     }
 
     public enum RackShape {
-        CLASSIC("原版"),
-        MINIMAL("极简"),
-        TORII("和风鸟居");
+        CLASSIC("salasasa.rack.shape.classic"),
+        MINIMAL("salasasa.rack.shape.minimal"),
+        TORII("salasasa.rack.shape.torii");
 
-        public final String label;
+        public final String labelKey;
 
-        RackShape(String label) {
-            this.label = label;
+        RackShape(String labelKey) {
+            this.labelKey = labelKey;
         }
+
+        public String displayName() {
+            return net.minecraft.client.resources.language.I18n.get(labelKey);
+        }
+    }
+
+    public String displayName() {
+        return net.minecraft.client.resources.language.I18n.get(label);
     }
 
     public static final float RACK_LIFT = 0.012f;

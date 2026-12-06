@@ -278,6 +278,49 @@ class LocalRoundParityTest {
     }
 
     @Test
+    void guobiaoDrawPublishesOnlyWaitingHandsWithoutScoreTransfers() {
+        var game = table("beginner", obj("use_flowers", false));
+        var closed = List.of(11, 12, 13, 21, 22, 23, 31, 32, 33, 41, 41, 41, 45);
+        for (var player : game.seats) {
+            player.hand.clear();
+            player.hand.addAll(closed);
+        }
+        game.seats.get(1).wrongWin = true;
+        game.seats.get(2).hand.removeLast();
+        game.drawEnd("liuju");
+        var draw = game.settlements.getLast().getAsJsonObject("show_result_info");
+        assertEquals(java.util.Set.of("0", "3"), draw.getAsJsonObject("tenpai_hands").keySet());
+        assertEquals(List.of(45), ints(draw.getAsJsonObject("tenpai_tiles").getAsJsonArray("0")));
+        assertTrue(draw.getAsJsonObject("score_changes").asMap().values().stream().allMatch(v -> v.getAsInt() == 0));
+    }
+
+    @Test
+    void sichuanDrawPreservesFocusAndRealFinalCheckWithNoEmptyTail() {
+        var game = table("sichuan", obj("blood_battle", false));
+        assertTrue(flag(game.config, "blood_battle", false));
+        var closed = List.of(11, 12, 13, 14, 15, 16, 21, 22, 23, 24, 25, 26, 27);
+        for (var player : game.seats) {
+            player.hand.clear();
+            player.hand.addAll(closed);
+            player.missing = 3;
+        }
+        game.drawEnd("liuju");
+        var stages = game.settlements.stream().map(packet -> packet.getAsJsonObject("show_result_info")).toList();
+        assertEquals(5, stages.size());
+        assertEquals("reveal_hu", str(stages.getFirst(), "liuju_step", ""));
+        assertEquals(4, stages.getFirst().getAsJsonObject("liuju_hu_hands").size());
+        var checks = stages.subList(1, stages.size());
+        assertEquals(4, checks.size());
+        for (int seat = 0; seat < 4; seat++) {
+            var check = checks.get(seat);
+            assertEquals("chajiao", str(check, "liuju_step", ""));
+            assertEquals(seat, num(check, "hepai_player_index", -1));
+            assertEquals(closed, ints(check.getAsJsonObject("liuju_hands").getAsJsonArray(Integer.toString(seat))));
+            assertEquals(seat == 3, flag(check, "liuju_status_final", false));
+        }
+    }
+
+    @Test
     void bloodBattleDefersPaymentsAndConcealsAnotherSeatsWinningDraw() {
         var game = table("sichuan", obj("blood_battle", true));
         var winner = game.seats.getFirst();
@@ -305,11 +348,21 @@ class LocalRoundParityTest {
                     str(e, "player", "").equals(winner.id.toString()) ? 19 : 0,
                     num(r, "hepai_tile", 0));
         }
-        game.settleDeferred();
+        var privateWinner = game.snapshot(winner).getAsJsonObject("game_info")
+                .getAsJsonArray("players_info").get(0).getAsJsonObject();
+        var publicWinner = game.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject();
+        assertEquals(19, num(privateWinner, "blood_hu_tile", -1));
+        assertEquals(0, num(publicWinner, "blood_hu_tile", -1));
+        assertEquals(13, privateWinner.getAsJsonArray("hand_tiles").size());
+        game.settleDeferred(true);
+        var reveal = game.settlements.stream().map(result -> result.getAsJsonObject("show_result_info"))
+                .filter(result -> str(result, "liuju_step", "").equals("reveal_hu")).findFirst().orElseThrow();
+        assertEquals(4, reveal.getAsJsonObject("liuju_hu_hands").size());
+        assertFalse(game.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject().has("blood_hu_tile"));
         int paid = winner.score;
         assertTrue(paid > 0);
         assertEquals(0, game.seats.stream().mapToInt(s -> s.score).sum());
-        game.settleDeferred();
+        game.settleDeferred(true);
         assertEquals(paid, winner.score);
     }
 
@@ -330,7 +383,7 @@ class LocalRoundParityTest {
             assertEquals(0,game.seats.stream().mapToInt(p->p.score).sum());
             assertEquals(1,game.settlements.stream().map(j->j.getAsJsonObject("show_result_info"))
                     .filter(r->str(r,"liuju_step","").equals("settle_hu")).count());
-            game.connection(winner.id,true);game.end();game.settleDeferred();
+            game.connection(winner.id,true);game.end();game.settleDeferred(true);
             assertEquals(paid,winner.score);
             assertEquals(LocalMatch.Phase.FINISHED,game.phase);
         }

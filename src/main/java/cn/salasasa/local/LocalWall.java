@@ -1,18 +1,20 @@
 package cn.salasasa.local;
 
 import java.util.*;
+import cn.salasasa.platform.ProjectedWall.Replacement;
 
 final class LocalWall {
     final List<Integer> tiles = new ArrayList<>();
     final List<Integer> dora = new ArrayList<>(), ura = new ArrayList<>();
     private final boolean riichi, sichuan;
-    private boolean secondLast = true;
+    private final Replacement replacementRule;
     private int replacements;
     private int indicators = 1;
 
     LocalWall(String rule, boolean flowers, boolean red, TableRandom random) {
         riichi = rule.equals("riichi");
         sichuan = rule.equals("sichuan");
+        replacementRule = Replacement.forRule(rule, 4);
         for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
             for (int rank = 1; rank <= (suit == 4 ? 7 : 9); rank++)
                 tiles.addAll(Collections.nCopies(4, 10 * suit + rank));
@@ -36,12 +38,8 @@ final class LocalWall {
 
     int draw(boolean replacement) {
         if (remaining() <= 0) throw new IllegalStateException("Empty wall");
-        if (!replacement || sichuan) return tiles.removeFirst();
-        replacements++;
-        int index =
-                riichi || !secondLast || tiles.size() == 1 ? tiles.size() - 1 : tiles.size() - 2;
-        secondLast = !secondLast;
-        return tiles.remove(index);
+        if (!replacement || replacementRule == Replacement.FRONT) return tiles.removeFirst();
+        return tiles.remove(replacementRule.index(tiles.size(), replacements++));
     }
 
     int replacements() {

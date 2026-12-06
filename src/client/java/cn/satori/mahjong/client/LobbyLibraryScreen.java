@@ -206,7 +206,7 @@ final class LobbyLibraryScreen extends Screen {
     int h = compact ? 15 : 18;
     int step = h + 2;
     boolean expanded = !library.toolsCollapsed;
-    int expandedW = Math.min(width / 3, Math.max(58, java.util.stream.Stream.of("show_cuts", "open_hands", "hide_names")
+    int expandedW = Math.min(width / 3, Math.max(58, java.util.stream.Stream.of("show_cuts", "open_hands", "hide_names", "dora_hints")
         .mapToInt(k -> font.width(label(k))).max().orElse(0) + 14));
     int barWidth = expanded ? expandedW : (compact ? 18 : 22);
     var fold = button(Component.literal(expanded ? "‹" : "›"), 4, toolsY, barWidth, () -> {
@@ -216,11 +216,15 @@ final class LobbyLibraryScreen extends Screen {
     fold.setHeight(h);
     fold.setTooltip(Tooltip.create(label(expanded ? "collapse_tools" : "expand_tools")));
     int ty = toolsY + step;
-    replayTool("show_cuts", "切", library.showDrawnDiscards, ty, barWidth, h, expanded, () -> library.showDrawnDiscards = !library.showDrawnDiscards);
+    replayTool("show_cuts", net.minecraft.client.resources.language.I18n.get("salasasa.replay.short.show_cuts"), library.showDrawnDiscards, ty, barWidth, h, expanded, () -> library.showDrawnDiscards = !library.showDrawnDiscards);
     ty += step;
-    replayTool("open_hands", "明", library.openHands, ty, barWidth, h, expanded, () -> library.openHands = !library.openHands);
+    replayTool("open_hands", net.minecraft.client.resources.language.I18n.get("salasasa.replay.short.open_hands"), library.openHands, ty, barWidth, h, expanded, () -> library.openHands = !library.openHands);
     ty += step;
-    replayTool("hide_names", "匿", library.anonymous, ty, barWidth, h, expanded, () -> library.anonymous = !library.anonymous);
+    replayTool("hide_names", net.minecraft.client.resources.language.I18n.get("salasasa.replay.short.hide_names"), library.anonymous, ty, barWidth, h, expanded, () -> library.anonymous = !library.anonymous);
+    if (library.table.riichi()) {
+      replayTool("dora_hints", net.minecraft.client.resources.language.I18n.get("salasasa.replay.short.dora_hints"), PlayPreferences.replayDoraHints(), ty + step, barWidth, h,
+          expanded, PlayPreferences::toggleReplayDoraHints);
+    }
   }
 
   private void replayTool(String key, String shortGlyph, boolean enabled, int y, int w, int h, boolean expanded, Runnable toggle) {

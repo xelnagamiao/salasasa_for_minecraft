@@ -1,5 +1,6 @@
 package cn.satori.mahjong.client;
 
+import cn.salasasa.platform.ProjectedWall;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
@@ -24,7 +25,7 @@ import java.util.*;
  */
 final class WorldLocalBoards {
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
-                    int[] hover, Map<Integer, List<Integer>> reveals) {
+                    int[] hover, Map<Integer, List<Integer>> reveals, PlayHints hints) {
         Tile lightRevealedHand(Tile tile, int viewer) {
             if (!tile.key().startsWith("hand-") || tile.seat() == viewer || !reveals.containsKey(tile.seat())) return tile;
             var hand = reveals.get(tile.seat());
@@ -63,11 +64,13 @@ final class WorldLocalBoards {
     }
 
     static int hint(ResourceKey<Level> dimension, BlockPos pos, Tile tile) {
-        if (!tile.key().startsWith("world-hand-") || tile.face() == 37) return 0;
         var snapshot = TABLES.get(new Key(dimension, pos));
-        if (snapshot == null || !snapshot.casual) return 0;
+        if (snapshot == null) return 0;
+        int style = snapshot.hints.doraStyle(tile);
+        if (!snapshot.casual || !tile.key().startsWith("world-hand-") || tile.face() == 37) return style;
         int index = snapshot.hover[tile.seat()];
-        return index >= 0 && tile.key().equals("world-hand-" + tile.seat() + "-" + index) ? PlayHints.REMOTE_HOVER : 0;
+        return index >= 0 && tile.key().equals("world-hand-" + tile.seat() + "-" + index)
+                ? style | PlayHints.REMOTE_HOVER : style;
     }
 
     static void clearAll() {
@@ -81,7 +84,6 @@ final class WorldLocalBoards {
 
     private static Snapshot build(JsonObject j) {
         String rule = PlayBoard.text(j, "room_rule");
-        boolean guobiao = rule.equals("guobiao") || rule.equals("GB");
         boolean casual = PlayBoard.bool(j, "casual");
         int round = PlayBoard.number(j, "current_round", 1);
         int dealer = rule.equals("sichuan") ? Math.clamp(PlayBoard.number(j, "dealer_index", 0), 0, 3) : 0;
@@ -132,7 +134,7 @@ final class WorldLocalBoards {
                         i,
                         1,
                         drawn,
-                        false));
+                        PlayBoard.bool(p, "settlement_revealed")));
             }
             List<Integer> river = PlayBoard.ints(p, "discard_tiles");
             List<Boolean> sideways = new ArrayList<>();
@@ -164,8 +166,11 @@ final class WorldLocalBoards {
             for (int i = 0; i < flowers.size(); i++) {
                 list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));
             }
+            if (rule.equals("sichuan") && p.has("blood_hu_tile"))
+                list.add(SalasasaTableLayout.sichuanWinTile(seat, flowers.size(),
+                        PlayBoard.face(PlayBoard.number(p, "blood_hu_tile", 0)), PlayBoard.bool(p, "blood_hu_zimo")));
             if (stick) {
-                list.add(TableLayout.tile("world-stick-" + seat, seat, -2, 0, .31f, false, false));
+                list.add(TableLayout.riichiStick("world-stick-" + seat, seat));
             }
         }
         // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
@@ -173,19 +178,14 @@ final class WorldLocalBoards {
         int completedKans = 0;
         for (JsonObject p : players) {
             if (p == null) continue;
-            completedKans += PlayBoard.ints(p, "huapai_list").size();
+            if (!rule.equals("sichuan")) completedKans += PlayBoard.ints(p, "huapai_list").size();
             if (p.has("combination_mask")) {
                 for (JsonElement m : p.getAsJsonArray("combination_mask"))
                     if (m.getAsJsonArray().size() == 8) completedKans++;
             }
         }
-        var projected = new cn.salasasa.platform.ProjectedWall();
-        var replacementRule =
-                guobiao
-                        ? cn.salasasa.platform.ProjectedWall.Replacement.PAIRED_TAIL
-                        : rule.equals("riichi")
-                                ? cn.salasasa.platform.ProjectedWall.Replacement.RINSHAN
-                                : cn.salasasa.platform.ProjectedWall.Replacement.FRONT;
+        var projected = new ProjectedWall();
+        var replacementRule = ProjectedWall.Replacement.forRule(rule, j.getAsJsonArray("players_info").size());
         projected.restore(replacementRule, wallCount, PlayBoard.number(j, "replacement_draws", completedKans));
         for (int i : projected.frame(wallCount).remaining) {
             Tile t = TableLayout.wall(i, 0);
@@ -197,7 +197,7 @@ final class WorldLocalBoards {
         }
         TableCenter center = new TableCenter(
                 0,
-                guobiao ? "guobiao" : rule,
+                rule.equals("GB") ? "guobiao" : rule,
                 "",
                 round,
                 Math.floorMod(Math.max(0, round - 1) / 4, 4),
@@ -206,8 +206,11 @@ final class WorldLocalBoards {
                 honba,
                 sticks,
                 List.copyOf(centerSeats));
+        var hints = new PlayHints();
+        hints.snapshot(j);
+        hints.indicators(dora, j.getAsJsonArray("players_info").size() == 3);
         return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                PlayBoard.text(j, "gamestate_id"), casual, hover, Map.copyOf(reveals));
+                PlayBoard.text(j, "gamestate_id"), casual, hover, Map.copyOf(reveals), hints);
     }
 }

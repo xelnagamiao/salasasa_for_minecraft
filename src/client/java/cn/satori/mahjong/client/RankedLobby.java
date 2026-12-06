@@ -71,7 +71,7 @@ final class RankedLobby {
    * (e.g. "段位不足") when either queue_status, login rank, or a previous server rejection blocks it.
    */
   String lockReason(String key, JsonObject stat) {
-    if (!playable(key)) return "暂未开放";
+    if (!playable(key)) return net.minecraft.client.resources.language.I18n.get("salasasa.ranked.unavailable");
     if (key.equals(RankedQueues.DOUBLES)) return "";
     if (stat != null) {
       if ((stat.has("eligible") && !stat.get("eligible").getAsBoolean())
@@ -79,7 +79,7 @@ final class RankedLobby {
           || (stat.has("allow_join") && !stat.get("allow_join").getAsBoolean())
           || (stat.has("locked") && stat.get("locked").getAsBoolean())) {
         String reason = SalasasaClient.str(stat, "reason", SalasasaClient.str(stat, "lock_reason", ""));
-        return reason.isBlank() ? "段位不足" : reason;
+        return reason.isBlank() ? net.minecraft.client.resources.language.I18n.get("salasasa.ranked.low_rank") : reason;
       }
     }
     String cached = ineligible.get(key);
@@ -88,8 +88,8 @@ final class RankedLobby {
     if (required > 0) {
       int actual = playerGradeLevel(RankedQueues.ALL.get(key).ratingRule());
       boolean qualified = SalasasaClient.flag(loginInfo, "is_" + RankedQueues.ALL.get(key).tier() + "_qualified");
-      if (required == 10 && actual >= 17) return "中级场限六段及以下";
-      if (actual >= 0 && actual < required && !qualified) return "段位不足";
+      if (required == 10 && actual >= 17) return net.minecraft.client.resources.language.I18n.get("salasasa.ranked.mid_cap");
+      if (actual >= 0 && actual < required && !qualified) return net.minecraft.client.resources.language.I18n.get("salasasa.ranked.low_rank");
     }
     return "";
   }

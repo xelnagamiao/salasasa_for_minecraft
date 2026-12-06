@@ -9,13 +9,17 @@ import java.nio.file.*;
 /** Client-side gameplay preferences aligned with Open Mahjong Unity ConfigManager. */
 final class PlayPreferences {
     enum ClaimStyle {
-        MAJSOUL("雀魂式（选择具体的吃碰选项）"),
-        TENHOU("天凤式（点选卡牌进行吃碰）");
+        MAJSOUL("salasasa.pref.claim.majsoul"),
+        TENHOU("salasasa.pref.claim.tenhou");
 
-        final String label;
+        final String key;
 
-        ClaimStyle(String label) {
-            this.label = label;
+        ClaimStyle(String key) {
+            this.key = key;
+        }
+
+        String label() {
+            return net.minecraft.client.resources.language.I18n.get(key);
         }
 
         ClaimStyle next() {
@@ -24,17 +28,21 @@ final class PlayPreferences {
     }
 
     enum AuraStyle {
-        CHAMPAGNE_GOLD("香槟金（标准）", 0),
-        ICE_BLUE("冰蓝光点", 1),
-        AMBER_WISPS("琥珀细光", 2),
-        MINIMALIST_GLOW("暖白微光（极简）", 3);
+        CHAMPAGNE_GOLD("salasasa.pref.aura.champagne", 0),
+        ICE_BLUE("salasasa.pref.aura.ice_blue", 1),
+        AMBER_WISPS("salasasa.pref.aura.amber", 2),
+        MINIMALIST_GLOW("salasasa.pref.aura.minimal", 3);
 
-        final String label;
+        final String key;
         final int variantId;
 
-        AuraStyle(String label, int variantId) {
-            this.label = label;
+        AuraStyle(String key, int variantId) {
+            this.key = key;
             this.variantId = variantId;
+        }
+
+        String label() {
+            return net.minecraft.client.resources.language.I18n.get(key);
         }
 
         AuraStyle next() {
@@ -43,14 +51,18 @@ final class PlayPreferences {
     }
 
     enum MouseShortcut {
-        DOUBLE_CLICK("双击"),
-        RIGHT_CLICK("右键"),
-        NONE("无");
+        DOUBLE_CLICK("salasasa.pref.shortcut.double_click"),
+        RIGHT_CLICK("salasasa.pref.shortcut.right_click"),
+        NONE("salasasa.pref.shortcut.none");
 
-        final String label;
+        final String key;
 
-        MouseShortcut(String label) {
-            this.label = label;
+        MouseShortcut(String key) {
+            this.key = key;
+        }
+
+        String label() {
+            return net.minecraft.client.resources.language.I18n.get(key);
         }
 
         /** Unity MoqieShortcutMode order: 0 双击, 1 右键, 2 无. */
@@ -85,6 +97,7 @@ final class PlayPreferences {
     private static MouseShortcut moqieShortcut = MouseShortcut.DOUBLE_CLICK;
     private static MouseShortcut passShortcut = MouseShortcut.RIGHT_CLICK;
     private static boolean showGiveUpButton = false;
+    private static boolean replayDoraHints;
     private static boolean loaded;
 
     private PlayPreferences() {}
@@ -112,6 +125,7 @@ final class PlayPreferences {
                 if (o.has("show_give_up_button")) {
                     showGiveUpButton = o.get("show_give_up_button").getAsBoolean();
                 }
+                if (o.has("replay_dora_hints")) replayDoraHints = o.get("replay_dora_hints").getAsBoolean();
             } catch (Exception ignored) {}
         }
         ReactionTileAura.activeVariant = auraStyle.variantId;
@@ -126,6 +140,7 @@ final class PlayPreferences {
             o.addProperty("moqie_shortcut", moqieShortcut.name());
             o.addProperty("pass_shortcut", passShortcut.name());
             o.addProperty("show_give_up_button", showGiveUpButton);
+            o.addProperty("replay_dora_hints", replayDoraHints);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
     }
@@ -190,6 +205,17 @@ final class PlayPreferences {
     static void toggleShowGiveUpButton() {
         ensureLoaded();
         showGiveUpButton = !showGiveUpButton;
+        save();
+    }
+
+    static boolean replayDoraHints() {
+        ensureLoaded();
+        return replayDoraHints;
+    }
+
+    static void toggleReplayDoraHints() {
+        ensureLoaded();
+        replayDoraHints = !replayDoraHints;
         save();
     }
 }

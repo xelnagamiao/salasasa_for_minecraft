@@ -77,7 +77,7 @@ class DrawnHandTest {
     }
 
     @Test
-    void ownHandDiscardClosesTheGapAndInsertsTheDrawnDuplicateAfterLanding() {
+    void ownHandDiscardInsertsTheDrawnDuplicateWhileTheStandingTilesSettle() {
         JsonObject before = own(0, 4, 4, 34, 5);
         drawn(before, 0, 4);
         JsonObject after = own(4, 4, 34, 5);
@@ -91,15 +91,15 @@ class DrawnHandTest {
         assertEquals(hand(tiles(before), 0).getFirst().x(), river.x());
         assertEquals(hand(tiles(before), 0).getLast().x(), hand(first, 0).get(1).x());
         assertEquals(hand(first, 0), hand(transition.sample(140_000_000), 0));
-        var gap = hand(transition.sample(344_000_000), 0);
-        assertEquals(hand(first, 0).get(1).x(), gap.get(1).x());
-        assertEquals(hand(target, 0).get(0).x(), gap.get(0).x(), .00001);
-        assertEquals(hand(target, 0).get(2).x(), gap.get(2).x(), .00001);
-        var crossing = hand(transition.sample(500_000_000), 0);
+        var crossing = hand(transition.sample(430_000_000), 0);
+        assertTrue(crossing.get(1).x() < hand(first, 0).get(1).x());
+        assertTrue(crossing.get(1).x() > hand(target, 0).get(1).x());
+        assertEquals(hand(target, 0).get(0).x(), crossing.get(0).x(), .00001);
+        assertEquals(hand(target, 0).get(2).x(), crossing.get(2).x(), .00001);
         assertTrue(
                 crossing.get(1).y() - TileGeometry.HEIGHT * crossing.get(1).scale() / 2
                         > crossing.get(2).y() + TileGeometry.HEIGHT * crossing.get(2).scale() / 2,
-                "Drawn tile must cross above the standing hand, after the gap opens");
+                "Drawn tile must clear the standing tiles as it moves toward the gap");
         assertEquals(target, transition.sample(640_000_000));
         assertEquals(4, hand(target, 0).size());
         assertTrue(hand(target, 0).stream().noneMatch(t -> t.key().endsWith("-drawn")));

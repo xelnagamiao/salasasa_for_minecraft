@@ -187,25 +187,8 @@ public final class TableLayout {
         }
         if (p.has("riichi_accepted"))
             for (int seat = 0; seat < 4; seat++) {
-                if (p.getAsJsonArray("riichi_accepted").get(seat).getAsBoolean()) {
-                    Tile stick =
-                            tile(
-                                    "stick-" + seat,
-                                    seat,
-                                    -2,
-                                    0,
-                                    TableCenter.STICK_RADIUS,
-                                    false,
-                                    false);
-                    tiles.add(
-                            stick.pose(
-                                    stick.x(),
-                                    1.050f,
-                                    stick.z(),
-                                    stick.yaw(),
-                                    stick.pitch(),
-                                    stick.face()));
-                }
+                if (p.getAsJsonArray("riichi_accepted").get(seat).getAsBoolean())
+                    tiles.add(riichiStick("stick-" + seat, seat));
             }
         return List.copyOf(tiles);
     }
@@ -254,6 +237,15 @@ public final class TableLayout {
                 tile.yaw(),
                 90,
                 -1);
+    }
+
+    public static Tile riichiStick(String key, int seat) {
+        // Leave room for the score glyphs while keeping the stick inside the panel.
+        float belowScore = TableCenter.SCORE_RADIUS + 41 * TableCenter.UNIT;
+        var tile = tile(key, seat, -2, 0, belowScore, false, false);
+        // Rest the ivory body's bottom on the score surface.
+        float height = TableCenter.RIICHI_STICK_BASE_Y + TableCenter.RIICHI_STICK_HALF_MODEL_HEIGHT / 16;
+        return tile.pose(tile.x(), height, tile.z(), tile.yaw(), 0, -2);
     }
 
     public static Tile tile(

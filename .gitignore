@@ -1,7 +1,17 @@
-.work/
-.gradle/
-build/
-run/
+# Workspace-local instructions, archives, and temporary output
+/AGENTS.md
+/.agent/
+/LOCAL_PROTECTED/
+/.om_workspace/
+/.work/
+/captures/
+
+# Generated Gradle, IDE, Minecraft, and asset-tool output
+/.gradle/
+/build/
+/bin/
+/run/
+/tools/node_modules/
 __pycache__/
 .venv/
 *.pyc

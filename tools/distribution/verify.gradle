@@ -98,10 +98,10 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
         require(unlock.criteria.has_the_recipe == [trigger: 'minecraft:recipe_unlocked', conditions: [recipe: tableId]],
             'recipe-unlocked criterion references the wrong table')
         def tableRoot = 'cn/satori/mahjong/'
-        ['TableBlock', 'ChairBlock', 'client/AccountScreen', 'protocol/SatoriApi'].each { name ->
+        ['TableBlock', 'ChairBlock', 'client/AccountScreen', 'client/ControlScreen', 'protocol/SatoriApi'].each { name ->
             require(entries.contains(tableRoot + name + '.class'), "missing retained table or Satori account component ${name}")
         }
-        ['ControlBlock', 'client/ControlScreen', 'client/TableHighlightOutline'].each { name ->
+        ['ControlBlock'].each { name ->
             def prefix = tableRoot + name
             require(!entries.any { it == prefix + '.class' || it.startsWith(prefix + '$') },
                 "removed console class still packaged: ${name}")

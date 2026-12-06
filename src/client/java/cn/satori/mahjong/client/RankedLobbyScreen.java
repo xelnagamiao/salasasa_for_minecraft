@@ -33,12 +33,12 @@ final class RankedLobbyScreen extends Screen {
     left = (width - span) / 2;
     var help = addRenderableWidget(
         Button.builder(
-                Component.literal("? 说明").withColor(0xffffd479),
+                Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479),
                 b -> minecraft.setScreen(new MatchDescribeScreen(this, model.group)))
             .bounds(left + span - 42, 4, 42, 16)
             .build());
     help.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
-        Component.literal("查看场次规则、pt 结算与段位准入条件")));
+        Component.translatable("salasasa.ranked.help_tip")));
     var tabs = cn.salasasa.platform.RankedQueues.GROUPS;
     int tab = (span - (tabs.size() - 1) * 3) / tabs.size();
     for (int i = 0; i < tabs.size(); i++) {

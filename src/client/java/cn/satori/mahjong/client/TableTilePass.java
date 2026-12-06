@@ -24,7 +24,7 @@ import java.util.*;
 /** Frame-local presentation only. Shader packs finish the room before these depth-tested tiles. */
 public final class TableTilePass {
     private record Table(
-            BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center) {}
+            BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer) {}
 
     private static final Map<BlockPos, Table> TABLES = new LinkedHashMap<>();
     private static final SequencedMap<RenderType, ByteBufferBuilder> BUFFERS =
@@ -48,8 +48,8 @@ public final class TableTilePass {
     }
 
     static void collect(
-            BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center) {
-        TABLES.put(pos.immutable(), new Table(pos.immutable(), tiles, rotation, center));
+            BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer) {
+        TABLES.put(pos.immutable(), new Table(pos.immutable(), tiles, rotation, center, rackViewer));
     }
 
     public static void render() {
@@ -105,13 +105,8 @@ public final class TableTilePass {
                         new Vector3f(0, (1.003f + TileLighting.height()) / width, 0));
                 var mode = HandViewMode.current();
                 var salasasa = SalasasaClient.INSTANCE;
-                if (mode.hasRack
-                        && SeatedCamera.active()
-                        && !salasasa.spectator
-                        && salasasa.library.table == null
-                        && salasasa.board.active
-                        && table.pos.equals(salasasa.pos)) {
-                    int viewer = salasasa.board.viewer;
+                if (mode.hasRack && SeatedCamera.active() && table.rackViewer >= 0) {
+                    int viewer = table.rackViewer;
                     float angle = -viewer * (float) Math.PI / 2;
                     float cos = (float) Math.cos(angle);
                     float sin = (float) Math.sin(angle);
@@ -162,8 +157,8 @@ public final class TableTilePass {
                     pose.mulPose(TileGeometry.localTransform(tile));
                     instances.add(
                             tile, new Matrix4f(pose.last().pose()), lamp, up, voidTile, visibility,
-                            SalasasaClient.INSTANCE.board.active && table.pos.equals(SalasasaClient.INSTANCE.pos)
-                                    ? SalasasaClient.INSTANCE.board.presentation.style(tile)
+                            salasasa.board.active && table.pos.equals(salasasa.pos)
+                                    ? salasasa.board.presentation.style(tile)
                                     : WorldLocalBoards.hint(mc.level.dimension(), table.pos, tile));
                     pose.popPose();
                 }

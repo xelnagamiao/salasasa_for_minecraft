@@ -6,8 +6,10 @@ import net.minecraft.client.gui.GuiGraphics;
 
 /** Players join by sitting, then operate only their own readiness. */
 final class HostedLobbyScreen extends SatoriScreen {
+    private static final int SEAT_TOP = 60;
     private final net.minecraft.client.gui.components.Button[] seatButtons =
             new net.minecraft.client.gui.components.Button[4];
+    private net.minecraft.client.gui.components.Button accountSettings;
 
     HostedLobbyScreen(ClientController client) {
         super(client, "hosted.title");
@@ -84,12 +86,20 @@ final class HostedLobbyScreen extends SatoriScreen {
     }
 
     private int seatRowHeight() {
-        return Math.min(36, Math.max(16, (panelHeight - 102) / 4));
+        return Math.min(36, Math.max(16, (panelHeight - SEAT_TOP - 66) / 4));
     }
 
     @Override
     protected void build() {
         tableActions();
+        var gameTab = tr("hosted.game");
+        var accountTab = tr("control.title");
+        var gameWidth = Math.max(62, font.width(gameTab) + 16);
+        var accountWidth = Math.min(font.width(accountTab) + 16, panelWidth - gameWidth - 28);
+        button(gameTab, 12, 32, gameWidth, () -> false, () -> {});
+        accountSettings = button(
+                accountTab, 16 + gameWidth, 32, accountWidth, client.hosted::canManageAccount,
+                client.hosted::openAccountSettings);
         int row = seatRowHeight();
         for (int seat = 0; seat < 4; seat++) {
             final int position = seat;
@@ -101,7 +111,7 @@ final class HostedLobbyScreen extends SatoriScreen {
                                                     ? "hosted.remove_ai"
                                                     : "hosted.add_ai"),
                             panelWidth - 94,
-                            38 + seat * row,
+                            SEAT_TOP + seat * row,
                             82,
                             () ->
                                     preparing()
@@ -160,12 +170,14 @@ final class HostedLobbyScreen extends SatoriScreen {
                     }
                 });
         updateSeatButtons();
+        accountSettings.visible = client.hosted.canManageAccount();
     }
 
     @Override
     public void tick() {
         super.tick();
         updateSeatButtons();
+        accountSettings.visible = client.hosted.canManageAccount();
     }
 
     private void updateSeatButtons() {
@@ -175,11 +187,21 @@ final class HostedLobbyScreen extends SatoriScreen {
     }
 
     @Override
+    protected String statusMessage() {
+        var status = super.statusMessage();
+        return status.equals("control_required") ? "" : status;
+    }
+
+    @Override
     public void render(GuiGraphics g, int x, int y, float dt) {
         super.render(g, x, y, dt);
+        if (!client.hosted.configured()) {
+            fittedLabel(g, tr("hosted.config_help").getString(), 12, SEAT_TOP + 5, panelWidth - 24, 0xFFFFD78C);
+            return;
+        }
         var state = client.hosted.table();
         if (state == null) {
-            label(g, tr("hosted.config_help"), 12, 40, 0xFFFFD78C);
+            label(g, tr("hosted.connecting"), 12, SEAT_TOP + 5, 0xFFBED2D4);
             return;
         }
         int row = seatRowHeight();
@@ -200,7 +222,7 @@ final class HostedLobbyScreen extends SatoriScreen {
                                 + (member.get("connected").getAsBoolean()
                                         ? ""
                                         : " · " + tr("hosted.offline").getString());
-            fittedLabel(g, text, 12, 43 + seat * row, panelWidth - 116, 0xFFE7EBDE);
+            fittedLabel(g, text, 12, SEAT_TOP + 5 + seat * row, panelWidth - 116, 0xFFE7EBDE);
         }
         fittedLabel(g, phaseHelp().getString(), 12, panelHeight - 66, panelWidth - 24, 0xFFBED2D4);
     }

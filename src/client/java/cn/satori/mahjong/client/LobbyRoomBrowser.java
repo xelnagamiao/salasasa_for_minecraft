@@ -252,7 +252,7 @@ final class LobbyRoomBrowser {
             int capacity = Math.max(1, integer(room, "max_player", 4));
             visibleRooms.add(new RoomCard(innerLeft, cy, cardW, cardH, room, canPlay));
 
-            String joinText = running ? "对局中" : count >= capacity ? "已满员" : tr("salasasa.rooms.join");
+            String joinText = running ? tr("salasasa.rooms.in_game") : count >= capacity ? tr("salasasa.rooms.full") : tr("salasasa.rooms.join");
             int btnW = 50;
             var joinBtn = screen.widget(new ClippedButton(
                     innerLeft + cardW - btnW - 3, cy + 2, btnW, 16, Component.literal(joinText),
@@ -281,8 +281,8 @@ final class LobbyRoomBrowser {
                 () -> client.send(SalasasaProtocol.rooms()));
 
         int inputX = footLeft + refreshW + gap;
-        var idBox = screen.widget(new EditBox(font, inputX, footerY, inputW, 18, Component.literal("输入房间ID")));
-        idBox.setHint(Component.literal("输入房间ID"));
+        var idBox = screen.widget(new EditBox(font, inputX, footerY, inputW, 18, Component.translatable("salasasa.rooms.enter_id")));
+        idBox.setHint(Component.translatable("salasasa.rooms.enter_id"));
         idBox.setMaxLength(32);
         idBox.setValue(roomIdInput);
 
@@ -345,15 +345,15 @@ final class LobbyRoomBrowser {
         int innerW = listRight - innerLeft - 5;
         matchHeaderY = listY;
         String groupName = RankedLobbyScreen.label(model.group).getString();
-        matchSummaryText = groupName + "排位匹配  ·  已选 " + model.joined.size() + "/4 队列";
+        matchSummaryText = tr("salasasa.ranked.summary", groupName, model.joined.size());
 
         // Top-right prominent "? 说明", Refresh & Cancel All buttons in match header
-        int helpW = 42;
-        var helpBtn = screen.button("? 说明", innerLeft + innerW - helpW, matchHeaderY, helpW,
+        int helpW = Math.max(42, font.width(tr("salasasa.ranked.help_btn")) + 10);
+        var helpBtn = screen.button(tr("salasasa.ranked.help_btn"), innerLeft + innerW - helpW, matchHeaderY, helpW,
                 () -> client.mc.setScreen(new MatchDescribeScreen(screen, model.group)));
         helpBtn.setHeight(16);
-        helpBtn.setMessage(Component.literal("? 说明").withColor(0xffffd479));
-        helpBtn.setTooltip(Tooltip.create(Component.literal("查看场次规则、pt 结算与段位准入条件")));
+        helpBtn.setMessage(Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479));
+        helpBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.ranked.help_tip")));
         int refW = 38;
         int refX = innerLeft + innerW - helpW - refW - 3;
         var refBtn = screen.button(tr("salasasa.social.refresh"), refX, matchHeaderY, refW, model::poll);
@@ -416,7 +416,7 @@ final class LobbyRoomBrowser {
                 cardBtn.active = !model.committed && model.pending.isEmpty()
                         && (enrolled || (eligible && model.joined.size() < 4));
                 if (!eligible && !enrolled) {
-                    cardBtn.setTooltip(Tooltip.create(Component.literal(lockReason + " · 点击右上角「? 说明」查看准入条件")));
+                    cardBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.ranked.lock_tip", lockReason)));
                 }
             }
         }
@@ -732,8 +732,8 @@ final class LobbyRoomBrowser {
                             if (!un.isBlank()) return un;
                         }
                     }
-                    if (uid <= 10) return "机器人";
-                    return "玩家 " + uid;
+                    if (uid <= 10) return tr("salasasa.rooms.bot");
+                    return tr("salasasa.rooms.player_uid", uid);
                 }
             }
         }
@@ -743,18 +743,18 @@ final class LobbyRoomBrowser {
     private static String roomSeatStatus(JsonObject room, int seat) {
         if (room.has("player_list") && room.get("player_list").isJsonArray()) {
             var plist = room.getAsJsonArray("player_list");
-            if (seat >= plist.size() || plist.get(seat).getAsInt() < 0) return "空位";
+            if (seat >= plist.size() || plist.get(seat).getAsInt() < 0) return tr("salasasa.ui.empty_seat");
             int uid = plist.get(seat).getAsInt();
             int host = integer(room, "host_user_id", -1);
-            if (uid == host) return "房主";
+            if (uid == host) return tr("salasasa.rooms.host");
             if (room.has("ready_list") && room.get("ready_list").isJsonArray()) {
                 for (JsonElement el : room.getAsJsonArray("ready_list")) {
-                    if (el.isJsonPrimitive() && el.getAsInt() == uid) return "已准备";
+                    if (el.isJsonPrimitive() && el.getAsInt() == uid) return tr("salasasa.rooms.ready");
                 }
             }
-            return "未准备";
+            return tr("salasasa.rooms.not_ready");
         }
-        return "空位";
+        return tr("salasasa.ui.empty_seat");
     }
 
     private static int tierAccentColor(String key) {
@@ -791,14 +791,14 @@ final class LobbyRoomBrowser {
                 g.fill(x, y, x + w, y + 1, 0xff3f5e6e);
                 g.fill(x, y + h - 1, x + w, y + h, 0xff2b4352);
 
-                String title = str(r, "room_name", str(r, "room_id", "未命名房间"));
+                String title = str(r, "room_name", str(r, "room_id", tr("salasasa.rooms.unnamed")));
                 String rule = SalasasaScreen.ruleName(r);
                 int count = roomPlayerCount(r);
                 int cap = Math.max(1, integer(r, "max_player", 4));
                 boolean running = flag(r, "is_game_running");
                 boolean locked = flag(r, "has_password");
-                String status = (running ? "对局中" : count >= cap ? "满员" : "等待")
-                        + " · " + count + "/" + cap + " · " + (locked ? "有密码" : "公开");
+                String status = (running ? tr("salasasa.rooms.in_game") : count >= cap ? tr("salasasa.rooms.full") : tr("salasasa.rooms.waiting"))
+                        + " · " + count + "/" + cap + " · " + (locked ? tr("salasasa.rooms.locked") : tr("salasasa.rooms.public"));
 
                 int statusW = font.width(status);
                 int statusRight = x + w - 58;
@@ -815,12 +815,12 @@ final class LobbyRoomBrowser {
                     String seatName = roomSeatName(r, s);
                     String seatState = roomSeatStatus(r, s);
                     if (seatName.isEmpty()) {
-                        g.drawString(font, "空位", sx + 5, y + upperH + 6, 0xff6e848e, false);
+                        g.drawString(font, tr("salasasa.ui.empty_seat"), sx + 5, y + upperH + 6, 0xff6e848e, false);
                     } else {
                         int stW = font.width(seatState);
                         g.drawString(font, font.plainSubstrByWidth(seatName, Math.max(16, cellW - stW - 10)),
                                 sx + 5, y + upperH + 6, 0xffe4ede9, false);
-                        int stColor = "房主".equals(seatState) ? 0xffffc468 : "已准备".equals(seatState) ? 0xff8bd5dd : 0xff9fb0b5;
+                        int stColor = tr("salasasa.rooms.host").equals(seatState) ? 0xffffc468 : tr("salasasa.rooms.ready").equals(seatState) ? 0xff8bd5dd : 0xff9fb0b5;
                         g.drawString(font, seatState, sx + cellW - stW - 4, y + upperH + 6, stColor, false);
                     }
                 }
@@ -832,7 +832,7 @@ final class LobbyRoomBrowser {
         if (screen.c.lobbyTab == LobbyTab.MATCH) {
             var model = screen.c.ranked;
             String timer = model.elapsedText();
-            String headerLine = matchSummaryText + (timer.isEmpty() ? "" : "  ·  匹配中 " + timer);
+            String headerLine = matchSummaryText + (timer.isEmpty() ? "" : tr("salasasa.ranked.matching_time", timer));
             g.drawString(font, headerLine, listX + 6, matchHeaderY + 4, 0xffffd479, false);
             if (!visibleMatches.isEmpty()) {
                 g.enableScissor(listX + 1, viewportTop, listRight - 1, viewportBottom);
@@ -848,7 +848,7 @@ final class LobbyRoomBrowser {
                     g.fill(x + w - 1, y, x + w, y + h, border);
 
                     String name = RankedLobbyScreen.name(card.key).getString();
-                    String badge = card.enrolled ? "已加入" : unlocked ? "加入" : card.lockReason;
+                    String badge = card.enrolled ? tr("salasasa.ranked.joined") : unlocked ? tr("salasasa.ranked.join") : card.lockReason;
                     int bw = font.width(badge);
                     int titleColor = !unlocked ? 0xff7b8f99 : card.enrolled ? 0xffffd479 : 0xfff3f0e8;
                     g.drawString(font, font.plainSubstrByWidth(name, Math.max(24, w - bw - 14)),
@@ -859,10 +859,10 @@ final class LobbyRoomBrowser {
                     int waiting = integer(card.stat, "waiting", 0);
                     int playing = integer(card.stat, "playing", 0);
                     String counts = !card.playable
-                            ? "当前模组暂不支持此场次"
+                            ? tr("salasasa.ranked.unsupported")
                             : !unlocked
-                                ? ("等待 " + waiting + "  ·  " + card.lockReason)
-                                : ("等待 " + waiting + "  ·  对局 " + playing);
+                                ? tr("salasasa.ranked.waiting_lock", waiting, card.lockReason)
+                                : tr("salasasa.ranked.waiting_playing", waiting, playing);
                     g.drawString(font, counts, x + 7, y + 20, unlocked ? 0xffa7bfc9 : 0xff6a7d87, false);
                 }
                 g.disableScissor();
@@ -870,7 +870,7 @@ final class LobbyRoomBrowser {
             if (model.joined.isEmpty()) {
                 String hint = model.status != null && !model.status.getString().isBlank()
                         ? model.status.getString()
-                        : "点击上方场次卡片加入匹配（最多同时 4 个队列）";
+                        : tr("salasasa.ranked.footer_hint");
                 g.drawString(font, hint, listX + 6, matchSlotsY + 5, 0xff8ea7b2, false);
             }
         }

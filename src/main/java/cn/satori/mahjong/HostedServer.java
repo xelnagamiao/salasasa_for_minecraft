@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
+
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -27,8 +28,8 @@ public final class HostedServer implements AutoCloseable {
     }
 
     public static void tickIfPresent(MinecraftServer server) {
-        var value = INSTANCES.get(server);
-        if (value != null) value.tick();
+        var host = INSTANCES.get(server);
+        if (host != null) host.tick();
     }
 
     final MinecraftServer server;
@@ -43,6 +44,7 @@ public final class HostedServer implements AutoCloseable {
     private boolean accountBusy, closed;
     private String accountError = "";
     private long nextCheck;
+    private final AccountCredits credits;
 
     private HostedServer(MinecraftServer server) {
         this(server, new SatoriApi());
@@ -51,6 +53,13 @@ public final class HostedServer implements AutoCloseable {
     HostedServer(MinecraftServer server, SatoriApi api) {
         this.server = server;
         this.api = api;
+        credits =
+                new AccountCredits(
+                        api,
+                        server::execute,
+                        failure -> {
+                            if (SatoriApi.accountExpired(failure)) expire();
+                        });
         try {
             directory =
                     new HostedTableDirectory(
@@ -88,7 +97,8 @@ public final class HostedServer implements AutoCloseable {
             if (!config.username().isBlank())
                 account(
                         api.login(config.username(), config.password(), false),
-                        user -> loadKeys());
+                        user -> loadKeys(),
+                        ignored -> {});
         } catch (Exception error) {
             accountError = "invalid_account_config";
         }
@@ -102,7 +112,8 @@ public final class HostedServer implements AutoCloseable {
                     api.session(),
                     user -> {
                         if (user == null) expire();
-                    });
+                    },
+                    ignored -> {});
         }
         for (var table : List.copyOf(tables.values())) table.tick();
         releaseTick();
@@ -151,6 +162,11 @@ public final class HostedServer implements AutoCloseable {
             var bridge = tables.get(block.cloudTableId());
             if (bridge != null) bridge.occupantsChanged();
         }
+    }
+
+    private boolean hasActiveTables() {
+        return !releases.pending().isEmpty()
+                || tables.values().stream().anyMatch(HostedTableBridge::active);
     }
 
     private void releaseTick() {
@@ -221,6 +237,7 @@ public final class HostedServer implements AutoCloseable {
     }
 
     private void expire() {
+        credits.reset();
         api.forget();
         keys = List.of();
         accountError = "control_required";
@@ -232,7 +249,8 @@ public final class HostedServer implements AutoCloseable {
         tables.values().forEach(HostedTableBridge::forgetSessions);
     }
 
-    private <T> void account(CompletableFuture<T> request, Consumer<T> success) {
+    private <T> void account(
+            CompletableFuture<T> request, Consumer<T> success, Consumer<String> done) {
         accountBusy = true;
         request.whenComplete(
                 (result, error) ->
@@ -243,15 +261,72 @@ public final class HostedServer implements AutoCloseable {
                                     if (error == null) {
                                         accountError = "";
                                         success.accept(result);
+                                        done.accept(accountError);
                                     } else {
                                         accountError = SatoriApi.errorCode(error);
                                         if (SatoriApi.accountExpired(error)) expire();
+                                        done.accept(accountError);
                                     }
                                 }));
     }
 
     private void loadKeys() {
-        account(api.apiKeys(), value -> keys = value);
+        account(api.apiKeys(), value -> keys = value, ignored -> {});
+    }
+
+    boolean canManageAccount(ServerPlayer p, BlockPos pos) {
+        return (server.isSingleplayerOwner(p.getGameProfile())
+                        || p.hasPermissions(2))
+                && p.distanceToSqr(pos.getCenter()) <= 64
+                && p.level().hasChunkAt(pos)
+                && p.level().mayInteract(p, pos)
+                && p.level().getBlockEntity(pos) instanceof TableBlockEntity table
+                && table.isSatoriTable()
+                && TableBlock.complete(p.level(), pos);
+    }
+
+    boolean openControl(ServerPlayer p, BlockPos pos) {
+        if (!canManageAccount(p, pos)) return false;
+        controlState(p, pos, true, "");
+        return true;
+    }
+
+    private void controlState(ServerPlayer p, BlockPos pos, boolean open, String error) {
+        if (!canManageAccount(p, pos)) return;
+        if (authenticated() && !accountBusy) credits.refresh();
+        var json = new JsonObject();
+        json.addProperty("logged_in", authenticated());
+        json.addProperty("busy", accountBusy);
+        json.addProperty("username", config == null ? "" : config.username());
+        json.addProperty("name", api.user() == null ? "" : api.user().name());
+        json.addProperty("credits", authenticated() ? credits.value() : null);
+        json.addProperty("credits_error", authenticated() ? credits.error() : "");
+        json.addProperty("error", error.isEmpty() ? accountError : error);
+        json.addProperty(
+                "key_id",
+                config == null || config.keyId() == null ? "" : config.keyId().toString());
+        var list = new JsonArray();
+        for (var key : keys) {
+            var item = new JsonObject();
+            item.addProperty("id", key.id().toString());
+            item.addProperty("name", key.name());
+            item.addProperty("masked", key.masked());
+            item.addProperty("available", key.available());
+            list.add(item);
+        }
+        json.add("keys", list);
+        var matches = new JsonArray();
+        tables.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(
+                        entry -> {
+                            var row = entry.getValue().overview();
+                            if (row != null) matches.add(row);
+                        });
+        json.add("matches", matches);
+        SatoriMahjong.hostedState(
+                p,
+                new HostedPackets.State(p.level().dimension(), pos, true, open, json.toString()));
     }
 
     boolean allowsSeat(ServerPlayer p, TableBlockEntity block, int chair) {
@@ -278,8 +353,7 @@ public final class HostedServer implements AutoCloseable {
     }
 
     public void request(ServerPlayer p, HostedPackets.Request packet) {
-        if (packet.control()
-                || !p.level().dimension().equals(packet.dimension())
+        if (!p.level().dimension().equals(packet.dimension())
                 || !p.level().hasChunkAt(packet.pos())) return;
         JsonObject data;
         try {
@@ -287,17 +361,116 @@ public final class HostedServer implements AutoCloseable {
         } catch (RuntimeException e) {
             return;
         }
+        if (packet.control()) {
+            if (!canManageAccount(p, packet.pos())) {
+                p.displayClientMessage(Component.translatable("satori.control.denied"), true);
+                var denied = new JsonObject();
+                denied.addProperty("denied", true);
+                SatoriMahjong.hostedState(
+                        p,
+                        new HostedPackets.State(
+                                p.level().dimension(),
+                                packet.pos(),
+                                true,
+                                false,
+                                denied.toString()));
+                return;
+            }
+            control(p, packet.pos(), data);
+            return;
+        }
         if (!(p.getVehicle() instanceof TableSeatEntity seat)
                 || !seat.center().equals(packet.pos())
-                || !(p.level().getBlockEntity(packet.pos()) instanceof TableBlockEntity block))
+                || !(p.level().getBlockEntity(packet.pos()) instanceof TableBlockEntity block)
+                || !block.isSatoriTable())
             return;
         tables.computeIfAbsent(block.cloudTableId(), id -> new HostedTableBridge(this, block))
                 .request(p, data);
     }
 
+    private void control(ServerPlayer p, BlockPos pos, JsonObject data) {
+        try {
+            String kind = data.get("kind").getAsString();
+            if (kind.equals("open")) {
+                controlState(p, pos, true, "");
+                return;
+            }
+            if (kind.equals("refresh")) {
+                controlState(p, pos, false, "");
+                return;
+            }
+            if (kind.equals("highlight")) {
+                var table = tables.get(UUID.fromString(data.get("table_id").getAsString()));
+                controlState(
+                        p,
+                        pos,
+                        false,
+                        table != null && table.highlight(p) ? "" : "table_highlight_unavailable");
+                return;
+            }
+            if (accountBusy || config == null) {
+                controlState(p, pos, false, error());
+                return;
+            }
+            Consumer<String> done = error -> controlState(p, pos, false, error);
+            switch (kind) {
+                case "login" -> {
+                    if (authenticated() && hasActiveTables()) {
+                        done.accept("control_active_games");
+                        return;
+                    }
+                    String email = data.get("username").getAsString(),
+                            secret = data.get("password").getAsString();
+                    if (email.length() > 254 || secret.isEmpty() || secret.length() > 1024)
+                        throw new IllegalArgumentException();
+                    credits.reset();
+                    account(
+                            api.login(email, secret, false),
+                            user -> {
+                                try {
+                                    config.credentials(email, secret);
+                                } catch (Exception e) {
+                                    api.forget();
+                                    accountError = "account_config_error";
+                                    return;
+                                }
+                                loadKeys();
+                            },
+                            done);
+                }
+                case "keys" -> account(api.apiKeys(), value -> keys = value, done);
+                case "select" -> {
+                    if (!authenticated()) throw new IllegalArgumentException();
+                    String id = data.get("key_id").getAsString();
+                    UUID selected = id.isEmpty() ? null : UUID.fromString(id);
+                    if (selected != null
+                            && !keys.stream()
+                                    .anyMatch(k -> k.id().equals(selected) && k.available())) {
+                        done.accept("key_unavailable");
+                        return;
+                    }
+                    config.select(selected);
+                    done.accept("");
+                }
+                case "logout" -> {
+                    if (hasActiveTables()) {
+                        done.accept("control_active_games");
+                        return;
+                    }
+                    credits.reset();
+                    account(api.logout(), ignored -> expire(), done);
+                }
+                default -> done.accept("invalid_command");
+            }
+        } catch (Exception e) {
+            controlState(p, pos, false, "invalid_command");
+        }
+    }
+
     @Override
     public void close() {
         closed = true;
+        credits.reset();
         tables.clear();
         api.close();
     }

@@ -23,7 +23,7 @@ final class TableTransition {
             float arc,
             boolean overHand,
             boolean direct,
-            boolean tidy) {}
+            boolean insertion) {}
 
     private final List<Tile> target;
     private final List<Path> paths = new ArrayList<>();
@@ -63,6 +63,8 @@ final class TableTransition {
                         case "chi", "pon", "daiminkan", "ankan", "kakan" -> .72f;
                         case "reach", "reach_accepted", "buhua" -> .42f;
                         case "hora", "hu", "ryukyoku" -> .85f;
+                        case "sichuan_hu", "sichuan_flow_hu" -> .36f;
+                        case "settlement_reveal" -> .70f;
                         case "dora" -> .4f;
                         case "settle" -> .35f;
                         default -> 0;
@@ -134,18 +136,20 @@ final class TableTransition {
                             && origin.key().endsWith("-drawn")
                             && !next.key().endsWith("-drawn")
                             && cue.type.equals("dahai");
-            // Opponents (concealed face==37) use a clean horizontal merge (Unity-style) with no lift over the hand.
-            boolean liftInsert = insertDrawn && origin.face() != 37 && next.face() != 37;
+            // Filling the last slot only closes the gap to the drawn tile.
+            float rightmostGap = (TileGeometry.HAND_PITCH + TileGeometry.WIDTH * .5f) * next.scale();
+            boolean liftInsert = insertDrawn && distance > rightmostGap
+                    && origin.face() != 37 && next.face() != 37;
             if (handSurvivor && cue.type.equals("dahai"))
-                cue = new Cue("tidy", next.seat(), -1, cue.start + cue.duration, .20f);
+                cue = new Cue("tidy", next.seat(), -1, cue.start + cue.duration, .26f);
             if (insertDrawn)
                 cue =
                         new Cue(
                                 liftInsert ? "insert" : "tidy",
                                 next.seat(),
                                 -1,
-                                liftInsert ? cue.start + cue.duration : cue.start,
-                                liftInsert ? .26f : .20f);
+                                cue.start,
+                                liftInsert ? .48f : .24f);
             end = Math.max(end, cue.start + cue.duration);
             boolean direct = cue.type.equals("tsumo") || cue.type.equals("dahai");
             paths.add(
@@ -165,7 +169,7 @@ final class TableTransition {
                                     || next.key().startsWith("meld")
                                             && !next.key().equals(origin.key()),
                             direct,
-                            false));
+                            liftInsert));
         }
         for (Tile tile : before)
             if (!used.contains(tile.key()) && !oldKey(after, tile.key())) removed.add(tile);
@@ -188,6 +192,9 @@ final class TableTransition {
                     && (origin == null || origin.face() != tile.face())
                     && cue.type.equals("dora")) return cue;
             if (cue.actor != tile.seat() && cue.actor != -1) continue;
+            if (tile.key().startsWith("sichuan-win-") && cue.type.equals("sichuan_hu")
+                    || tile.key().startsWith("flower-") && cue.type.equals("sichuan_flow_hu"))
+                return new Cue(cue.type, cue.actor, cue.target, cue.start, .20f);
             if (tile.key().startsWith("river") && origin == null && cue.type.equals("dahai"))
                 return cue;
             if (tile.key().startsWith("flower") && origin == null && cue.type.equals("buhua"))
@@ -223,9 +230,8 @@ final class TableTransition {
         return t * t * (3 - 2 * t);
     }
 
-    private static float tidyEase(float t) {
-        t = Math.clamp(t, 0, 1);
-        return t == 1 ? 1 : 1 - (float) Math.pow(2, -10 * t);
+    private static float insertionLift(float raw) {
+        return ease(raw / .24f) * (1 - ease((raw - .72f) / .28f));
     }
 
     List<TableScene.Sound> sounds() {
@@ -251,7 +257,8 @@ final class TableTransition {
                         case "dahai" -> "tile.discard";
                         case "chi", "pon", "reach", "ryukyoku", "buhua", "hu" -> "call." + cue.type;
                         case "daiminkan", "ankan", "kakan" -> "call.kan";
-                        case "hora" -> "call." + (cue.actor == cue.target ? "tsumo" : "ron");
+                        case "hora", "sichuan_hu", "sichuan_flow_hu" ->
+                                "call." + (cue.actor == cue.target ? "tsumo" : "ron");
                         default -> "";
                     };
             if (!name.isEmpty()) {
@@ -347,7 +354,7 @@ final class TableTransition {
 
     boolean hasProtectedPresentation() {
         return cues.stream().anyMatch(cue -> switch (cue.type) {
-            case "buhua", "hu", "hora", "dora" -> true;
+            case "buhua", "hu", "hora", "sichuan_hu", "sichuan_flow_hu", "dora", "settlement_reveal" -> true;
             default -> false;
         });
     }
@@ -364,36 +371,7 @@ final class TableTransition {
         for (Path path : paths) {
             if (path.from.equals(path.to)) continue;
             if (time >= path.start + path.duration) continue;
-            float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
-            float t = path.direct ? raw : path.tidy ? tidyEase(raw) : ease(raw);
-            Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);
-            float travel = path.overHand ? ease((raw - .2f) / .6f) : t;
-            float y = a.y() + (b.y() - a.y()) * t + (float) Math.sin(raw * Math.PI) * path.arc;
-            if (path.overHand) {
-                float clearance = Math.max(1.34f, Math.max(a.y(), b.y()) + .20f);
-                y =
-                        raw < .2f
-                                ? a.y() + (clearance - a.y()) * ease(raw / .2f)
-                                : raw <= .8f
-                                        ? clearance
-                                        : clearance + (b.y() - clearance) * ease((raw - .8f) / .2f);
-            }
-            float yaw = a.yaw() + shortest(b.yaw() - a.yaw()) * t;
-            int face = raw < .45f && a.face() != b.face() ? a.face() : b.face();
-            if (b.faceDownMeld()) face = 37;
-            else if (b.key().startsWith("meld-") && b.face() == 37 && a.face() < 37) face = a.face();
-            moving.put(
-                    b.key(),
-                    b.pose(
-                                    a.x() + (b.x() - a.x()) * travel,
-                                    y,
-                                    a.z() + (b.z() - a.z()) * travel,
-                                    yaw,
-                                    a.pitch() + shortest(b.pitch() - a.pitch()) * t,
-                                    face)
-                            .scaled(a.scale() + (b.scale() - a.scale()) * t)
-                            .rolled(a.roll() + shortest(b.roll() - a.roll()) * t)
-                            .projected(TileViewTransform.blend(a.viewTransform(), b.viewTransform(), t)));
+            moving.put(path.to.key(), pose(path, time, viewTransform));
         }
         return moving;
     }
@@ -404,44 +382,35 @@ final class TableTransition {
         if (opening) return opening(time, viewTransform);
         if (exchange != null) return exchange.sample(time, viewTransform);
         List<Tile> frame = new ArrayList<>();
-        for (Path path : paths) {
-            float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
-            float t = path.direct ? raw : path.tidy ? tidyEase(raw) : ease(raw);
-            Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);
-            float travel = path.overHand ? ease((raw - .2f) / .6f) : t;
-            float y = a.y() + (b.y() - a.y()) * t + (float) Math.sin(raw * Math.PI) * path.arc;
-            if (path.overHand) {
-                float clearance = Math.max(1.34f, Math.max(a.y(), b.y()) + .20f);
-                y =
-                        raw < .2f
-                                ? a.y() + (clearance - a.y()) * ease(raw / .2f)
-                                : raw <= .8f
-                                        ? clearance
-                                        : clearance + (b.y() - clearance) * ease((raw - .8f) / .2f);
-            }
-            float yaw = a.yaw() + shortest(b.yaw() - a.yaw()) * t;
-            int face = raw < .45f && a.face() != b.face() ? a.face() : b.face();
-            // Salasasa's concealed masks keep the face texture out of the motion entirely.
-            // The original table's closed-kan animation retains its consumed tile.
-            if (b.faceDownMeld()) face = 37;
-            else if (b.key().startsWith("meld-") && b.face() == 37 && a.face() < 37) face = a.face();
-            frame.add(
-                    b.pose(
-                                    a.x() + (b.x() - a.x()) * travel,
-                                    y,
-                                    a.z() + (b.z() - a.z()) * travel,
-                                    yaw,
-                                    a.pitch() + shortest(b.pitch() - a.pitch()) * t,
-                                    face)
-                            .scaled(a.scale() + (b.scale() - a.scale()) * t)
-                            .rolled(a.roll() + shortest(b.roll() - a.roll()) * t)
-                            .projected(
-                                    TileViewTransform.blend(
-                                            a.viewTransform(), b.viewTransform(), t)));
-        }
+        for (Path path : paths) frame.add(pose(path, time, viewTransform));
         if (time < Math.min(.16f, duration / 2))
             frame.addAll(removed.stream().map(viewTransform).toList());
         return List.copyOf(frame);
+    }
+
+    private static Tile pose(Path path, float time, UnaryOperator<Tile> viewTransform) {
+        float raw = Math.clamp((time - path.start) / path.duration, 0, 1);
+        float progress = path.direct ? raw : ease(raw);
+        Tile a = viewTransform.apply(path.from), b = viewTransform.apply(path.to);
+        float travel = path.overHand ? ease((raw - .2f) / .6f) : progress;
+        float y = a.y() + (b.y() - a.y()) * progress + (float) Math.sin(raw * Math.PI) * path.arc;
+        if (path.insertion) {
+            travel = ease((raw - .14f) / .64f);
+            y += TileGeometry.HEIGHT * a.scale() * 1.05f * insertionLift(raw);
+        } else if (path.overHand) {
+            float clearance = Math.max(1.34f, Math.max(a.y(), b.y()) + .20f);
+            y = raw < .2f ? a.y() + (clearance - a.y()) * ease(raw / .2f)
+                    : raw <= .8f ? clearance : clearance + (b.y() - clearance) * ease((raw - .8f) / .2f);
+        }
+        float yaw = a.yaw() + shortest(b.yaw() - a.yaw()) * progress;
+        int face = raw < .45f && a.face() != b.face() ? a.face() : b.face();
+        if (b.faceDownMeld()) face = 37;
+        else if (b.key().startsWith("meld-") && b.face() == 37 && a.face() < 37) face = a.face();
+        return b.pose(a.x() + (b.x() - a.x()) * travel, y, a.z() + (b.z() - a.z()) * travel,
+                        yaw, a.pitch() + shortest(b.pitch() - a.pitch()) * progress, face)
+                .scaled(a.scale() + (b.scale() - a.scale()) * progress)
+                .rolled(a.roll() + shortest(b.roll() - a.roll()) * progress)
+                .projected(TileViewTransform.blend(a.viewTransform(), b.viewTransform(), progress));
     }
 
     private List<Tile> opening(float time, UnaryOperator<Tile> viewTransform) {

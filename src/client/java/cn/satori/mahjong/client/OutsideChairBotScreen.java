@@ -75,7 +75,7 @@ final class OutsideChairBotScreen extends Screen {
         if (!(state.getBlock() instanceof ChairBlock)) return null;
         BlockPos center = pos.relative(state.getValue(ChairBlock.FACING), 2);
         if (!(mc.level.getBlockEntity(center) instanceof TableBlockEntity table) || table.isSatoriTable()
-                || table.isOnlineProtected() || (table.roomLabel().isEmpty() && WorldLocalBoards.forTable(table) == null)) return null;
+                || table.isOnlineProtected() && WorldLocalBoards.forTable(table) == null) return null;
         int chair = TableSeating.direction(center, pos.getCenter());
         boolean hasBot = table.botTier(chair) != 0;
         boolean occupied = !mc.level.getEntitiesOfClass(TableSeatEntity.class, new AABB(pos).inflate(.25),

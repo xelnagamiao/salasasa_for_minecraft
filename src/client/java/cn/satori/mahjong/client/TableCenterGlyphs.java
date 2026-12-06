@@ -73,7 +73,7 @@ final class TableCenterGlyphs {
                 var font = net.minecraft.client.Minecraft.getInstance().font;
                 String s = String.valueOf(c);
                 pose.pushPose();
-                pose.translate(center * u, 1.056f, z * u);
+                pose.translate(center * u, TableCenter.GLYPH_Y, z * u);
                 pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(90f));
                 float scale = size * u / Math.max(1f, font.lineHeight);
                 pose.scale(scale, scale, scale);
@@ -98,25 +98,25 @@ final class TableCenterGlyphs {
             float u0 = index % COLUMNS * CELL / WIDTH,
                     v0 = index / COLUMNS * CELL / HEIGHT;
             float u1 = u0 + CELL / WIDTH, v1 = v0 + CELL / HEIGHT;
-            vertices.addVertex(matrix, (center - half) * u, 1.055f, (z + half) * u)
+            vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z + half) * u)
                     .setColor(color)
                     .setUv(u0, v1)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center + half) * u, 1.055f, (z + half) * u)
+            vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z + half) * u)
                     .setColor(color)
                     .setUv(u1, v1)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center + half) * u, 1.055f, (z - half) * u)
+            vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z - half) * u)
                     .setColor(color)
                     .setUv(u1, v0)
                     .setOverlay(OverlayTexture.NO_OVERLAY)
                     .setLight(LightTexture.FULL_BRIGHT)
                     .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center - half) * u, 1.055f, (z - half) * u)
+            vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z - half) * u)
                     .setColor(color)
                     .setUv(u0, v0)
                     .setOverlay(OverlayTexture.NO_OVERLAY)

@@ -1,5 +1,6 @@
 package cn.satori.mahjong;
 
+import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.SalasasaEnvironment;
 import cn.satori.mahjong.protocol.TableOrientation;
 
@@ -24,7 +25,53 @@ final class MixedTableRoom {
     private static final HttpClient HTTP =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
 
-    private record Account(int uid, String name, String lease, SalasasaEnvironment environment) {}
+    record Capabilities(
+            int protocol,
+            Set<String> createTypes,
+            Set<String> blockedSubRules,
+            Set<Integer> seatCounts) {
+        static Capabilities parse(JsonObject raw) {
+            if (raw == null) return null;
+            int protocol = raw.has("protocol") && raw.get("protocol").isJsonPrimitive()
+                    ? raw.get("protocol").getAsInt() : 0;
+            Set<String> types = new HashSet<>();
+            if (raw.has("create_types") && raw.get("create_types").isJsonArray()) {
+                for (JsonElement e : raw.getAsJsonArray("create_types"))
+                    if (e.isJsonPrimitive()) types.add(e.getAsString());
+            }
+            Set<String> blocked = new HashSet<>();
+            if (raw.has("blocked_sub_rules") && raw.get("blocked_sub_rules").isJsonArray()) {
+                for (JsonElement e : raw.getAsJsonArray("blocked_sub_rules"))
+                    if (e.isJsonPrimitive()) blocked.add(e.getAsString());
+            }
+            Set<Integer> counts = new HashSet<>();
+            if (raw.has("seat_counts") && raw.get("seat_counts").isJsonArray()) {
+                for (JsonElement e : raw.getAsJsonArray("seat_counts"))
+                    if (e.isJsonPrimitive()) counts.add(e.getAsInt());
+            }
+            return new Capabilities(protocol, Set.copyOf(types), Set.copyOf(blocked), Set.copyOf(counts));
+        }
+
+        boolean supports(JsonObject config, int seatCount) {
+            if (config == null || !seatCounts.contains(seatCount)) return false;
+            if (config.has("event_id") && !config.get("event_id").isJsonNull()) return false;
+            if (config.has("duplicate_key") && !config.get("duplicate_key").isJsonNull()
+                    && !config.get("duplicate_key").getAsString().isEmpty()) return false;
+            if (config.has("is_duplicate") && config.get("is_duplicate").isJsonPrimitive()
+                    && config.get("is_duplicate").getAsBoolean()) return false;
+            String type = text(config, "type");
+            if (type.isEmpty() || !createTypes.contains(type)) return false;
+            String subRule = text(config, "sub_rule");
+            return subRule.isEmpty() || !blockedSubRules.contains(subRule);
+        }
+    }
+
+    private record Account(
+            int uid,
+            String name,
+            String lease,
+            SalasasaEnvironment environment,
+            Capabilities capabilities) {}
 
     private record Handoff(SalasasaEnvironment environment, JsonObject body, Map<Integer, UUID> players) {}
 
@@ -81,6 +128,11 @@ final class MixedTableRoom {
         state.addProperty("publishing", publishing());
         state.addProperty("retryPublish", retryable());
         state.addProperty("bound", accounts.containsKey(viewer.getUUID()));
+        String publishBlockedReason = publishBlockedReason(live);
+        state.addProperty("canPublishRule", publishBlockedReason.isEmpty());
+        if (!publishBlockedReason.isEmpty()) {
+            state.addProperty("publishBlockedReason", publishBlockedReason);
+        }
         for (int i = 0; i < 4; i++) {
             JsonObject s = seats.get(i).getAsJsonObject();
             ServerPlayer p = live.get(i);
@@ -149,12 +201,92 @@ final class MixedTableRoom {
                         session.error(p, "该座位需要使用独立且匹配的账号");
                         return;
                     }
+                    Capabilities caps =
+                            reply.has("capabilities") && reply.get("capabilities").isJsonObject()
+                                    ? Capabilities.parse(reply.getAsJsonObject("capabilities"))
+                                    : null;
                     accounts.put(
                             id,
-                            new Account(uid, text(reply, "name"), text(reply, "lease"), issuer));
+                            new Account(uid, text(reply, "name"), text(reply, "lease"), issuer, caps));
                     session.send(p, "boundSeat", new JsonObject(), true);
                     session.broadcast();
                 });
+    }
+
+    static int seatCountOf(JsonObject config) {
+        if (config != null && config.has("max_player") && config.get("max_player").isJsonPrimitive()) {
+            return Math.clamp(config.get("max_player").getAsInt(), 2, 4);
+        }
+        return 4;
+    }
+
+    static JsonArray packSeats(
+            Map<Integer, String> logicalLeases, Map<Integer, Integer> logicalBots, int seatCount) {
+        List<JsonElement> raw = new ArrayList<>(4);
+        int occupied = 0;
+        for (int i = 0; i < 4; i++) {
+            String lease = logicalLeases.get(i);
+            Integer bot = logicalBots.get(i);
+            if (lease != null) {
+                raw.add(new JsonPrimitive(lease));
+                occupied++;
+            } else if (bot != null) {
+                var entry = new JsonObject();
+                entry.addProperty("bot", bot);
+                raw.add(entry);
+                occupied++;
+            } else {
+                raw.add(JsonNull.INSTANCE);
+            }
+        }
+        if (occupied > seatCount) {
+            throw new IllegalArgumentException("当前规则最多支持 " + seatCount + " 人，请先空出多余座位");
+        }
+        JsonArray out = new JsonArray();
+        if (seatCount == 4) {
+            raw.forEach(out::add);
+            return out;
+        }
+        boolean trailingEmpty = true;
+        for (int i = seatCount; i < 4; i++) {
+            if (!raw.get(i).isJsonNull()) {
+                trailingEmpty = false;
+                break;
+            }
+        }
+        if (trailingEmpty) {
+            for (int i = 0; i < seatCount; i++) out.add(raw.get(i));
+            return out;
+        }
+        for (JsonElement el : raw) {
+            if (!el.isJsonNull()) out.add(el);
+        }
+        while (out.size() < seatCount) out.add(JsonNull.INSTANCE);
+        return out;
+    }
+
+    private String publishBlockedReason(Map<Integer, ServerPlayer> live) {
+        if (!session.lobby.created() || session.host() == null) return "";
+        Account owner = accounts.get(session.host());
+        if (owner == null || owner.capabilities == null) return "";
+        JsonObject config;
+        try {
+            config = LobbyRules.tableConfig(session.preset(), session.options());
+        } catch (RuntimeException ex) {
+            return "当前牌桌规则暂不支持公开";
+        }
+        int seatCount = seatCountOf(config);
+        if (!owner.capabilities.supports(config, seatCount)) {
+            return "当前 Salasasa 服务端暂不支持公开此规则";
+        }
+        int occupied = 0;
+        for (int i = 0; i < 4; i++) {
+            if (live.get(i) != null || session.botKind(i) != null) occupied++;
+        }
+        if (occupied > seatCount) {
+            return "当前规则最多支持 " + seatCount + " 人，请先空出多余座位";
+        }
+        return "";
     }
 
     void publish(ServerPlayer p, JsonObject config) {
@@ -177,18 +309,27 @@ final class MixedTableRoom {
             session.error(p, "请所有在座真人登录同一个服务（含同一指定服务器）后再公开");
             return;
         }
-        JsonObject data = new JsonObject();
-        JsonArray seats = new JsonArray();
+        int seatCount = seatCountOf(config);
+        if (owner.capabilities != null && !owner.capabilities.supports(config, seatCount)) {
+            session.error(p, "当前 Salasasa 服务端暂不支持公开此规则");
+            return;
+        }
+        Map<Integer, String> logicalLeases = new HashMap<>();
+        Map<Integer, Integer> logicalBots = new HashMap<>();
         for (int i = 0; i < 4; i++) {
             ServerPlayer v = live.get(logical(i));
             Integer bot = session.botKind(logical(i));
-            if (v != null) seats.add(accounts.get(v.getUUID()).lease);
-            else if (bot != null) {
-                var entry = new JsonObject();
-                entry.addProperty("bot", bot);
-                seats.add(entry);
-            } else seats.add(JsonNull.INSTANCE);
+            if (v != null) logicalLeases.put(i, accounts.get(v.getUUID()).lease);
+            else if (bot != null) logicalBots.put(i, bot);
         }
+        JsonArray seats;
+        try {
+            seats = packSeats(logicalLeases, logicalBots, seatCount);
+        } catch (IllegalArgumentException invalid) {
+            session.error(p, invalid.getMessage());
+            return;
+        }
+        JsonObject data = new JsonObject();
         data.add("seats", seats);
         data.add("config", config);
         data.addProperty("owner", owner.lease);

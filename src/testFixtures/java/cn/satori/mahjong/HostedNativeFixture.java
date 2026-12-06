@@ -32,12 +32,17 @@ public final class HostedNativeFixture {
         level.getChunkAt(CENTER);
         level.setBlockAndUpdate(
                 CENTER, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
-        level.setBlockAndUpdate(CENTER, SatoriMahjong.table().defaultBlockState());
+        level.setBlockAndUpdate(CENTER, SatoriMahjong.SATORI_TABLE.defaultBlockState());
         TableAssembly.assemble(level, CENTER);
     }
 
     @SuppressWarnings("unchecked")
     public static void transport(MinecraftServer server, boolean clean) {
+        transport(server, clean, clean);
+    }
+
+    @SuppressWarnings("unchecked")
+    public static void transport(MinecraftServer server, boolean clean, boolean seedAccount) {
         try {
             HostedServer.stop(server);
             if (clean) {
@@ -46,9 +51,11 @@ public final class HostedNativeFixture {
                                 .resolve("data/satori-tables.json"));
                 var hostConfig = SatoriMahjong.configPath().resolve("satori-mahjong-control.json");
                 java.nio.file.Files.deleteIfExists(hostConfig);
-                var account = new ControlConfig(hostConfig);
-                account.credentials("shared@example.test", "synthetic-password");
-                account.select(java.util.UUID.fromString("00000000-0000-0000-0000-000000000010"));
+                if (seedAccount) {
+                    var account = new ControlConfig(hostConfig);
+                    account.credentials("shared@example.test", "synthetic-password");
+                    account.select(java.util.UUID.fromString("00000000-0000-0000-0000-000000000010"));
+                }
                 java.nio.file.Files.deleteIfExists(
                         SatoriMahjong.configPath().resolve("satori-table-releases.json"));
             }

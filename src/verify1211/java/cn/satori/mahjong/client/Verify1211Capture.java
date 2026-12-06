@@ -57,6 +57,12 @@ public final class Verify1211Capture implements ClientModInitializer {
     private final BlockPos dyedPos = new BlockPos(5, -60, 0);
     private boolean worldTriggered = false;
     private boolean failed = false;
+    private final boolean handPreview = Boolean.getBoolean("salasasa.verifyHandPreview");
+    private HandMotionPreview preview;
+    private DoraSweepCapture doraSweep;
+    private final boolean hostedVerification = Boolean.getBoolean("salasasa.verifySatoriHosted");
+    private SatoriHostedCapture hostedCapture;
+    private SettlementAndStickCapture settlementCapture;
 
     @Override
     public void onInitializeClient() {
@@ -134,6 +140,7 @@ public final class Verify1211Capture implements ClientModInitializer {
                     var server = mc.getSingleplayerServer();
                     server.execute(() -> {
                         ServerLevel level = server.overworld();
+                        if (hostedVerification) cn.satori.mahjong.HostedNativeFixture.transport(server, true, false);
                         level.setDayTime(6000L);
                         placeTable(level, tablePos, "");
                         placeTable(level, dyedPos, "red");
@@ -150,7 +157,31 @@ public final class Verify1211Capture implements ClientModInitializer {
                     }
                     mc.setScreen(null);
                     snap(mc, "01-world-tables-1211");
+                    if (hostedVerification) {
+                        hostedCapture = new SatoriHostedCapture(dyedPos);
+                        step = 207;
+                        break;
+                    }
                     waitTicks = 8;
+                    if (handPreview) {
+                        chairUse(mc, 1, true, true);
+                        waitTicks = 12;
+                        step = 200;
+                    } else step = 3;
+                }
+                case 200 -> {
+                    if (!(mc.screen instanceof OutsideChairBotScreen))
+                        throw new IllegalStateException("Shift-right-click with a held block did not open the unconfigured chair menu");
+                    snap(mc, "outside-bot-held-item");
+                    press(mc, "高性能罗伯特");
+                    waitTicks = 12;
+                    step = 201;
+                }
+                case 201 -> {
+                    var table = (TableBlockEntity) mc.level.getBlockEntity(tablePos);
+                    if (table.botTier(1) != 3 || mc.player.isPassenger())
+                        throw new IllegalStateException("Outside chair did not receive the selected bot");
+                    LOG.info("VERIFY_FRESH_CHAIR_WITH_ITEM_PASSED");
                     step = 3;
                 }
                 case 3 -> {
@@ -173,6 +204,27 @@ public final class Verify1211Capture implements ClientModInitializer {
                         waitTicks = 5;
                         return;
                     }
+                    if (Boolean.getBoolean("salasasa.verifySettlementAndSticks")) {
+                        snap(mc, "player-group");
+                        settlementCapture = new SettlementAndStickCapture(c);
+                        step = 208;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyDoraSweep")) {
+                        doraSweep = new DoraSweepCapture(c);
+                        step = 206;
+                        break;
+                    }
+                    if (handPreview) {
+                        c.userId = 1234;
+                        c.online = true;
+                        c.show(SalasasaClient.Page.ROOMS);
+                        if (!(mc.screen instanceof net.minecraft.client.gui.screens.AlertScreen))
+                            throw new IllegalStateException("Missing first remote lobby welcome");
+                        waitTicks = 3;
+                        step = 202;
+                        break;
+                    }
                     // Capture Seat Lobby (unauthenticated: disabled 进行远程网络游戏 + 设定本地游戏规则)
                     snap(mc, "01b-seat-lobby-1211");
                     // Show Login page with 指定服务器 selected
@@ -181,6 +233,59 @@ public final class Verify1211Capture implements ClientModInitializer {
                     c.openAccountPage(SalasasaClient.Page.LOGIN);
                     waitTicks = 8;
                     step = 45;
+                }
+                case 202 -> {
+                    snap(mc, "first-lobby-welcome");
+                    press(mc, net.minecraft.network.chat.Component.translatable("gui.ok").getString());
+                    var c = SalasasaClient.INSTANCE;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    if (!(mc.screen instanceof SalasasaScreen))
+                        throw new IllegalStateException("Remote lobby notice repeated during the same MC connection");
+                    c.openLeaveConfirm();
+                    waitTicks = 3;
+                    step = 203;
+                }
+                case 203 -> {
+                    snap(mc, "leave-online");
+                    var c = SalasasaClient.INSTANCE;
+                    c.online = false;
+                    c.openLeaveConfirm();
+                    waitTicks = 3;
+                    step = 204;
+                }
+                case 204 -> {
+                    snap(mc, "leave-local");
+                    press(mc, net.minecraft.network.chat.Component.translatable("gui.no").getString());
+                    preview = new HandMotionPreview();
+                    step = 205;
+                }
+                case 205 -> {
+                    if (preview.next(mc, this::snap)) {
+                        LOG.info("VERIFY_HAND_PREVIEW_PASSED");
+                        mc.stop();
+                        step = -1;
+                    }
+                }
+                case 206 -> {
+                    if (doraSweep.next(mc, this::snap)) {
+                        LOG.info("VERIFY_DORA_SWEEP_PASSED");
+                        mc.stop();
+                        step = -1;
+                    }
+                }
+                case 207 -> {
+                    if (hostedCapture.tick(mc, this::snap)) {
+                        LOG.info("VERIFY_SATORI_HOSTED_PASSED");
+                        mc.stop();
+                        step = -1;
+                    }
+                }
+                case 208 -> {
+                    if (settlementCapture.tick(mc, this::snap)) {
+                        LOG.info("VERIFY_SETTLEMENT_AND_STICKS_PASSED");
+                        mc.stop();
+                        step = -1;
+                    }
                 }
                 case 45 -> {
                     snap(mc, "01c-custom-server-login-1211");
@@ -898,7 +1003,7 @@ public final class Verify1211Capture implements ClientModInitializer {
         LOG.info("VERIFY_PRODUCTION_OPENINGS_PASSED queues={} perspectives={}", queues.size(), perspectives);
     }
 
-    private static JsonObject makeRiichiSnapshot() {
+    static JsonObject makeRiichiSnapshot() {
         var root = new JsonObject();
         root.addProperty("type", "gamestate/riichi/game_info");
         var game = new JsonObject();
@@ -942,6 +1047,10 @@ public final class Verify1211Capture implements ClientModInitializer {
     }
 
     private void chairUse(Minecraft mc, int chair, boolean sneaking) {
+        chairUse(mc, chair, sneaking, false);
+    }
+
+    private void chairUse(Minecraft mc, int chair, boolean sneaking, boolean holdBlock) {
         var server = mc.getSingleplayerServer();
         server.execute(() -> {
             var player = server.getPlayerList().getPlayers().getFirst();
@@ -952,7 +1061,11 @@ public final class Verify1211Capture implements ClientModInitializer {
             player.teleportTo(level, stand.x(), tablePos.getY() + 1, stand.z(), 0, 30);
             player.setShiftKeyDown(sneaking);
             var hit = new BlockHitResult(pos.getCenter(), direction, pos, false);
+            var previous = player.getMainHandItem();
+            if (holdBlock) player.setItemInHand(InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE));
             player.gameMode.useItemOn(player, level, player.getMainHandItem(), InteractionHand.MAIN_HAND, hit);
+            if (holdBlock) player.setItemInHand(InteractionHand.MAIN_HAND, previous);
             player.setShiftKeyDown(false);
         });
     }

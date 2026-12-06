@@ -37,6 +37,19 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
 
     private final HostedTransportFixture hosted;
     private final HostedRenderFixture render = new HostedRenderFixture();
+    private boolean sichuanMode;
+    private int sichuanActions;
+
+    private void setSichuanFrame(String path, String name, int version) throws IOException {
+        try (var stream = Objects.requireNonNull(getClass().getResourceAsStream(path))) {
+            var view = JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8)).getAsJsonObject();
+            if (name != null) view = view.getAsJsonObject(name);
+            view.addProperty("game_id", A.toString());
+            view.addProperty("view_version", version);
+            view.addProperty("cursor", A + ":0:" + version);
+            views.put(A, view);
+        }
+    }
 
     public static SatoriApi hostedApi() {
         return new SatoriApi(URI.create("http://127.0.0.1:18767"));
@@ -97,7 +110,10 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
 
     public void update(UUID game) {
         var old = views.get(game);
-        var next = old.deepCopy();
+        update(game, old, old.deepCopy());
+    }
+
+    private void update(UUID game, JsonObject old, JsonObject next) {
         next.addProperty("view_version", old.get("view_version").getAsLong() + 1);
         next.addProperty("cursor", game + ":0:" + next.get("view_version").getAsLong());
         var envelope = new JsonObject();
@@ -169,8 +185,8 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
                                         .get("after_cursor")
                                         .getAsString()
                                         .equals(game + ":0:0");
-                first.addProperty("type", beginning ? "update" : "snapshot");
-                if (beginning) {
+                first.addProperty("type", beginning && !sichuanMode ? "update" : "snapshot");
+                if (beginning && !sichuanMode) {
                     first.addProperty("from_cursor", game + ":0:0");
                     first.add("cursor", views.get(game).get("cursor"));
                     try (var events = getClass().getResourceAsStream("/electric-examples.json")) {
@@ -249,6 +265,10 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
                     response.add("public_view", JsonNull.INSTANCE);
                 }
                 if (response.has("seats") && !response.get("game_id").isJsonNull()) {
+                    if ("sichuan".equals(response.get("rule_mode").getAsString()) && !sichuanMode) {
+                        sichuanMode = true;
+                        setSichuanFrame("/sichuan-exchange.json", null, 6);
+                    }
                     var rows = new JsonArray();
                     var names =
                             views.get(A).getAsJsonObject("display").getAsJsonArray("seat_names");
@@ -266,6 +286,12 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
                         rows.add(row);
                     }
                     views.get(A).getAsJsonObject("public").add("seats", rows);
+                    if (response.get("phase").getAsString().equals("playing")
+                            && views.get(A).get("status").getAsString().equals("paused")) {
+                        views.get(A).addProperty("status", "playing");
+                        views.get(A).add("pause_reason", JsonNull.INSTANCE);
+                        update(A);
+                    }
                     var observer = views.get(A).deepCopy();
                     observer.addProperty("viewer_seat", 4);
                     observer.getAsJsonObject("display").remove("standing_hint");
@@ -292,6 +318,12 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
                 response.addProperty("seat_commands", commands.size());
             } else if (hosted != null && path.equals("/fixture/release-ready")) {
                 releaseReady.countDown();
+            } else if (hosted != null && path.equals("/fixture/pause")) {
+                hosted.pause();
+                var view = views.get(A);
+                view.addProperty("status", "paused");
+                view.addProperty("pause_reason", "ai_terminal_invalid_action");
+                update(A);
             } else if (hosted != null && path.equals("/fixture/finish")) {
                 hosted.finish();
                 var view = views.get(A);
@@ -358,6 +390,17 @@ public final class LocalTableSessionsFixture implements AutoCloseable {
                         ("Bearer " + token(game)).equals(headers.get("authorization")),
                         "Wrong state token");
                 response = views.get(game);
+            } else if (hosted != null && path.endsWith("/actions")) {
+                require(("Bearer " + token(game)).equals(headers.get("authorization")), "Wrong action seat token");
+                var action = JsonParser.parseString(new String(raw, StandardCharsets.UTF_8)).getAsJsonObject();
+                require(action.size() > 1, "No decision in submitted action");
+                commands.add("action:" + game);
+                if (sichuanMode && sichuanActions < 2) {
+                    sichuanActions++;
+                    var previous = views.get(A);
+                    setSichuanFrame("/sichuan-examples.json", sichuanActions == 1 ? "dingque" : "playing", 6 + sichuanActions);
+                    update(A, previous, views.get(A));
+                }
             } else if (path.endsWith("/ready")) {
                 require(
                         ("Bearer " + token(game)).equals(headers.get("authorization")),
