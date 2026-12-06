@@ -671,10 +671,7 @@ final class SalasasaClient {
     }
 
     JsonObject defaults() {
-        if (LobbyRules.isSichuanPreset(preset)) return LobbyRules.createSichuan("Minecraft", preset);
-        return preset.equals("majsoul") || preset.equals("tenhou")
-                ? LobbyRules.createRiichi("Minecraft", preset)
-                : LobbyRules.createGuobiao("Minecraft", preset, length);
+        return LobbyRules.defaults(preset, length);
     }
 
     void tick() {

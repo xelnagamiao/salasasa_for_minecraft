@@ -2,6 +2,7 @@ package cn.satori.mahjong;
 
 import cn.salasasa.local.LocalRulesHost;
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.RuleCatalog;
 import cn.satori.mahjong.protocol.TableOrientation;
 
 import com.google.gson.*;
@@ -16,16 +17,7 @@ import java.util.*;
 /** Server-thread owner of four physical seats. Account credentials stay on each client. */
 public final class TableSession implements AutoCloseable {
     private static final Set<TableSession> RUNNING = new HashSet<>();
-    private static final Set<String> PRESETS =
-            Set.of(
-                    "beginner",
-                    "intermediate",
-                    "advanced",
-                    "mcrpl",
-                    "majsoul",
-                    "tenhou",
-                    "sichuan",
-                    "sichuan_exchange");
+    private static final Set<String> PRESETS = RuleCatalog.presetIds();
     private final TableBlockEntity table;
     private final Set<UUID> ready = new HashSet<>();
     private record Bot(UUID id, int kind) {
@@ -173,6 +165,8 @@ public final class TableSession implements AutoCloseable {
         j.add("options", visibleOptions);
         j.addProperty("host", player.getUUID().equals(host));
         j.addProperty("ready", ready.contains(player.getUUID()));
+        j.addProperty("hasLocalEngine", RuleCatalog.supportsLocalEngine(preset));
+        j.addProperty("seatCount", RuleCatalog.seatCountForPreset(preset));
         j.addProperty("canStart", player.getUUID().equals(host) && canStart(live));
         var kinds = new JsonArray();
         BOT_KINDS.forEach(kinds::add);
@@ -397,7 +391,8 @@ public final class TableSession implements AutoCloseable {
 
     private boolean canStart(Map<Integer, ServerPlayer> live) {
         return lobby.created() && engine == null && !launching && !mixed.publishing()
-                && host != null && live.size() + bots.size() == 4
+                && RuleCatalog.supportsLocalEngine(preset)
+                && host != null && live.size() + bots.size() == RuleCatalog.seatCountForPreset(preset)
                 && live.values().stream().allMatch(p -> p.getUUID().equals(host) || ready.contains(p.getUUID()));
     }
 
@@ -414,6 +409,11 @@ public final class TableSession implements AutoCloseable {
         int chair = request.get("chair").getAsInt();
         if (chair < 0 || chair > 3 || seated().containsKey(chair) || bots.containsKey(chair) == add) return;
         if (add) {
+            int maxSeats = RuleCatalog.seatCountForPreset(preset);
+            if (seated().size() + bots.size() >= maxSeats) {
+                error(actor, "当前规则最多支持 " + maxSeats + " 个座位");
+                return;
+            }
             int kind = request.get("botKind").getAsInt();
             if (!BOT_KINDS.contains(kind)) return;
             bots.put(chair, new Bot(UUID.randomUUID(), kind));

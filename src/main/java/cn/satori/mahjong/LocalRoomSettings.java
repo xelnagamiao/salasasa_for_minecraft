@@ -44,6 +44,9 @@ final class LocalRoomSettings {
         if (room.has("hepai_limit")) {
             integer(room, "hepai_limit", LobbyRules.isSichuanPreset(preset) ? 0 : 1, 64);
         }
+        if (room.has("hongque_min_fan")) integer(room, "hongque_min_fan", 0, 64);
+        if (room.has("hongque_min_points")) integer(room, "hongque_min_points", 0, 10000);
+        if (room.has("max_player")) integer(room, "max_player", 2, 4);
         if (room.has("cuohe_type")) integer(room, "cuohe_type", 0, 1);
         if (room.has("starting_score") && integer(room, "starting_score", 1000, 1000000) % 100 != 0)
             throw new IllegalArgumentException("立直起始点数必须为 100 的倍数");

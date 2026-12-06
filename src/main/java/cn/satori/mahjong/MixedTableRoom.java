@@ -1,6 +1,7 @@
 package cn.satori.mahjong;
 
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaEnvironment;
 import cn.satori.mahjong.protocol.TableOrientation;
 
@@ -217,7 +218,7 @@ final class MixedTableRoom {
         if (config != null && config.has("max_player") && config.get("max_player").isJsonPrimitive()) {
             return Math.clamp(config.get("max_player").getAsInt(), 2, 4);
         }
-        return 4;
+        return config == null ? 4 : RuleCatalog.seatCountForRoom(text(config, "room_rule"), text(config, "sub_rule"));
     }
 
     static JsonArray packSeats(

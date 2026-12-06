@@ -35,24 +35,7 @@ public final class LobbyRules {
     }
 
     public static boolean supported(JsonObject room) {
-        if (room.has("is_duplicate") && room.get("is_duplicate").getAsBoolean()) return false;
-        String rule = string(room, "room_rule");
-        String sub = string(room, "sub_rule");
-        int seats = "riichi/sanma".equals(sub) ? 3 : 4;
-        if (room.has("max_player") && room.get("max_player").getAsInt() != seats) return false;
-        if (rule.equals("guobiao")) return sub.isEmpty() || sub.equals("guobiao/standard");
-        if (rule.equals("qingque")) return sub.isEmpty() || sub.equals("qingque/standard");
-        if (rule.equals("hongque")) return sub.equals("hongque/v1.6");
-        if (rule.equals("sichuan"))
-            return sub.isEmpty()
-                    || sub.equals("sichuan/standard")
-                    || sub.equals("sichuan/xuezhan_exchange")
-                    || sub.equals("sichuan/xueliu_exchange") || sub.equals("sichuan/doubles");
-        if (!rule.equals("riichi") || !(sub.isEmpty() || sub.equals("riichi/standard") || sub.equals("riichi/sanma")))
-            return false;
-        // The platform stores expanded options, not the selected preset id. Custom
-        // switches in a four-player room use exactly the same action protocol.
-        return true;
+        return RuleCatalog.supportsOnlineRoom(room);
     }
 
     private static String string(JsonObject o, String key) {
@@ -156,14 +139,23 @@ public final class LobbyRules {
         }
     }
 
+    public static JsonObject defaults(String preset, String length) {
+        RuleCatalog.Spec spec = RuleCatalog.requirePreset(preset);
+        return switch (spec.roomRule()) {
+            case "guobiao" -> createGuobiao("Minecraft", preset, length);
+            case "sichuan" -> createSichuan("Minecraft", preset);
+            case "qingque" -> createQingque("Minecraft");
+            case "hongque" -> createHongque("Minecraft");
+            case "riichi" -> "riichi/sanma".equals(spec.subRule())
+                    ? createRiichiSanma("Minecraft")
+                    : createRiichi("Minecraft", preset);
+            default -> throw new IllegalArgumentException("未知规则预设：" + preset);
+        };
+    }
+
     /** Resolve the physical table's saved settings against the same presets used in the lobby. */
     public static JsonObject tableConfig(String preset, JsonObject options) {
-        JsonObject room =
-                isSichuanPreset(preset)
-                        ? createSichuan("Minecraft", preset)
-                        : TIERS.contains(preset)
-                                ? createGuobiao("Minecraft", preset, "dongfeng")
-                                : createRiichi("Minecraft", preset);
+        JsonObject room = defaults(preset, "dongfeng");
         room.addProperty("bot_speed", "medium");
         room.addProperty("local_mode", "competitive");
         for (var entry : options.entrySet()) {
@@ -231,5 +223,48 @@ public final class LobbyRules {
             return j;
         }
         throw new IllegalArgumentException("未知立直预设：" + presetId);
+    }
+
+    public static JsonObject createRiichiSanma(String name) {
+        JsonObject j = createRiichi(name, "majsoul");
+        j.addProperty("sub_rule", "riichi/sanma");
+        j.addProperty("max_player", 3);
+        j.addProperty("starting_score", 35000);
+        JsonObject detail = j.getAsJsonObject("detailed_config");
+        detail.addProperty("target_score", 40000);
+        detail.addProperty("return_score", 40000);
+        detail.addProperty("riichi_min_live_tiles", 3);
+        detail.addProperty("extension_rounds", 3);
+        detail.addProperty("noten_penalty", 2000);
+        detail.addProperty("rank_points", "sanma_15");
+        return j;
+    }
+
+    public static JsonObject createQingque(String name) {
+        JsonObject room = common("room/create_Qingque_room", name);
+        room.addProperty("sub_rule", "qingque/standard");
+        room.addProperty("gameround", 1);
+        room.addProperty("roundTimerValue", 20);
+        room.addProperty("stepTimerValue", 5);
+        room.addProperty("tips", true);
+        room.addProperty("tactical_call", true);
+        room.addProperty("claim_protection", true);
+        room.addProperty("unlimited_rounds", false);
+        return room;
+    }
+
+    public static JsonObject createHongque(String name) {
+        JsonObject room = common("room/create_Hongque_room", name);
+        room.addProperty("sub_rule", "hongque/v1.6");
+        room.addProperty("gameround", 1);
+        room.addProperty("roundTimerValue", 20);
+        room.addProperty("stepTimerValue", 5);
+        room.addProperty("tips", true);
+        room.addProperty("allow_spectator", false);
+        room.addProperty("hepai_way", "multi_ron");
+        room.addProperty("hongque_colourless", true);
+        room.addProperty("hongque_min_fan", 0);
+        room.addProperty("hongque_min_points", 0);
+        return room;
     }
 }

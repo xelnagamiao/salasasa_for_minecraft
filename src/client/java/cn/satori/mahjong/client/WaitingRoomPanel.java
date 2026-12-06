@@ -173,9 +173,13 @@ final class WaitingRoomPanel {
             if (flag(state, "playing")) {
                 s.button(tr("salasasa.ui.joining_match"), bx3, footer, btnW3, () -> {}).active = false;
             } else if (host) {
-                s.button(tr("salasasa.ui.start_match"), bx3, footer, btnW3,
-                        () -> c.local("startLocalRoom", revision(revision)))
-                        .active = !locked && flag(state, "canStart");
+                boolean hasLocalEngine = !state.has("hasLocalEngine") || flag(state, "hasLocalEngine");
+                var startBtn = s.button(tr("salasasa.ui.start_match"), bx3, footer, btnW3,
+                        () -> c.local("startLocalRoom", revision(revision)));
+                startBtn.active = !locked && hasLocalEngine && flag(state, "canStart");
+                if (!hasLocalEngine) {
+                    startBtn.setTooltip(Tooltip.create(Component.literal("该规则仅支持公开到 Salasasa 平台联机对局")));
+                }
             } else {
                 boolean ready = flag(state, "ready");
                 s.button(ready ? tr("salasasa.ui.unready") : tr("salasasa.ui.ready_label"), bx3, footer, btnW3,
