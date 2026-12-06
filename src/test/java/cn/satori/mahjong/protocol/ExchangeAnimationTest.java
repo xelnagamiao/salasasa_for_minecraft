@@ -104,6 +104,34 @@ class ExchangeAnimationTest {
     }
 
     @Test
+    void liveOpenHandsKeepIdenticalSurvivorsWhileReservingUnknownIncomingTiles() {
+        var before = new ArrayList<TableScene.Tile>();
+        var after = new ArrayList<TableScene.Tile>();
+        for (int seat = 0; seat < 4; seat++) {
+            for (int slot = 0; slot < 13; slot++) {
+                int face = Math.max(0, slot - 3);
+                float along = -.5f + slot * TileGeometry.PITCH;
+                var tile = TableLayout.tile("hand-" + seat + "-" + slot, seat, face,
+                        along, TableLayout.HAND_AWAY, true, false);
+                before.add(tile);
+                after.add(slot >= 1 && slot <= 3
+                        ? tile.pose(tile.x(), tile.y(), tile.z(), tile.yaw(), tile.pitch(), 37)
+                        : tile);
+            }
+        }
+        var events = JsonParser.parseString("""
+                [{"type":"exchange_three_completed","direction":1,"pending_snapshot":true,
+                "source_indices":[[1,2,3],[1,2,3],[1,2,3],[1,2,3]],
+                "exchanges":[["1m","1m","1m"],["1m","1m","1m"],["1m","1m","1m"],["1m","1m","1m"]]}]
+                """).getAsJsonArray();
+        var motion = new TableTransition(before, after, events, 0, null);
+        var frame = motion.sample(1_500_000_000L);
+        assertEquals(12, frame.stream().filter(t -> t.key().startsWith("exchange-")).count());
+        assertEquals(4, frame.stream().filter(t -> t.key().startsWith("hand-") && t.face() == 0).count());
+        assertEquals(after, motion.sample(2_200_000_000L));
+    }
+
+    @Test
     void queuedDingqueDoesNotSkipExchangeAndAReconnectDoesNotReplayIt() throws Exception {
         var data = ExchangeSelectionTest.fixture("sichuan-exchange-motion-1-player");
         var before = view(data.getAsJsonObject("before"));

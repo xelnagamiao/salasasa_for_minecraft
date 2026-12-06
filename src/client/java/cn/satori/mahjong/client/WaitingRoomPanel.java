@@ -7,6 +7,7 @@ import static cn.satori.mahjong.client.SalasasaClient.str;
 
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.RoomRuleSummary;
+import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaProtocol;
 import cn.satori.mahjong.protocol.TableOrientation;
 
@@ -56,11 +57,19 @@ final class WaitingRoomPanel {
         JsonObject config = platform ? state : LobbyRules.tableConfig(preset, state.getAsJsonObject("options") == null
                 ? new JsonObject() : state.getAsJsonObject("options"));
         String roomName = platform ? str(state, "room_name", tr("salasasa.ui.room")) : str(config, "roomname", "Minecraft");
+        int capacity = platform
+                ? RuleCatalog.seatCountForRoom(str(state, "room_rule", ""), str(state, "sub_rule", ""))
+                : RuleCatalog.seatCountForPreset(preset);
+        if (!platform) {
+            config.remove("roundTimerValue");
+            config.remove("stepTimerValue");
+        }
         String ruleName = platform ? SalasasaScreen.ruleName(state) : SalasasaScreen.presetName(preset);
         caption = roomName + (roomId.isBlank() ? "" : "  #" + roomId);
 
         List<Seat> seats = new ArrayList<>(4);
-        for (int i = 0; i < 4; i++) seats.add(platform ? platformSeat(c, i) : physicalSeat(s, i));
+        for (int i = 0; i < (platform ? capacity : 4); i++)
+            seats.add(platform ? platformSeat(c, i) : physicalSeat(s, i));
         int gap = 7, left = (width - gap) * 52 / 100, top = y + 15, footer = bottom - 23;
         ruleX = x + left + gap;
         // Keep constant body height regardless of bots (bot speed is an upward dropdown in the footer)
@@ -84,12 +93,12 @@ final class WaitingRoomPanel {
         int myChair = !platform && c.seat.has("myChair") ? c.seat.get("myChair").getAsInt() : -1;
         boolean allReady = true, selfReady = false, everyoneBound = true;
         String issuer = "";
-        int total = 0, cellGap = 4;
+        int total = (int) seats.stream().filter(Seat::occupied).count();
+        int cellGap = 4;
         int cellWidth = (left - cellGap) / 2, cellHeight = (height - cellGap) / 2;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < seats.size(); i++) {
             var seat = seats.get(i);
             if (seat.occupied()) {
-                total++;
                 if (!seat.host() && !seat.bot() && !seat.ready()) allReady = false;
                 if (!seat.bot()) {
                     if (seat.uid() <= 10 || !issuer.isEmpty() && !issuer.equals(seat.issuer())) everyoneBound = false;
@@ -101,7 +110,7 @@ final class WaitingRoomPanel {
                     x + i % 2 * (cellWidth + cellGap),
                     top + i / 2 * (cellHeight + cellGap),
                     cellWidth, cellHeight,
-                    host && !locked, roomId, revision);
+                    host && !locked && (seat.occupied() || total < capacity), roomId, revision);
         }
 
         int[] column = new int[5];
@@ -117,7 +126,7 @@ final class WaitingRoomPanel {
             if (host) {
                 s.button(tr("salasasa.ui.start_match"), column[3], footer, fourthWidth,
                         () -> c.send(SalasasaProtocol.start(roomId, revision)))
-                        .active = !locked && total == 4 && allReady;
+                        .active = !locked && total == capacity && allReady;
             } else {
                 boolean ready = selfReady;
                 s.button(ready ? tr("salasasa.ui.unready") : tr("salasasa.ui.ready_label"), column[3], footer, fourthWidth,

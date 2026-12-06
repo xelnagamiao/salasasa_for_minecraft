@@ -2,6 +2,7 @@ package cn.satori.mahjong.client;
 
 import static cn.salasasa.platform.PlatformText.tr;
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,10 +14,11 @@ import net.minecraft.network.chat.Component;
 
 /** The rule family and variant identify the game. Presets configure that game. */
 final class RoomRulePicker {
-    private static final List<String> FAMILIES = List.of("guobiao", "riichi", "sichuan");
+    private static final List<String> FAMILIES = List.of("guobiao", "riichi", "sichuan", "qingque", "hongque");
     private static final List<String> GB = List.of("beginner", "intermediate", "advanced", "mcrpl");
-    private static final List<String> RIICHI = List.of("majsoul", "tenhou");
-    private static final List<String> SICHUAN = List.of("sichuan", "sichuan_exchange");
+    private static final List<String> YONMA = List.of("majsoul", "tenhou", "mleague");
+    private static final List<String> SANMA = List.of("riichi_sanma", "sanma_tenhou");
+    private static final List<String> SICHUAN = List.of("sichuan", "sichuan_exchange", "sichuan_doubles", "sichuan_xueliu_exchange");
     private static final List<String> LENGTHS = List.of("dongfeng", "banzhuang", "sanfeng", "quanzhuang");
     private static final List<String> TIER_OPTIONS = List.of("use_flowers", "tian_di_ren_he", "jinluo_mode",
             "hepai_limit", "tips", "count_tips", "pointer_tips", "open_cuohe", "tactical_call", "roundTimerValue", "stepTimerValue");
@@ -28,13 +30,15 @@ final class RoomRulePicker {
     void populate(SalasasaScreen screen, Font font, int x, int y, int width) {
         this.x = x;
         top = y;
-        int family = RIICHI.contains(screen.c.preset) ? 1 : SICHUAN.contains(screen.c.preset) ? 2 : 0;
-        var groups = List.of(GB, RIICHI, SICHUAN);
+        int family = FAMILIES.indexOf(RuleCatalog.requirePreset(screen.c.preset).roomRule());
+        if (family < 0) family = 0;
+        boolean sanma = RuleCatalog.seatCountForPreset(screen.c.preset) == 3;
+        var groups = List.of(GB, YONMA, SICHUAN, List.of("qingque"), List.of("hongque"));
         var group = groups.get(family);
         var families = new ArrayList<RoomChoiceMenu.Choice>();
         for (int i = 0; i < groups.size(); i++) {
             String next = groups.get(i).getFirst();
-            families.add(new RoomChoiceMenu.Choice(tr("salasasa.rule." + FAMILIES.get(i)), () -> {
+            families.add(new RoomChoiceMenu.Choice(familyLabel(i), () -> {
                 if (!group.contains(next)) screen.applyRulePreset(next, false);
             }));
         }
@@ -52,18 +56,26 @@ final class RoomRulePicker {
         int subDropW = dropTotal - famDropW;
 
         int famDropX = x + famLabelW;
-        screen.choices.button(screen, families.get(family).label(), tr("salasasa.form.short_" + FAMILIES.get(family)),
+        screen.choices.button(screen, families.get(family).label(), family >= 3 ? familyLabel(family)
+                        : tr("salasasa.form.short_" + FAMILIES.get(family)),
                 famDropX, y, famDropW, families, family);
 
         subLabelX = famDropX + famDropW + gap;
         int subDropX = subLabelX + subLabelW;
         if (family == 2) {
-            var variants = group.stream().map(p -> new RoomChoiceMenu.Choice(tr("salasasa.form." + p),
+            var variants = group.stream().map(p -> new RoomChoiceMenu.Choice(SalasasaScreen.presetName(p),
                     () -> { if (!p.equals(screen.c.preset)) screen.applyRulePreset(p, true); })).toList();
             int active = Math.max(0, group.indexOf(screen.c.preset));
             screen.choices.button(screen, variants.get(active).label(), subDropX, y, subDropW, variants, active);
-        } else {
-            String stdName = tr(family == 0 ? "salasasa.form.sub_guobiao" : "salasasa.form.sub_riichi");
+        } else if (family == 1) {
+            var variants = List.of(new RoomChoiceMenu.Choice(tr("salasasa.form.sub_riichi"),
+                    () -> { if (sanma) screen.applyRulePreset("majsoul", true); }),
+                    new RoomChoiceMenu.Choice(tr("salasasa.ranked.sanma"),
+                    () -> { if (!sanma) screen.applyRulePreset("riichi_sanma", true); }));
+            int active = sanma ? 1 : 0;
+            screen.choices.button(screen, variants.get(active).label(), subDropX, y, subDropW, variants, active);
+        } else if (family == 0) {
+            String stdName = tr("salasasa.form.sub_guobiao");
             var single = List.of(new RoomChoiceMenu.Choice(stdName, () -> {}));
             screen.choices.button(screen, stdName, subDropX, y, subDropW, single, 0);
         }
@@ -73,16 +85,18 @@ final class RoomRulePicker {
                 .setTooltip(Tooltip.create(Component.literal(guide)));
 
         // Second row: sidebar presets (GB/Riichi) + full 4-option round lengths (1, 2, 3, 4)
-        sidebar = family != 2;
+        sidebar = family < 2;
         tierButtons.clear();
-        int presetWidth = group.stream().mapToInt(p -> font.width(tr("salasasa.form." + p)) + 10).max().orElse(55);
+        var presets = family == 1 && sanma ? SANMA : group;
+        int presetWidth = java.util.stream.IntStream.range(0, presets.size())
+                .map(i -> font.width(presetLabel(presets.get(i), sanma, i)) + 10).max().orElse(55);
         int sidebarWidth = sidebar ? Math.clamp(Math.max(width / 7, presetWidth), 55, 90) : 0;
         contentX = sidebar ? x + sidebarWidth + 7 : x;
         contentWidth = x + width - contentX;
         if (sidebar) {
-            for (int i = 0; i < group.size(); i++) {
-                String preset = group.get(i);
-                String name = tr("salasasa.form." + preset);
+            for (int i = 0; i < presets.size(); i++) {
+                String preset = presets.get(i);
+                String name = presetLabel(preset, sanma, i);
                 var b = screen.button(name, x, y + 36 + i * 21, sidebarWidth,
                         () -> screen.applyRulePreset(preset, true));
                 if (family == 0) tierButtons.add(b);
@@ -94,14 +108,15 @@ final class RoomRulePicker {
         int lengthX = contentX + font.width(tr("salasasa.form.length")) + 6;
         int available = x + width - lengthX;
         int currentRounds = screen.c.settings.get("gameround").getAsInt();
-        for (int i = 0; i < LENGTHS.size(); i++) {
+        int lengths = sanma ? 2 : LENGTHS.size();
+        for (int i = 0; i < lengths; i++) {
             String length = LENGTHS.get(i);
             int rounds = i + 1;
             String name = family == 2
-                    ? tr("salasasa.form.sichuan_hands", rounds * 4)
+                    || family == 4 ? tr("salasasa.form.sichuan_hands", rounds * 4)
                     : tr("salasasa.form." + length);
-            int left = lengthX + i * available / LENGTHS.size();
-            int btnW = lengthX + (i + 1) * available / LENGTHS.size() - left - 2;
+            int left = lengthX + i * available / lengths;
+            int btnW = lengthX + (i + 1) * available / lengths - left - 2;
             var b = screen.button(name, left, lengthRowY, btnW, () -> {
                 screen.c.length = length;
                 screen.c.settings.addProperty("gameround", rounds);
@@ -110,6 +125,16 @@ final class RoomRulePicker {
             if (rounds == currentRounds)
                 b.setMessage(Component.literal(name).withColor(0xffb65c));
         }
+    }
+
+    private static String presetLabel(String preset, boolean sanma, int index) {
+        if (preset.equals("mleague")) return "M.League";
+        return tr("salasasa.form." + (sanma ? (index == 0 ? "majsoul" : "tenhou") : preset));
+    }
+
+    private static String familyLabel(int family) {
+        String name = FAMILIES.get(family);
+        return tr((family >= 3 ? "salasasa.ranked." : "salasasa.rule.") + name);
     }
 
     void updateTierColors(JsonObject settings) {

@@ -5,6 +5,7 @@ import static cn.salasasa.local.Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.*;
+import cn.salasasa.platform.RuleCatalog;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -20,15 +21,23 @@ class LocalMatchIntegrationTest {
                 "beginner",
                 "intermediate",
                 "advanced",
+                "mcrpl",
+                "riichi_sanma",
+                "sanma_tenhou",
                 "majsoul",
+                "mleague",
                 "tenhou",
+                "qingque",
                 "sichuan",
+                "sichuan_doubles",
+                "sichuan_xueliu_exchange",
                 "sichuan_exchange"
             })
     void mixedSeatsFinishWithoutExternalServices(String preset) throws Exception {
         var inbox = new LinkedBlockingQueue<JsonObject>();
         var players = new LinkedHashMap<UUID, String>();
-        for (int i = 0; i < 4; i++) players.put(UUID.randomUUID(), "MC" + i);
+        int seatCount = RuleCatalog.seatCountForPreset(preset);
+        for (int i = 0; i < seatCount; i++) players.put(UUID.randomUUID(), "MC" + i);
         var ids = new ArrayList<>(players.keySet());
         var human = ids.getFirst();
         var config =
@@ -47,12 +56,13 @@ class LocalMatchIntegrationTest {
                         false);
         var hands = new ArrayList<Integer>();
         int view = -1, missing = 0;
-        boolean ended = false, sawWorldView = false;
+        boolean ended = false, sawWorldView = false, sawNuki = false, sawTeamSettlement = false;
         Set<Integer> cuts = new HashSet<>();
         Set<Integer> rounds = new HashSet<>();
         try (var host = LocalRulesHost.open(inbox::add)) {
-            host.start(
-                    preset, players, Map.of(ids.get(1), 0, ids.get(2), 2, ids.get(3), 3), config);
+            var bots = new LinkedHashMap<UUID, Integer>();
+            for (int i = 1; i < seatCount; i++) bots.put(ids.get(i), new int[]{0, 2, 3}[i - 1]);
+            host.start(preset, players, bots, config);
             for (int n = 0; n < 40000 && !ended; n++) {
                 var event = inbox.poll(16, TimeUnit.SECONDS);
                 assertNotNull(event, "No response from table: " + preset + " rounds=" + rounds);
@@ -72,7 +82,14 @@ class LocalMatchIntegrationTest {
                     int idx = num(snap, "view_player_index", -1);
                     var rows = snap.getAsJsonArray("players_info");
                     int privateRows = 0;
-                    for (int i = 0; i < 4; i++)
+                    assertEquals(seatCount, rows.size());
+                    if (preset.equals("sichuan_doubles"))
+                        assertEquals("[0,1,0,1]", snap.getAsJsonObject("sichuan_teams").get("team_by_player_index").toString());
+                    if (seatCount == 3) {
+                        assertEquals("riichi/sanma", str(snap, "sub_rule", ""));
+                        assertTrue(num(snap, "tile_count", 0) <= 55);
+                    }
+                    for (int i = 0; i < seatCount; i++)
                         if (rows.get(i).getAsJsonObject().has("hand_tiles")) {
                             assertEquals(idx, i);
                             privateRows++;
@@ -86,11 +103,27 @@ class LocalMatchIntegrationTest {
                     rounds.add(num(snap, "current_round", 0));
                 }
                 var action = msg.getAsJsonObject("do_action_info");
+                var settlement = msg.getAsJsonObject("show_result_info");
+                if (settlement != null && settlement.has("sichuan_settlement")) {
+                    var board = settlement.getAsJsonObject("sichuan_settlement");
+                    var totals = board.getAsJsonObject("changes");
+                    for (int i = 0; i < seatCount; i++) {
+                        String key = Integer.toString(i);
+                        int sum = board.getAsJsonArray("events").asList().stream().mapToInt(row ->
+                                num(row.getAsJsonObject().getAsJsonObject("changes"), key, 0)).sum();
+                        assertEquals(num(totals, key, 0), sum);
+                    }
+                    sawTeamSettlement = true;
+                }
                 if (action != null && action.has("deal_tile"))
                     assertEquals(view, num(action, "action_player", -1));
                 if (!who.equals(human.toString())) continue;
                 if (action != null) {
                     int actor = num(action, "action_player", -1);
+                    if (seatCount == 3 && action.has("action_list")) {
+                        for (var move : action.getAsJsonArray("action_list"))
+                            if (move.getAsString().equals("nuki") && !flag(action, "is_claim", false)) sawNuki = true;
+                    }
                     if (action.has("cut_tile") && action.has("cut_tile_index")) cuts.add(actor);
                     if (actor == view) {
                         if (action.has("deal_tile")) hands.add(action.get("deal_tile").getAsInt());
@@ -108,12 +141,9 @@ class LocalMatchIntegrationTest {
                         || num(ask, "player_index", -1) != view
                         || LocalMatch.choices(ask).isEmpty()) continue;
                 var options = LocalMatch.choices(ask);
-                String prefix =
-                        "gamestate/"
-                                + (preset.equals("tenhou") || preset.equals("majsoul")
-                                        ? "riichi"
-                                        : "GB")
-                                + "/";
+                String channel = RuleCatalog.requirePreset(preset).channel();
+                String prefix = "gamestate/" + (channel.equals("riichi") ? "riichi" : "GB") + "/";
+                if (seatCount == 3) assertTrue(options.stream().noneMatch(option -> option.startsWith("chi_")));
                 var reply =
                         obj(
                                 "gamestate_id",
@@ -144,6 +174,8 @@ class LocalMatchIntegrationTest {
                                     .filter(t -> t >= 51 && t <= 58)
                                     .findFirst()
                                     .orElseThrow());
+                } else if (options.contains("nuki")) {
+                    reply.addProperty("action", "nuki");
                 } else if (options.contains("cut")) {
                     int index = hands.size() - 1;
                     if (missing > 0) {
@@ -162,8 +194,89 @@ class LocalMatchIntegrationTest {
         }
         assertTrue(ended);
         assertTrue(sawWorldView);
-        assertEquals(4, cuts.size());
-        assertTrue(rounds.contains(4));
+        assertEquals(seatCount, cuts.size());
+        assertTrue(rounds.contains(seatCount));
+        if (seatCount == 3) assertTrue(sawNuki, "the seeded game must exercise north extraction");
+        if (preset.equals("sichuan_doubles")) assertTrue(sawTeamSettlement);
+    }
+
+    @Test
+    void hongqueMixedSeatsFinishUsingOnlyTheLocalProtocol() throws Exception {
+        var inbox = new LinkedBlockingQueue<JsonObject>();
+        var players = new LinkedHashMap<UUID, String>();
+        for (int i = 0; i < 4; i++) players.put(new UUID(0, i + 1), "MC" + i);
+        var ids = new ArrayList<>(players.keySet());
+        var human = ids.getFirst();
+        int latestRound = 0, totalDraws = 0;
+        var hand = new ArrayList<String>();
+        boolean ended = false, scored = false;
+        try (var host = LocalRulesHost.open(inbox::add)) {
+            host.start("hongque", players, Map.of(ids.get(1), 0, ids.get(2), 2, ids.get(3), 3),
+                    obj("gameround", 1, "roundTimerValue", 0, "stepTimerValue", 0, "bot_speed", "instant",
+                            "random_seed", "%064x".formatted(20261206)));
+            while (!ended) {
+                var event = inbox.poll(16, TimeUnit.SECONDS);
+                assertNotNull(event, "Hongque round " + latestRound);
+                String kind = str(event, "event", "");
+                assertFalse(kind.equals("failed") || kind.equals("rejected"), event::toString);
+                if (kind.equals("ended")) break;
+                if (!kind.equals("packet")) continue;
+                var msg = event.getAsJsonObject("packet");
+                String id = str(msg, "gamestate_id", "");
+                if (msg.has("game_end_info")) {
+                    assertEquals(4, msg.getAsJsonObject("game_end_info").getAsJsonObject("player_final_data").size());
+                    ended = true;
+                }
+                var state = cn.salasasa.platform.HongqueWire.object(msg, "hongque_state");
+                if (state == null) continue;
+                if (state.has("players")) {
+                    latestRound = num(state, "round", 0);
+                    assertEquals(4, state.getAsJsonArray("players").size());
+                    hand.clear();
+                    state.getAsJsonArray("hand").forEach(tile -> hand.add(tile.getAsString()));
+                    assertTrue(hand.size() == 11 || hand.size() == 12);
+                }
+                for (var raw : state.getAsJsonArray("events")) {
+                    var motion = raw.getAsJsonObject();
+                    if (str(motion, "type", "").equals("draw")) {
+                        totalDraws++;
+                        String tile = str(motion, "tile", "");
+                        if (num(motion, "player", -1) == 0) hand.add(tile);
+                        else assertEquals("AX0", tile);
+                    }
+                }
+                int tick = num(state, "action_tick", 0);
+                var ending = cn.salasasa.platform.HongqueWire.object(state, "round_result");
+                var actions = new ArrayList<String>();
+                state.getAsJsonArray("legal_actions").forEach(action -> actions.add(action.getAsString()));
+                if (ending != null) {
+                    scored |= !ending.getAsJsonArray("winners").isEmpty();
+                    if (actions.contains("ready"))
+                        host.action(human, cn.salasasa.platform.HongqueWire.action(id, tick, "ready", null, null, null));
+                } else if (actions.contains("pass")) {
+                    host.action(human, cn.salasasa.platform.HongqueWire.action(id, tick, "pass", null, null, null));
+                } else if (actions.contains("discard")) {
+                    host.action(human, cn.salasasa.platform.HongqueWire.action(id, tick,
+                            "discard", hand.removeLast(), null, null));
+                }
+            }
+        }
+        assertTrue(ended);
+        assertTrue(scored);
+        assertTrue(totalDraws > 10);
+        assertEquals(4, latestRound);
+    }
+
+    @Test
+    void sanmaWallKeepsOnlyTerminalManzuAndTwoRedFives() {
+        var wall = new LocalWall("riichi", 3, false, true, new TableRandom(java.math.BigInteger.ONE));
+        assertEquals(108, wall.tiles.size());
+        assertEquals(94, wall.remaining());
+        assertEquals(4, Collections.frequency(wall.tiles, 11));
+        assertEquals(4, Collections.frequency(wall.tiles, 19));
+        assertTrue(wall.tiles.stream().noneMatch(tile -> tile >= 12 && tile <= 18 || tile == 105));
+        assertEquals(1, Collections.frequency(wall.tiles, 205));
+        assertEquals(1, Collections.frequency(wall.tiles, 305));
     }
 
     @Test

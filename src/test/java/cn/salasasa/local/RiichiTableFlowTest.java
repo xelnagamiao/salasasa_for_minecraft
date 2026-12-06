@@ -1,5 +1,6 @@
 package cn.salasasa.local;
 
+import cn.salasasa.platform.RuleCatalog;
 import static cn.salasasa.local.Wire.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -23,7 +24,8 @@ class RiichiTableFlowTest {
 
     private LocalMatch table(String preset, JsonObject options) {
         Map<UUID, String> people = new LinkedHashMap<>();
-        for (int i = 0; i < 4; i++) people.put(new UUID(0, i + 1), "player" + i);
+        for (int i = 0; i < RuleCatalog.seatCountForPreset(preset); i++)
+            people.put(new UUID(0, i + 1), "player" + i);
         options.addProperty("random_seed", "5c".repeat(32));
         LocalMatch g = new LocalMatch(loop, packets::add, preset, people, Map.of(), options);
         g.start();
@@ -208,6 +210,53 @@ class RiichiTableFlowTest {
         g.turn = 1;
         g.discard(caller, 0, 0, false);
         assertFalse(caller.temporaryFuriten);
+    }
+
+    @Test
+    void sanmaRobbedNorthNeverConsumesATileOrReplacementAndGrantsNoChankan() {
+        var g = table("riichi_sanma", obj("detailed_config", obj("nuki_ron", "kokushi")));
+        var declarer = g.seats.getFirst();
+        var winner = g.seats.get(1);
+        hand(declarer, 11, 11, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 44);
+        hand(winner, 11, 19, 21, 29, 31, 39, 41, 42, 43, 45, 46, 47, 47);
+        declarer.drawn = true;
+        g.turn = 0;
+        g.handWindow();
+        int remaining = g.wall.remaining();
+        action(g, declarer, "nuki");
+        assertEquals(LocalMatch.Phase.CLAIM, g.phase);
+        assertTrue(LocalMatch.choices(g.asks.get(winner)).contains("hu_first"));
+        assertEquals(List.of(), declarer.flowers);
+        assertEquals(14, declarer.hand.size());
+        action(g, winner, "hu_first");
+        assertEquals(remaining, g.wall.remaining());
+        assertEquals(0, g.wall.replacements());
+        var result = results(g).getFirst();
+        assertEquals(3, result.getAsJsonObject("score_changes").size());
+        assertTrue(result.getAsJsonArray("hu_fan").toString().contains("国士"));
+        assertFalse(result.getAsJsonArray("hu_fan").toString().contains("枪杠"));
+    }
+
+    @Test
+    void sanmaNorthCannotBeRobbedWhenDisabledAndKeepsTheBaseIndicator() {
+        var g = table("sanma_tenhou", obj("detailed_config", obj("nuki_ron", "none", "nuki_rinshan", false)));
+        var declarer = g.seats.getFirst();
+        hand(declarer, 11, 11, 19, 21, 22, 23, 24, 25, 26, 27, 28, 29, 31, 44);
+        hand(g.seats.get(1), 11, 19, 21, 29, 31, 39, 41, 42, 43, 45, 46, 47, 47);
+        declarer.drawn = true;
+        g.turn = 0;
+        g.handWindow();
+        int remaining = g.wall.remaining();
+        var indicators = List.copyOf(g.wall.indicators(false));
+        action(g, declarer, "nuki");
+        assertEquals(LocalMatch.Phase.HAND, g.phase);
+        assertEquals(List.of(44), declarer.flowers);
+        assertEquals(14, declarer.hand.size());
+        assertEquals(remaining - 1, g.wall.remaining());
+        assertEquals(1, g.wall.replacements());
+        assertEquals(indicators, g.wall.indicators(false));
+        assertTrue(g.called);
+        assertFalse(g.replacement);
     }
 
     @Test

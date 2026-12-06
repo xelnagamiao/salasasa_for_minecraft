@@ -10,8 +10,8 @@ import java.util.Arrays;
 /** Per-hand riichi events that cannot be reconstructed from a winning hand's tile list. */
 public final class RiichiMatchPolicy {
     private final JsonObject config;
-    private final JsonObject[] pao = new JsonObject[4];
-    private final boolean[] doubleRiichi = new boolean[4];
+    private final JsonObject[] pao;
+    private final boolean[] doubleRiichi;
     private int replacementSeat = -1,
             replacementSource = -1,
             lastDiscard = -1,
@@ -20,6 +20,9 @@ public final class RiichiMatchPolicy {
 
     public RiichiMatchPolicy(JsonObject config) {
         this.config = config.deepCopy();
+        int players = string(config, "sub_rule", "").equals("riichi/sanma") ? 3 : 4;
+        pao = new JsonObject[players];
+        doubleRiichi = new boolean[players];
         reset();
     }
 
@@ -35,10 +38,11 @@ public final class RiichiMatchPolicy {
         return doubleRiichi[seat];
     }
 
-    /**
-     * Before a second kan is announced, flip the previous kan's parked indicators even if the new
-     * kan is robbed.
-     */
+    public void beforeNuki() {
+        replacementSeat = replacementSource = -1;
+    }
+
+    /** Flip the previous kan's parked indicators before another kan is announced. */
     public int beforeKan() {
         int count = takeIndicators();
         replacementSeat = replacementSource = -1;
@@ -101,19 +105,20 @@ public final class RiichiMatchPolicy {
         boolean self = flag(context, "self", false);
         boolean concealed = flag(context, "robConcealedKong", false);
         boolean rob = flag(context, "robKong", false) || concealed;
+        boolean robbingNuki = flag(context, "robNuki", false);
         boolean rinshan =
                 self && (replacementSeat == candidate || flag(context, "afterKong", false));
         context.addProperty("afterKong", rinshan);
         // Robbing a concealed kan is a kokushi exception and does not confer the ordinary chankan
         // yaku.
         context.addProperty("robKong", rob && !concealed);
-        if (rob || rinshan) context.addProperty("lastTile", false);
+        if (rob || robbingNuki || rinshan) context.addProperty("lastTile", false);
         context.addProperty("doubleRiichi", doubleRiichi[candidate]);
         context.addProperty(
                 "riichiDeclarationRon",
-                !self && !rob && source == lastDiscard && declarationDiscard);
+                !self && !rob && !robbingNuki && source == lastDiscard && declarationDiscard);
         context.addProperty(
-                "postKanDiscardRon", !self && !rob && source == lastDiscard && postKanDiscard);
+                "postKanDiscardRon", !self && !rob && !robbingNuki && source == lastDiscard && postKanDiscard);
         context.add("pao_liability", pao[candidate].deepCopy());
         if (rinshan && replacementSource >= 0)
             context.addProperty("daiminkan_pao_liable", replacementSource);

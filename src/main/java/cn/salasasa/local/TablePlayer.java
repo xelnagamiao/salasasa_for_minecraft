@@ -11,6 +11,7 @@ final class TablePlayer {
     final int uid;
     int bot;
     int hoveredIndex = -1;
+    int supplements;
     String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
     boolean disconnected,
@@ -54,6 +55,7 @@ final class TablePlayer {
         passedRonFan = -1;
         drawn = won = riichi = ippatsu = temporaryFuriten = permanentFuriten = wrongWin = false;
         missing = 0;
+        supplements = 0;
         hoveredIndex = -1;
         baseScore = score;
         bank = time;

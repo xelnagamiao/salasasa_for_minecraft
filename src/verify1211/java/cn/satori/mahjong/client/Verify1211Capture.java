@@ -63,6 +63,8 @@ public final class Verify1211Capture implements ClientModInitializer {
     private final boolean hostedVerification = Boolean.getBoolean("salasasa.verifySatoriHosted");
     private SatoriHostedCapture hostedCapture;
     private SettlementAndStickCapture settlementCapture;
+    private LocalSanmaCapture sanmaCapture;
+    private LocalVariantCapture variantCapture;
 
     @Override
     public void onInitializeClient() {
@@ -203,6 +205,18 @@ public final class Verify1211Capture implements ClientModInitializer {
                     if (c.pos == null || !(mc.screen instanceof SalasasaScreen)) {
                         waitTicks = 5;
                         return;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyLocalSanma")) {
+                        sanmaCapture = new LocalSanmaCapture(
+                                System.getProperty("salasasa.verifyLocalSanmaPreset", "riichi_sanma"), this::snap);
+                        step = 209;
+                        break;
+                    }
+                    String localVariant = System.getProperty("salasasa.verifyLocalVariant");
+                    if (localVariant != null) {
+                        variantCapture = new LocalVariantCapture(localVariant, this::snap);
+                        step = 210;
+                        break;
                     }
                     if (Boolean.getBoolean("salasasa.verifySettlementAndSticks")) {
                         snap(mc, "player-group");
@@ -932,6 +946,20 @@ public final class Verify1211Capture implements ClientModInitializer {
                     LOG.info("VERIFY_1211_PASSED shotsTaken={}", shotsTaken);
                     waitTicks = 10;
                     step = 14;
+                }
+                case 209 -> {
+                    if (sanmaCapture.tick(mc)) {
+                        LOG.info("VERIFY_LOCAL_SANMA_PASSED shotsTaken={}", shotsTaken);
+                        waitTicks = 10;
+                        step = 14;
+                    }
+                }
+                case 210 -> {
+                    if (variantCapture.tick(mc)) {
+                        LOG.info("VERIFY_LOCAL_VARIANT_PASSED shotsTaken={}", shotsTaken);
+                        waitTicks = 10;
+                        step = 14;
+                    }
                 }
                 case 14 -> {
                     mc.stop();

@@ -2,6 +2,7 @@ package cn.satori.mahjong;
 
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.RoomRuleSummary;
+import cn.salasasa.platform.RuleCatalog;
 
 import com.google.gson.*;
 
@@ -97,19 +98,35 @@ final class TableRoomLabel {
                     "sichuan_exchange", "换三张");
 
     static String describeCompact(String preset, JsonObject options, boolean online, boolean playing, int count) {
-        String family = FAMILY_NAMES.getOrDefault(preset, "麻将");
-        String shortPreset = PRESET_SHORT.getOrDefault(preset, preset);
+        String family = switch (preset) {
+            case "riichi_sanma", "sanma_tenhou" -> "三人立直";
+            case "mleague" -> "四人立直";
+            case "qingque" -> "青雀";
+            case "hongque" -> "虹雀";
+            case "sichuan_doubles", "sichuan_xueliu_exchange" -> "四川麻将";
+            default -> FAMILY_NAMES.getOrDefault(preset, "麻将");
+        };
+        String shortPreset = switch (preset) {
+            case "riichi_sanma" -> "雀魂规";
+            case "sanma_tenhou" -> "天凤规";
+            case "mleague" -> "M.League";
+            case "sichuan_doubles" -> "血战双打";
+            case "sichuan_xueliu_exchange" -> "血流换三张";
+            case "qingque", "hongque" -> "";
+            default -> PRESET_SHORT.getOrDefault(preset, preset);
+        };
+        String occupancy = count + "/" + RuleCatalog.seatCountForPreset(preset);
         String status = playing ? "已开始" : "等候中";
         if (online) {
-            return "远程联机房间\n" + family + " " + status + " " + count + "/4";
+            return "远程联机房间\n" + family + " " + status + " " + occupancy;
         }
         boolean casual = options != null
                 && options.has("local_mode")
                 && "casual".equals(options.get("local_mode").getAsString());
         if (casual) {
-            return "本地房间 休闲模式\n" + family + " " + shortPreset + " " + count + "/4";
+            return "本地房间 休闲模式\n" + (family + " " + shortPreset).strip() + " " + occupancy;
         }
-        return "本地房间 竞技模式\n" + family + " " + shortPreset + " " + status + " " + count + "/4";
+        return "本地房间 竞技模式\n" + (family + " " + shortPreset).strip() + " " + status + " " + occupancy;
     }
 
     static String describe(String preset, JsonObject options, boolean online) {

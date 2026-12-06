@@ -114,7 +114,7 @@ public final class SichuanSettlement {
                 for (int i = 0; i < 4; i++)
                     if (findings[i] != null && !findings[i].status.equals("ting"))
                         transfer(delta, i, seat, Sichuan.base(f.fan, exchange));
-            } else
+            } else if (!"sichuan/doubles".equals(subRule))
                 for (var k : refundable)
                     if (k.gainer == seat) {
                         var back = refund(k);
@@ -132,6 +132,11 @@ public final class SichuanSettlement {
         if (melds == null) throw new IllegalArgumentException("Invalid Sichuan melds");
         int missing = Sichuan.integer(seat, "dingque", 0);
         var discarded = Sichuan.ints(seat.getAsJsonArray("discards"));
+        if (subRule.equals("sichuan/doubles") && java.util.stream.Stream.concat(
+                hand.stream(), melds.stream().flatMap(List::stream)).map(tile -> tile / 10).distinct().count() == 3) {
+            boolean active = discarded.stream().map(tile -> tile / 10).distinct().count() > 1;
+            return new Finding(active ? "hua_zhu_active" : "hua_zhu_passive", 0, List.of());
+        }
         boolean missingMeld =
                 missing > 0
                         && melds.stream().flatMap(List::stream).anyMatch(t -> t / 10 == missing);
@@ -172,13 +177,42 @@ public final class SichuanSettlement {
                 req.addProperty("winning", tile);
                 var result = Sichuan.score(req);
                 if (result.get("legal").getAsBoolean()) {
-                    fan = Math.max(fan, result.get("fan").getAsInt());
-                    winning.add(tile);
+                    int value = result.get("fan").getAsInt();
+                    if (Sichuan.XUELIU_EXCHANGE_RULE.equals(subRule) && value > fan) winning.clear();
+                    if (!Sichuan.XUELIU_EXCHANGE_RULE.equals(subRule) || value >= fan) winning.add(tile);
+                    fan = Math.max(fan, value);
                 }
             }
         }
         return new Finding(
                 winning.isEmpty() ? "no_ting" : "ting", fan, winning.stream().sorted().toList());
+    }
+
+    public static int[] excludePartner(int[] delta, int gainer) {
+        int partner = (gainer + 2) % delta.length;
+        delta[gainer] += delta[partner];
+        delta[partner] = 0;
+        return delta;
+    }
+
+    public static List<Check> finishXueliu(List<JsonObject> seats, JsonObject config) {
+        var findings = seats.stream().map(seat -> finding(seat, config, Sichuan.XUELIU_EXCHANGE_RULE)).toList();
+        var ready = new ArrayList<Integer>();
+        var notReady = new ArrayList<Integer>();
+        for (int i = 0; i < findings.size(); i++)
+            (findings.get(i).status().equals("ting") ? ready : notReady).add(i);
+        var checks = new ArrayList<Check>();
+        for (int seat : notReady.isEmpty() ? ready : notReady) {
+            var current = findings.get(seat);
+            int[] delta = new int[seats.size()];
+            boolean pig = current.status().startsWith("hua_zhu");
+            if (!notReady.isEmpty()) for (int target : ready)
+                transfer(delta, seat, target, findings.get(target).fan() * (pig ? 2 : 1));
+            String status = pig ? "hua_zhu" : current.status();
+            if (ready.isEmpty()) status += "_no_payee";
+            checks.add(new Check(seat, status, current.fan(), current.waits(), delta, false));
+        }
+        return checks;
     }
 
     private static void transfer(int[] delta, int from, int to, int fee) {

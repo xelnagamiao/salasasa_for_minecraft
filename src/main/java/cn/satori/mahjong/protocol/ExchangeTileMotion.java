@@ -25,6 +25,7 @@ final class ExchangeTileMotion {
         direction = event.get("direction").getAsInt();
         var batches = event.getAsJsonArray("exchanges");
         var sources = event.getAsJsonArray("source_indices");
+        boolean pendingSnapshot = event.has("pending_snapshot") && event.get("pending_snapshot").getAsBoolean();
         if (direction < 1 || direction > 3 || batches.size() != 4 || sources.size() != 4)
             throw new IllegalArgumentException("invalid_exchange_animation");
         var remainingBefore =
@@ -36,17 +37,17 @@ final class ExchangeTileMotion {
         for (int source = 0; source < 4; source++) {
             var batch = batches.get(source).getAsJsonArray();
             if (batch.size() != 3) throw new IllegalArgumentException("invalid_exchange_batch");
+            int actor = source;
+            var sourceHand = before.stream().filter(t -> hand(t) && t.seat() == actor).toList();
             for (int index = 0; index < 3; index++) {
                 int face = CloudPresentation.tileId(batch.get(index).getAsString());
-                int actor = source;
-                var sourceHand = before.stream().filter(t -> hand(t) && t.seat() == actor).toList();
                 int position = sources.get(source).getAsJsonArray().get(index).getAsInt();
                 if (position < 0 || position >= sourceHand.size())
                     throw new IllegalArgumentException("invalid_exchange_source");
                 var from = sourceHand.get(position);
                 if ((from.face() != face && from.face() != 37) || !remainingBefore.remove(from))
                     throw new IllegalArgumentException("invalid_exchange_source");
-                var to = take(remainingAfter, (source + direction) % 4, face);
+                var to = take(remainingAfter, (source + direction) % 4, pendingSnapshot ? 37 : face);
                 transfers.add(new Transfer(from, to, source, index));
             }
         }

@@ -17,6 +17,8 @@ final class LocalScoring {
             case "GB", "guobiao" -> Guobiao.score(context);
             case "riichi" -> Riichi.score(context);
             case "sichuan" -> Sichuan.score(context);
+            case "qingque" -> QingqueScoring.score(context,
+                    qingqueMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
             default -> throw new IllegalArgumentException("Unknown rule " + rule);
         };
     }
@@ -98,21 +100,18 @@ final class LocalScoring {
         return result;
     }
 
-    /** Qingque allows a four-of-a-kind to count as two of the seven pairs. */
-    static JsonObject qingqueWaits(List<Integer> hand, JsonArray melds, JsonObject request) {
-        var result = new JsonObject();
+    private static List<QingqueScoring.Meld> qingqueMelds(JsonArray melds, List<Integer> declaredTiles) {
         var declared = new ArrayList<QingqueScoring.Meld>();
-        var declaredTiles = new ArrayList<Integer>();
         if (melds != null) for (var entry : melds) {
-            if (!entry.isJsonArray()) return result;
+            if (!entry.isJsonArray()) return null;
             var mask = entry.getAsJsonArray();
-            if (mask.size() != 6 && mask.size() != 8) return result;
+            if (mask.size() != 6 && mask.size() != 8) return null;
             var tiles = new ArrayList<Integer>();
             boolean concealed = false;
             for (int i = 0; i < mask.size(); i += 2) {
                 concealed |= mask.get(i).getAsInt() == 2;
                 int tile = mask.get(i + 1).getAsInt();
-                if (HandShape.index(tile) < 0) return result;
+                if (HandShape.index(tile) < 0) return null;
                 tiles.add(tile);
             }
             tiles.sort(null);
@@ -123,9 +122,18 @@ final class LocalScoring {
             } else if (tiles.size() == 3 && last < 40 && first / 10 == last / 10
                     && tiles.get(1) == first + 1 && last == first + 2) {
                 declared.add(new QingqueScoring.Meld(first + 1, QingqueScoring.Kind.SEQUENCE, false));
-            } else return result;
+            } else return null;
             declaredTiles.addAll(tiles);
         }
+        return declared;
+    }
+
+    /** Qingque allows a four-of-a-kind to count as two of the seven pairs. */
+    static JsonObject qingqueWaits(List<Integer> hand, JsonArray melds, JsonObject request) {
+        var result = new JsonObject();
+        var declaredTiles = new ArrayList<Integer>();
+        var declared = qingqueMelds(melds, declaredTiles);
+        if (declared == null) return result;
         boolean showFan = flag(request, "fan", false);
         int wind = 41 + Math.clamp(num(request, "seatWind", 0), 0, 3);
         int flowers = num(request, "flowers", 0);

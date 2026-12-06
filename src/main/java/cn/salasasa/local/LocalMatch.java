@@ -8,8 +8,11 @@ import cn.salasasa.local.riichi.Riichi;
 import cn.salasasa.local.riichi.RiichiMatchPolicy;
 import cn.salasasa.local.riichi.RiichiPoints;
 import cn.salasasa.local.riichi.RiichiRound;
+import cn.salasasa.local.shape.HandShape;
+import cn.salasasa.local.sichuan.Sichuan;
 import cn.salasasa.local.sichuan.SichuanSettlement;
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.TurtleSticker;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 
@@ -45,8 +48,11 @@ final class LocalMatch {
     final RiichiMatchPolicy policy;
     final RiichiTableFlow riichiFlow = new RiichiTableFlow(this);
     final BigInteger seed;
-    final int maxRound, stepTime, roundTime, minimum, delay;
-    final boolean gb, riichi, sichuan, exchange, casual, untimed;
+    final int maxRound, stepTime, roundTime, minimum, delay, playerCount;
+    final boolean gb, riichi, sichuan, sanma, qingque, hongque, doubles, exchange, xueliu, casual, untimed;
+    final HongqueTableFlow hongqueFlow;
+    final Set<TablePlayer> withdrawn = new LinkedHashSet<>();
+    int withdrawalRevision;
     LocalWall wall;
     int round = 1,
             serial = 1,
@@ -59,7 +65,7 @@ final class LocalMatch {
             source,
             kongs,
             direction;
-    boolean called, replacement, afterClaim, rob, closedKong;
+    boolean called, replacement, afterClaim, rob, closedKong, pendingNuki, nukiDraw;
     String votePhase = "idle", voteKind = "";
     final Set<UUID> approvals = new HashSet<>();
     final List<Integer> dice = new ArrayList<>();
@@ -72,6 +78,7 @@ final class LocalMatch {
     final Map<TablePlayer, Long> lastHandSync = new HashMap<>();
     private final Map<UUID, List<Integer>> exposedHands = new HashMap<>();
     final List<JsonObject> settlements = new ArrayList<>();
+    final List<Integer> teamRoundDifferences = new ArrayList<>();
     private boolean sichuanHandsRevealed;
     Runnable pendingCuoheResume;
     Phase phase;
@@ -115,18 +122,22 @@ final class LocalMatch {
         this.loop = loop;
         this.output = output;
         this.preset = preset;
-        rule =
-                switch (preset) {
-                    case "beginner", "intermediate", "advanced", "mcrpl" -> "guobiao";
-                    case "majsoul", "tenhou" -> "riichi";
-                    case "sichuan", "sichuan_exchange" -> "sichuan";
-                    default -> throw new IllegalArgumentException("未知规则");
-                };
+        var spec = RuleCatalog.requirePreset(preset);
+        if (!spec.hasLocalEngine()) throw new IllegalArgumentException("未知本地规则");
+        playerCount = spec.seatCount();
+        if (names.size() != playerCount) throw new IllegalArgumentException("玩家人数与规则不匹配");
+        rule = spec.roomRule();
         gb = rule.equals("guobiao");
         riichi = rule.equals("riichi");
+        sanma = riichi && playerCount == 3;
+        qingque = rule.equals("qingque");
+        hongque = rule.equals("hongque");
+        hongqueFlow = hongque ? new HongqueTableFlow(this) : null;
         sichuan = rule.equals("sichuan");
-        exchange = preset.equals("sichuan_exchange");
-        channel = gb ? "GB" : rule;
+        doubles = spec.subRule().equals("sichuan/doubles");
+        xueliu = spec.subRule().equals(Sichuan.XUELIU_EXCHANGE_RULE);
+        exchange = preset.equals("sichuan_exchange") || xueliu;
+        channel = spec.channel();
         config = LobbyRules.tableConfig(preset, options);
         detail = riichi ? config.getAsJsonObject("detailed_config") : config;
         policy = new RiichiMatchPolicy(config);
@@ -135,7 +146,7 @@ final class LocalMatch {
         roundTime = num(config, "roundTimerValue", 20);
         casual = "casual".equals(str(config, "local_mode", ""));
         untimed = casual || roundTime == 0 && stepTime == 0;
-        minimum = num(config, "hepai_limit", gb ? 8 : riichi ? 1 : 0);
+        minimum = num(config, "hepai_limit", gb ? 8 : riichi || qingque ? 1 : 0);
         delay =
                 switch (str(config, "bot_speed", "medium")) {
                     case "instant" -> 0;
@@ -165,8 +176,8 @@ final class LocalMatch {
                 });
         if (seats.stream().noneMatch(p -> p.bot < 0))
             throw new IllegalArgumentException("至少需要一位真人玩家");
-        Collections.rotate(seats, -new TableRandom(seed).below(4));
-        for (int i = 0; i < 4; i++) seats.get(i).original = i;
+        if (!hongque) Collections.rotate(seats, -new TableRandom(seed).below(playerCount));
+        for (int i = 0; i < playerCount; i++) seats.get(i).original = i;
     }
 
     void start() {
@@ -185,7 +196,7 @@ final class LocalMatch {
         dice.clear();
         direction = 0;
         kongs = 0;
-        called = replacement = afterClaim = rob = false;
+        called = replacement = afterClaim = rob = pendingNuki = nukiDraw = false;
         policy.reset();
         kongLedger.clear();
         deferredWins.clear();
@@ -194,17 +205,24 @@ final class LocalMatch {
         firstNextDealer = -1;
         lastWinner = -1;
         declaring = false;
-        turn = sichuan ? dealer : 0;
+        turn = sichuan || hongque ? dealer : 0;
         var random =
-                new TableRandom(TableRandom.derive(seed, Integer.toString(gb ? round : serial)));
+                new TableRandom(TableRandom.derive(seed, Integer.toString(gb || qingque ? round : serial)));
         wall =
                 new LocalWall(
                         rule,
-                        flag(config, "use_flowers", true),
+                        playerCount,
+                        gb && flag(config, "use_flowers", true),
                         flag(config, "red_dora", true),
                         random);
         for (var p : seats) p.reset(roundTime);
-        if (exchange) {
+        if (hongque) {
+            output.accept(obj("event", "seating", "players", seats.stream().map(p -> p.id.toString()).toList()));
+            openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
+            hongqueFlow.begin();
+            return;
+        }
+        if (exchange && !xueliu) {
             dice.add(1 + random.below(6));
             dice.add(1 + random.below(6));
             int side = (dice.get(0) + dice.get(1) - 1) % 4;
@@ -215,7 +233,7 @@ final class LocalMatch {
                     for (int n = 0; n < batch; n++)
                         seats.get((dealer + j) % 4).hand.add(wall.draw(false));
         } else for (var p : seats) for (int i = 0; i < 13; i++) p.hand.add(wall.draw(false));
-        if (!riichi) {
+        if (!riichi && !qingque) {
             seats.get(turn).hand.add(wall.draw(false));
             seats.get(turn).drawn = true;
         }
@@ -229,8 +247,9 @@ final class LocalMatch {
         for (var p : seats) sendSnapshot(p);
         // Hold bots until the 3.9s opening deal animation completes on clients in real matches.
         openingHoldUntil = realClock ? nanoTime.getAsLong() + TimeUnit.MILLISECONDS.toNanos(3850) : 0L;
-        if (sichuan) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
-        else if (riichi) draw(turn, "deal_tile");
+        if (sichuan && !doubles) opening(exchange ? Phase.EXCHANGE : Phase.VOID);
+        else if (doubles) handWindow();
+        else if (riichi || qingque) draw(turn, "deal_tile");
         else openingFlowers(0);
     }
 
@@ -266,7 +285,7 @@ final class LocalMatch {
     /** Public bystander projection synced to all nearby players on the server. */
     JsonObject publicSnapshot() {
         var rows = new JsonArray();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
             // Casual mode reveals all hands openly to bystanders; competitive mode masks concealed hands as blank tiles (0).
             var exposed = exposedHands.get(other.id);
@@ -297,6 +316,7 @@ final class LocalMatch {
         return obj(
                 "gamestate_id", id,
                 "room_rule", rule,
+                "sub_rule", str(config, "sub_rule", ""),
                 "casual", casual,
                 "current_round", round,
                 "hand_serial", serial,
@@ -335,8 +355,9 @@ final class LocalMatch {
     }
 
     JsonObject snapshot(TablePlayer p) {
+        if (hongque) return hongqueFlow.snapshot(p, false);
         var rows = new JsonArray();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < playerCount; i++) {
             var other = seats.get(i);
             var row = other.view(i, other == p || casual);
             if (gb && other != p) {
@@ -354,6 +375,10 @@ final class LocalMatch {
                     .getAsJsonObject()
                     .add("sbr_received_tiles", obj("v", received.get(p)).get("v"));
         var info = config.deepCopy();
+        if (doubles) info.add("sichuan_teams", obj("team_by_player_index", List.of(0, 1, 0, 1),
+                "settled_scores", obj("0", seats.get(0).baseScore + seats.get(2).baseScore,
+                        "1", seats.get(1).baseScore + seats.get(3).baseScore)));
+        if (unlimited()) info.add("unlimited_info", unlimitedInfo());
         var allDora = wall.indicators(false);
         var baseDora = allDora.isEmpty() ? List.<Integer>of() : allDora.subList(0, 1);
         var kanDora = allDora.size() > 1 ? allDora.subList(1, allDora.size()) : List.<Integer>of();
@@ -615,7 +640,7 @@ final class LocalMatch {
                         stepTime);
         for (var e : extra.entrySet()) ask.add(e.getKey(), e.getValue());
         asks.put(p, ask);
-        send(p, askPacket(p, ask));
+        if (!hongque) send(p, askPacket(p, ask));
         arm(p);
     }
 
@@ -630,6 +655,10 @@ final class LocalMatch {
     private void resendPendingAsk(TablePlayer p) {
         var ask = asks.get(p);
         if (ask == null) return;
+        if (hongque) {
+            send(p, hongqueFlow.update(p, List.of()));
+            return;
+        }
         var retry = ask.deepCopy();
         long now = nanoTime.getAsLong();
         long left = frozenClocks.getOrDefault(p, Math.max(0,
@@ -784,6 +813,14 @@ final class LocalMatch {
             for (var recipient : seats) sendNow(recipient, frame);
             return;
         }
+        if (type.equals("gamestate/unlimited_end") && unlimited() && phase != Phase.READY) {
+            if (flag(msg, "withdrawn", false) ? withdrawn.add(p) : withdrawn.remove(p)) {
+                withdrawalRevision++;
+                broadcast(obj("type", "gamestate/unlimited_update", "gamestate_id", id,
+                        "unlimited_info", unlimitedInfo()));
+            }
+            return;
+        }
         if (type.equals("cancel_timeout_auto_moqie")) {
             boolean wasHosted = p.hosted;
             p.hosted = false;
@@ -793,6 +830,12 @@ final class LocalMatch {
         }
         if (type.startsWith("gamestate/vote_")) {
             vote(p, type, msg);
+            return;
+        }
+        if (hongque && type.equals("gamestate/hongque/action")) {
+            if (frozen() || !asks.containsKey(p) || num(msg, "action_tick", -1) != tick)
+                throw new IllegalArgumentException("操作窗口已关闭");
+            accept(p, msg);
             return;
         }
         String prefix = "gamestate/" + (riichi ? "riichi" : "GB") + "/";
@@ -862,7 +905,7 @@ final class LocalMatch {
                         "seatWind",
                         i,
                         "roundWind",
-                        (round - 1) / 4 % 4,
+                        (round - 1) / playerCount % 4,
                         "self",
                         self,
                         "minimum",
@@ -870,13 +913,15 @@ final class LocalMatch {
                         "flowers",
                         p.flowers.size(),
                         "lastTile",
-                        wall.remaining() == 0,
+                        wall.remaining() == 0 && !(self && nukiDraw),
                         "lastCopy",
                         publicCopies == (self ? 3 : 4),
                         "afterKong",
                         replacement,
                         "robKong",
-                        rob,
+                        rob && !pendingNuki,
+                        "robNuki",
+                        rob && pendingNuki,
                         "firstTurn",
                         first,
                         "riichi",
@@ -932,7 +977,8 @@ final class LocalMatch {
             if (p.oldRiver.stream().map(Wire::normal).anyMatch(waits::contains)) return false;
         }
         var result = LocalScoring.score(rule, ctx);
-        if (sichuan && !self && num(result, "fan", 0) <= p.passedRonFan) return false;
+        if (sichuan && !doubles && (!xueliu || p.flowers.isEmpty())
+                && !self && num(result, "fan", 0) <= p.passedRonFan) return false;
         return flag(result, "legal", false)
                 || (gb || riichi)
                         && flag(config, "open_cuohe", false)
@@ -945,6 +991,7 @@ final class LocalMatch {
                 || p.hand.get(index) != tile
                 || p.forbidden.contains(normal(tile))) return false;
         if (p.riichi && index != p.hand.size() - 1) return false;
+        if (xueliu && !p.flowers.isEmpty() && (!p.drawn || index != p.hand.size() - 1)) return false;
         return !sichuan
                 || tile / 10 == p.missing
                 || p.hand.stream().noneMatch(t -> t / 10 == p.missing);
@@ -967,7 +1014,7 @@ final class LocalMatch {
                 "seatWind",
                 seats.indexOf(p),
                 "roundWind",
-                (round - 1) / 4 % 4);
+                (round - 1) / playerCount % 4);
     }
 
     void handWindow() {
@@ -980,16 +1027,21 @@ final class LocalMatch {
         List<String> actions = new ArrayList<>();
         JsonObject extra = new JsonObject();
         if (openingFlowersComplete) extra.addProperty("opening_buhua_complete", true);
-        if (!afterClaim && offeredWin(p, p.hand.getLast(), true)) actions.add("hu_self");
+        if (canNuki(p)) actions.add("nuki");
+        boolean openingXueliu = xueliu && !called && turn == dealer
+                && seats.stream().allMatch(seat -> seat.oldRiver.isEmpty());
+        if (!afterClaim && !openingXueliu && offeredWin(p, p.hand.getLast(), true)) actions.add("hu_self");
         if (gb && p.hand.stream().anyMatch(t -> t >= 51 && t <= 58)) actions.add("buhua");
         var concealed = new ArrayList<Integer>();
         var added = new ArrayList<Integer>();
-        if (!p.wrongWin && !afterClaim && wall.remaining() > 0 && (!riichi || kongs < 4)) {
+        if (!p.wrongWin && (qingque || !afterClaim && wall.remaining() > 0) && (!riichi || canRiichiKan())) {
             for (int tile : p.hand.stream().map(Wire::normal).distinct().toList()) {
                 if (sichuan && tile / 10 == p.missing || tile > 47) continue;
-                if (p.count(tile) == 4 && (!p.riichi || Riichi.canAnkan(handContext(p), tile)))
+                if (p.count(tile) == 4 && (!p.riichi || Riichi.canAnkan(handContext(p), tile))
+                        && postWinKongAllowed(p, "angang", tile))
                     concealed.add(tile);
-                if (!p.riichi && p.melds.stream().anyMatch(m -> isPung(m, tile))) added.add(tile);
+                if (!p.riichi && p.melds.stream().anyMatch(m -> isPung(m, tile))
+                        && postWinKongAllowed(p, "jiagang", tile)) added.add(tile);
             }
         }
         if (!concealed.isEmpty()) actions.add("angang");
@@ -1009,10 +1061,12 @@ final class LocalMatch {
         extra.add("local_hand_tiles", obj("v", p.hand).get("v"));
         extra.addProperty("local_draw_slot", p.drawn);
         if (sichuan) {
-            var forced = p.hand.stream().filter(t -> t / 10 == p.missing).distinct().toList();
+            var forced = xueliu && !p.flowers.isEmpty() && p.drawn ? List.of(p.hand.getLast())
+                    : p.hand.stream().filter(t -> t / 10 == p.missing).distinct().toList();
             extra.add("forced_cut_tiles", obj("v", forced).get("v"));
+            if (xueliu && !p.flowers.isEmpty()) extra.addProperty("local_draw_only", true);
         }
-        extra.addProperty("deal_tile_type", replacement ? "deal_gang_tile" : "deal_tile");
+        extra.addProperty("deal_tile_type", nukiDraw ? "deal_nuki_tile" : replacement ? "deal_gang_tile" : "deal_tile");
         ask(p, actions, extra);
         broadcastHiddenHand(p, openingFlowersComplete);
     }
@@ -1052,7 +1106,7 @@ final class LocalMatch {
     }
 
     void openingFlowers(int index) {
-        for (int i = index; i < 4; i++) {
+        for (int i = index; i < playerCount; i++) {
             var p = seats.get(i);
             if (p.hand.stream().anyMatch(t -> t >= 51 && t <= 58)) {
                 turn = i;
@@ -1063,7 +1117,7 @@ final class LocalMatch {
             }
         }
         turn = 0;
-        for (int i = 1; i < 4; i++) seats.get(i).drawn = false;
+        for (int i = 1; i < playerCount; i++) seats.get(i).drawn = false;
         handWindow(true);
     }
 
@@ -1138,7 +1192,7 @@ final class LocalMatch {
         personal.add("opponents", opponents);
         personal.addProperty("wall_left", wall.remaining());
         personal.addProperty("minimum", minimum);
-        personal.addProperty("roundWind", (round - 1) / 4 % 4);
+        personal.addProperty("roundWind", (round - 1) / playerCount % 4);
         personal.addProperty("seatWind", seats.indexOf(p));
         personal.addProperty("flowers", p.flowers.size());
         personal.addProperty("sub_rule", str(config, "sub_rule", ""));
@@ -1151,8 +1205,14 @@ final class LocalMatch {
 
     JsonObject automatic(TablePlayer p) {
         if (phase == Phase.READY) return obj("action", "ready");
+        if (hongque) return hongqueFlow.automatic(p);
         var move = BotStrategy.choose(Math.max(p.bot, 0), botView(p, asks.get(p)));
         String a = str(move, "action_type", "pass");
+        if (xueliu && !p.flowers.isEmpty() && p.drawn && a.equals("cut")) {
+            move.addProperty("TileId", p.hand.getLast());
+            move.addProperty("cutIndex", p.hand.size() - 1);
+            move.addProperty("cutClass", true);
+        }
         move.addProperty("action", a);
         move.addProperty(
                 "targetTile",
@@ -1172,6 +1232,10 @@ final class LocalMatch {
         String a = str(msg, "action", "");
         if (ask == null || !choices(ask).contains(a))
             throw new IllegalArgumentException("此时不能进行该操作");
+        if (hongque && phase != Phase.READY) {
+            hongqueFlow.accept(p, msg, a);
+            return;
+        }
         int target = num(msg, "targetTile", 0);
         switch (phase) {
             case HAND -> {
@@ -1191,6 +1255,9 @@ final class LocalMatch {
                     }
                     consumeClock(p);
                     discard(p, i, slot, a.equals("riichi_cut"));
+                } else if (a.equals("nuki")) {
+                    consumeClock(p);
+                    beginNuki(p);
                 } else if (a.equals("buhua")) {
                     if (target == 0)
                         target =
@@ -1352,16 +1419,21 @@ final class LocalMatch {
 
     JsonObject bySeat(java.util.function.ToIntFunction<TablePlayer> fn) {
         var o = new JsonObject();
-        for (int i = 0; i < 4; i++) o.addProperty("" + i, fn.applyAsInt(seats.get(i)));
+        for (int i = 0; i < playerCount; i++) o.addProperty("" + i, fn.applyAsInt(seats.get(i)));
         return o;
     }
 
     void exchangeHands() {
         window(Phase.EXCHANGE_ANIMATION);
-        var rng =
-                TableRandom.fromText(
-                        TableRandom.derive(seed, Integer.toString(serial)) + ":sbr-exchange");
+        var rng = TableRandom.fromText(TableRandom.derive(seed, Integer.toString(serial))
+                + (xueliu ? ":exchange_three" : ":sbr-exchange"));
         dice.clear();
+        if (xueliu) {
+            direction = 1 + rng.below(3);
+            exchangeMotion(direction);
+            loop.schedule(this::completeExchange, 2750, TimeUnit.MILLISECONDS);
+            return;
+        }
         dice.add(1 + rng.below(6));
         dice.add(1 + rng.below(6));
         exchangeMotion(0);
@@ -1378,13 +1450,18 @@ final class LocalMatch {
 
     void exchangeMotion(int dir) {
         tick++;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < playerCount; i++) {
             var p = seats.get(i);
             var out = exchanged.get(p);
+            var exchange = obj("dice", dice, "direction", dir, "outgoing_tiles", out);
+            if (casual && dir != 0) {
+                exchange.add("open_batches",
+                        obj("batches", seats.stream().map(exchanged::get).toList()).get("batches"));
+            }
             var motion =
                     obj(
                             "xueliu_exchange",
-                            obj("dice", dice, "direction", dir, "outgoing_tiles", out),
+                            exchange,
                             "action_tick",
                             tick,
                             "player_index",
@@ -1398,7 +1475,7 @@ final class LocalMatch {
     void completeExchange() {
         if (phase != Phase.EXCHANGE_ANIMATION) return;
         for (var p : seats) for (int tile : exchanged.get(p)) p.hand.remove(Integer.valueOf(tile));
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < playerCount; i++) {
             var p = seats.get((i + direction) % 4);
             var in = exchanged.get(seats.get(i));
             p.hand.addAll(in);
@@ -1409,8 +1486,8 @@ final class LocalMatch {
     }
 
     int nextActive(int from) {
-        for (int n = 1; n <= 4; n++) {
-            int i = (from + n) % 4;
+        for (int n = 1; n <= playerCount; n++) {
+            int i = (from + n) % playerCount;
             if (!seats.get(i).won) return i;
         }
         return -1;
@@ -1419,7 +1496,8 @@ final class LocalMatch {
     void draw(int seat, String type) {
         turn = seat;
         afterClaim = false;
-        replacement = type.equals("deal_gang_tile");
+        nukiDraw = type.equals("deal_nuki_tile");
+        replacement = type.equals("deal_gang_tile") || nukiDraw && flag(detail, "nuki_rinshan", true);
         if (seat < 0 || wall.remaining() <= 0) {
             drawEnd("liuju");
             return;
@@ -1551,19 +1629,69 @@ final class LocalMatch {
         claimWindow(false);
     }
 
+    private boolean canRiichiKan() {
+        return kongs < 4 && (!sanma || wall.replacements() < 8);
+    }
+
+    private boolean canNuki(TablePlayer player) {
+        return sanma && !afterClaim && player.drawn && player.hand.contains(44)
+                && wall.remaining() > 0 && wall.replacements() < 8
+                && (!player.riichi || player.hand.getLast() == 44);
+    }
+
+    private void beginNuki(TablePlayer player) {
+        if (!canNuki(player)) throw new IllegalArgumentException("当前状态不能拔北");
+        policy.beforeNuki();
+        source = turn;
+        lastTile = 44;
+        closedKong = false;
+        if ("none".equals(nukiRonMode())) {
+            commitNuki();
+        } else {
+            pendingNuki = true;
+            claimWindow(true);
+        }
+    }
+
+    String nukiRonMode() {
+        return str(detail, "nuki_ron", "all");
+    }
+
+    boolean canRobNuki(TablePlayer player) {
+        if (!pendingNuki || !nukiRonMode().equals("kokushi")) return true;
+        if (!player.melds.isEmpty() || player.hand.size() != 13) return false;
+        var hand = new ArrayList<>(player.hand);
+        hand.add(44);
+        return cn.salasasa.local.shape.HandShape.thirteenOrphans(
+                cn.salasasa.local.shape.HandShape.counts(hand));
+    }
+
+    private void commitNuki() {
+        var player = seats.get(source);
+        boolean drawn = player.hand.getLast() == 44;
+        player.hand.remove(drawn ? player.hand.size() - 1 : player.hand.indexOf(44));
+        player.flowers.add(44);
+        player.drawn = false;
+        pendingNuki = rob = false;
+        breakFirstTurn();
+        activity(source, "nuki", obj("buhua_tile", 44, "is_mo_buhua", drawn));
+        riichiFlow.publicTags(-1);
+        draw(source, "deal_nuki_tile");
+    }
+
     void claimWindow(boolean kong) {
         rob = kong;
         window(Phase.CLAIM);
         int face = normal(lastTile);
         boolean onlyRon = riichi && riichiFlow.ronOnlyAfterFourKans();
-        for (int distance = 1; distance < 4; distance++) {
-            int i = (source + distance) % 4;
+        for (int distance = 1; distance < playerCount; distance++) {
+            int i = (source + distance) % playerCount;
             var p = seats.get(i);
             // OMU GuobiaoGameState parity: peida (错和陪打) players cannot claim chi/peng/gang/hu.
             if (p.won || p.wrongWin) continue;
             List<String> actions = new ArrayList<>();
             JsonObject pairs = new JsonObject();
-            if (offeredWin(p, lastTile, false)) {
+            if (canRobNuki(p) && offeredWin(p, lastTile, false)) {
                 boolean allowed = true;
                 if (kong && closedKong) {
                     var names =
@@ -1580,10 +1708,11 @@ final class LocalMatch {
                     && face <= 47
                     && (!sichuan || face / 10 != p.missing)
                     && (!riichi || wall.remaining() > 0)) {
-                if (p.count(face) >= 2 && !p.passedPungs.contains(face)) actions.add("peng");
-                if (p.count(face) >= 3 && wall.remaining() > 0 && (!riichi || kongs < 4))
-                    actions.add("gang");
-                if (!sichuan && distance == 1 && face < 40) {
+                if (p.count(face) >= 2 && !p.passedPungs.contains(face)
+                        && (!xueliu || p.flowers.isEmpty())) actions.add("peng");
+                if (p.count(face) >= 3 && (qingque || wall.remaining() > 0) && (!riichi || canRiichiKan())
+                        && postWinKongAllowed(p, "gang", face)) actions.add("gang");
+                if (!sichuan && !sanma && distance == 1 && face < 40) {
                     for (int pos = 0; pos < 3; pos++) {
                         int a = face + (pos == 0 ? -2 : pos == 1 ? -1 : 1),
                                 b = face + (pos == 0 ? -1 : pos == 1 ? 1 : 2);
@@ -1612,6 +1741,15 @@ final class LocalMatch {
                 }
             }
             if (actions.isEmpty()) continue;
+            if (xueliu && !p.flowers.isEmpty() && actions.getFirst().startsWith("hu_")
+                    && !preservesFutureKong(p, lastTile)) {
+                answers.put(p, obj("action", actions.getFirst()));
+                continue;
+            }
+            if (pendingNuki && asks.isEmpty())
+                broadcast(packet("do_action", "do_action_info", obj(
+                        "action_player", source, "action_list", List.of("nuki"),
+                        "is_claim", true, "cut_tile", lastTile, "action_tick", tick)));
             actions.add("pass");
             if (tacticalClaims.enabled()) actions.add("force_pass");
             ask(p, actions, obj("cut_tile", lastTile, "chi_candidates", pairs));
@@ -1629,7 +1767,7 @@ final class LocalMatch {
         var winners = new ArrayList<TablePlayer>();
         for (var e : answers.entrySet())
             if (str(e.getValue(), "action", "").startsWith("hu_")) winners.add(e.getKey());
-        winners.sort(Comparator.comparingInt(p -> Math.floorMod(seats.indexOf(p) - source, 4)));
+        winners.sort(Comparator.comparingInt(p -> Math.floorMod(seats.indexOf(p) - source, playerCount)));
         if (!winners.isEmpty()) {
             if (riichi) {
                 String policy = str(config, "hepai_way", "multi_ron");
@@ -1638,13 +1776,14 @@ final class LocalMatch {
                     return;
                 }
                 if (policy.equals("head_bump")) winners.subList(1, winners.size()).clear();
-            } else if (gb && winners.size() > 1) winners.subList(1, winners.size()).clear();
+            } else if ((gb || qingque) && winners.size() > 1) winners.subList(1, winners.size()).clear();
             win(winners, lastTile, source);
             return;
         }
         if (riichi) riichiFlow.passedRon();
         if (rob) {
-            ownKong();
+            if (pendingNuki) commitNuki();
+            else ownKong();
             return;
         }
         if (declaring) {
@@ -1659,8 +1798,8 @@ final class LocalMatch {
         if (riichi && abortAfterCut()) return;
         TablePlayer best = null;
         int priority = 0;
-        for (int d = 1; d < 4; d++) {
-            var p = seats.get((source + d) % 4);
+        for (int d = 1; d < playerCount; d++) {
+            var p = seats.get((source + d) % playerCount);
             var answer = answers.get(p);
             if (answer == null) continue;
             String action = str(answer, "action", "");
@@ -1678,6 +1817,39 @@ final class LocalMatch {
             return;
         }
         claimedMeld(best, answers.get(best));
+    }
+
+    private boolean postWinKongAllowed(TablePlayer p, String action, int tile) {
+        if (!xueliu || p.flowers.isEmpty()) return true;
+        if (!action.equals("gang") && (!p.drawn || p.hand.getLast() != tile)) return false;
+        return waitsAfterKong(p, action, tile, p.hand).containsAll(p.flowers);
+    }
+
+    private boolean preservesFutureKong(TablePlayer p, int incomingTile) {
+        if (p.flowers.contains(incomingTile) || wall.remaining() <= 0) return false;
+        for (int tile : new HashSet<>(p.hand)) {
+            if (p.count(tile) != 3) continue;
+            var waits = waitsAfterKong(p, "gang", tile, p.hand);
+            if (waits.containsAll(p.flowers) && !waits.contains(incomingTile)) return true;
+        }
+        for (var meld : p.melds) {
+            int tile = meld.get(1);
+            if (!isPung(meld, tile) || p.count(tile) != 0) continue;
+            var hand = new ArrayList<>(p.hand);
+            hand.add(tile);
+            var waits = waitsAfterKong(p, "jiagang", tile, hand);
+            if (waits.containsAll(p.flowers) && !waits.contains(incomingTile)) return true;
+        }
+        return false;
+    }
+
+    private static Set<Integer> waitsAfterKong(TablePlayer p, String action, int tile, List<Integer> hand) {
+        if (tile / 10 == p.missing) return Set.of();
+        var rest = new ArrayList<>(hand);
+        int remove = switch (action) { case "angang" -> 4; case "gang" -> 3; default -> 1; };
+        for (int i = 0; i < remove; i++) if (!rest.remove(Integer.valueOf(tile))) return Set.of();
+        return new HashSet<>(HandShape.waits(HandShape.counts(rest),
+                p.melds.size() + (action.equals("jiagang") ? 0 : 1), true, false));
     }
 
     void claimedMeld(TablePlayer p, JsonObject answer) {
@@ -1698,7 +1870,7 @@ final class LocalMatch {
             mask.addAll(sideways, List.of(1, lastTile));
         } else {
             int groupSize = a.equals("gang") ? 4 : 3;
-            int sideways = SalasasaTableLayout.claimedTileSlot(i, source, groupSize);
+            int sideways = SalasasaTableLayout.claimedTileSlot(i, source, groupSize, playerCount);
             for (int j = 0; j < groupSize; j++) {
                 mask.add(j == sideways ? 1 : 0);
                 mask.add(j == sideways ? lastTile : p.take(face));
@@ -1811,8 +1983,8 @@ final class LocalMatch {
     int firstNextDealer = -1, lastWinner = -1;
 
     boolean[] alreadyWon() {
-        boolean[] won = new boolean[4];
-        for (int i = 0; i < 4; i++) won[i] = seats.get(i).won;
+        boolean[] won = new boolean[playerCount];
+        for (int i = 0; i < playerCount; i++) won[i] = seats.get(i).won;
         return won;
     }
 
@@ -1820,7 +1992,16 @@ final class LocalMatch {
         kongs++;
         if (!sichuan) return;
         var record = SichuanSettlement.kong(a, seats.indexOf(p), from, alreadyWon());
+        if (xueliu && a.equals("gang")) {
+            int[] delta = record.deltas();
+            delta[from]--;
+            delta[record.gainer()]++;
+            record = new SichuanSettlement.Kong(record.gainer(), delta);
+        }
+        if (doubles) record = new SichuanSettlement.Kong(record.gainer(),
+                SichuanSettlement.excludePartner(record.deltas(), record.gainer()));
         kongLedger.add(record);
+        if (doubles) return;
         adjust(record.deltas());
         info.add("gang_score_changes", deltaMap(record.deltas()));
         info.addProperty(
@@ -1830,18 +2011,18 @@ final class LocalMatch {
 
     JsonObject deltaMap(int[] delta) {
         var o = new JsonObject();
-        for (int i = 0; i < 4; i++) o.addProperty("" + i, delta[i]);
+        for (int i = 0; i < playerCount; i++) o.addProperty("" + i, delta[i]);
         return o;
     }
 
     void adjust(int[] delta) {
-        for (int i = 0; i < 4; i++) seats.get(i).score += delta[i];
+        for (int i = 0; i < playerCount; i++) seats.get(i).score += delta[i];
     }
 
     boolean abortAfterCut() {
-        boolean[] r = new boolean[4];
-        int[] ks = new int[4];
-        for (int i = 0; i < 4; i++) {
+        boolean[] r = new boolean[playerCount];
+        int[] ks = new int[playerCount];
+        for (int i = 0; i < playerCount; i++) {
             r[i] = seats.get(i).riichi;
             ks[i] = (int) seats.get(i).melds.stream().filter(m -> m.size() == 8).count();
         }
@@ -1857,6 +2038,10 @@ final class LocalMatch {
     }
 
     void win(List<TablePlayer> winners, int tile, int from) {
+        if (xueliu) {
+            xueliuWin(winners, tile, from);
+            return;
+        }
         boolean self = from < 0;
         if (riichi) winners = riichiFlow.firstStage(winners, tile, from);
         boolean[] won = alreadyWon();
@@ -1868,8 +2053,10 @@ final class LocalMatch {
                 && !kongLedger.isEmpty()
                 && kongLedger.getLast().gainer() == from) {
             var back = SichuanSettlement.refund(kongLedger.removeLast());
-            adjust(back);
-            result(obj("hu_class", "gang_refund", "score_changes", deltaMap(back)), null);
+            if (!doubles) {
+                adjust(back);
+                result(obj("hu_class", "gang_refund", "score_changes", deltaMap(back)), null);
+            }
         }
         for (int n = 0; n < winners.size(); n++) {
             var p = winners.get(n);
@@ -1886,7 +2073,7 @@ final class LocalMatch {
                     p.wrongWin = true;
                     // OMU GuobiaoGameState parity: broadcast peida tag, show cuohe settlement, wait for ready, then resume.
                     var tagMap = new JsonObject();
-                    for (int sIdx = 0; sIdx < 4; sIdx++)
+                    for (int sIdx = 0; sIdx < playerCount; sIdx++)
                         tagMap.add("" + sIdx, obj("v", seats.get(sIdx).tagList()).get("v"));
                     broadcast(packet("refresh_player_tag_list", "refresh_player_tag_list_info",
                             obj("player_to_tag_list", tagMap)));
@@ -1925,6 +2112,7 @@ final class LocalMatch {
             int[] deltas =
                     gb
                             ? Guobiao.payments(i, from, fan)
+                            : qingque ? qingquePayments(i, from, num(evaluation, "base", 0))
                             : riichi
                                     ? ints(
                                                     Riichi.payments(
@@ -1945,6 +2133,7 @@ final class LocalMatch {
                                             self,
                                             exchange,
                                             won);
+            if (doubles) deltas = SichuanSettlement.excludePartner(deltas, i);
             if (riichi) sticks = 0;
             boolean defer = sichuan;
             if (!defer) adjust(deltas);
@@ -1972,6 +2161,7 @@ final class LocalMatch {
                             "hu_score",
                             gb
                                     ? fan
+                                    : qingque ? evaluation.get("fan")
                                     : riichi
                                             ? num(evaluation, "score", 0)
                                             : num(evaluation, "base", 1),
@@ -1979,12 +2169,12 @@ final class LocalMatch {
                             self
                                     ? "hu_self"
                                     : List.of("hu_first", "hu_second", "hu_third")
-                                            .get(Math.floorMod(i - from - 1, 4)),
+                                            .get(Math.floorMod(i - from - 1, playerCount)),
                             "score_changes",
                             deltaMap(deltas),
                             "multi_ron",
                             winners.size() > 1);
-            boolean ongoing = defer && roundWinners.size() < 3;
+            boolean ongoing = defer && !bloodBattleFinished();
             data.addProperty("round_continues", ongoing);
             data.add("hepai_player_hand", obj("v", winningHand).get("v"));
             data.add("hepai_player_combination_mask", obj("v", p.melds).get("v"));
@@ -2017,10 +2207,11 @@ final class LocalMatch {
             result(data, defer && self ? p : null);
         }
         if (riichi && riichiFlow.waitForNextWinner()) return;
+        pendingNuki = false;
         boolean robbedKong = rob;
         declaring = false;
         rob = false;
-        if (sichuan && roundWinners.size() < 3) {
+        if (sichuan && !bloodBattleFinished()) {
             if (!self && !robbedKong
                     && !seats.get(from).river.isEmpty()
                     && seats.get(from).river.getLast() == tile) {
@@ -2028,6 +2219,10 @@ final class LocalMatch {
                 seats.get(from).sideways.removeLast();
             }
             draw(nextActive(seats.indexOf(winners.getLast())), "deal_tile");
+            return;
+        }
+        if (doubles) {
+            drawEnd("team_finished");
             return;
         }
         if (sichuan) settleDeferred(true);
@@ -2043,7 +2238,7 @@ final class LocalMatch {
         if (!riichi && data.has("score_changes")) {
             var changes = data.getAsJsonObject("score_changes");
             var original = new JsonObject();
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < playerCount; i++)
                 original.addProperty("" + seats.get(i).original, num(changes, "" + i, 0));
             data.add("score_history_changes", original);
         }
@@ -2059,8 +2254,75 @@ final class LocalMatch {
         }
     }
 
+    private void xueliuWin(List<TablePlayer> winners, int tile, int from) {
+        boolean self = from < 0;
+        if (firstNextDealer < 0) firstNextDealer = winners.size() > 1 ? from : seats.indexOf(winners.getFirst());
+        boolean robbed = rob;
+        if (robbed && !self) {
+            var sourcePlayer = seats.get(from);
+            sourcePlayer.take(tile);
+            sourcePlayer.drawn = false;
+        }
+        for (int i = 0; i < winners.size(); i++) {
+            var p = winners.get(i);
+            int seat = seats.indexOf(p);
+            var score = LocalScoring.score(rule, context(p, tile, self));
+            if (!flag(score, "legal", false)) throw new IllegalArgumentException("未达到起和条件");
+            int base = num(score, "base", 0);
+            var delta = SichuanSettlement.payWin(seat, from, base, self, true, alreadyWon());
+            adjust(delta);
+            if (self) p.hand.removeLast();
+            p.flowers.add(tile);
+            p.drawn = false;
+            boolean last = i == winners.size() - 1;
+            if (last && !self && !robbed && !seats.get(from).river.isEmpty()) {
+                seats.get(from).river.removeLast();
+                seats.get(from).sideways.removeLast();
+            }
+            var data = obj("hepai_player_index", seat, "hepai_tile", tile, "is_zimo", self,
+                    "ron_discarder_index", from, "is_qianggang", robbed, "recycle_discard", last,
+                    "hu_fan", score.get("names"), "hu_score", base, "hu_class", self ? "hu_self"
+                            : List.of("hu_first", "hu_second", "hu_third").get(i),
+                    "round_continues", true, "suppress_hand_reveal", true, "score_changes", deltaMap(delta),
+                    "multi_ron", winners.size() > 1);
+            if (robbed && i == 0) data.addProperty("local_robbed_hand_count", seats.get(from).hand.size());
+            result(data, null);
+        }
+        rob = false;
+        draw(seats.indexOf(winners.getLast()), "deal_tile");
+    }
+
+    private int[] qingquePayments(int winner, int discarder, int base) {
+        int[] deltas = new int[playerCount];
+        if (discarder < 0) Arrays.fill(deltas, -base);
+        else deltas[discarder] = -3 * base;
+        deltas[winner] = 3 * base;
+        return deltas;
+    }
+
+    private boolean unlimited() {
+        return qingque && flag(config, "unlimited_rounds", false);
+    }
+
+    private JsonObject unlimitedInfo() {
+        return obj("revision", withdrawalRevision, "enabled", true,
+                "finishing", phase == Phase.READY && !withdrawn.isEmpty(), "current_round", round,
+                "withdrawn_players", withdrawn.stream().map(p -> obj("user_id", p.uid, "username", p.name)).toList());
+    }
+
+    private boolean bloodBattleFinished() {
+        return roundWinners.size() >= 3
+                || doubles && roundWinners.size() == 2
+                   && (roundWinners.get(0) + 2) % 4 == roundWinners.get(1);
+    }
+
     void drawEnd(String reason) {
         if (riichi && reason.equals("liuju")) reason = "ryuukyoku";
+        if (xueliu) {
+            settleXueliuWall();
+            finishRound(reason);
+            return;
+        }
         if (sichuan) {
             List<JsonObject> views =
                     seats.stream()
@@ -2078,8 +2340,14 @@ final class LocalMatch {
                                                     "won",
                                                     p.won))
                             .toList();
-            var checks = SichuanSettlement.finish(
-                    views, kongLedger, config, str(config, "sub_rule", "sichuan/standard"), lastWinner);
+            var checks = doubles && bloodBattleFinished() ? List.<SichuanSettlement.Check>of()
+                    : SichuanSettlement.finish(views, kongLedger, config,
+                            str(config, "sub_rule", "sichuan/standard"), lastWinner);
+            if (doubles) {
+                settleSichuanDoubles(checks, reason);
+                finishRound(reason);
+                return;
+            }
             boolean needsFallback = checks.isEmpty() && deferredWins.isEmpty();
             settleSichuanRound(checks.isEmpty());
             for (int index = 0; index < checks.size(); index++) {
@@ -2112,11 +2380,11 @@ final class LocalMatch {
                         null);
             }
             if (needsFallback) result(obj("hu_class", "liuju", "liuju_step", "final",
-                    "liuju_status_final", true, "score_changes", deltaMap(new int[4])), null);
+                    "liuju_status_final", true, "score_changes", deltaMap(new int[playerCount])), null);
             finishRound(reason);
             return;
         }
-        var deltas = new int[4];
+        var deltas = new int[playerCount];
         if (riichi && reason.equals("ryuukyoku")) {
             result(riichiFlow.exhaust(deltas), null);
         } else if (gb && reason.equals("liuju")) {
@@ -2148,19 +2416,114 @@ final class LocalMatch {
     }
 
     void finishRound(String reason) {
+        finishRound(reason, () -> {});
+    }
+
+    void finishRound(String reason, Runnable present) {
         outcome = reason;
         for (var p : seats) {
             p.history.add(p.score - p.baseScore);
             p.rounds.add(round);
         }
         if (phase == Phase.FINISHED) return;
-        beginReady();
+        beginReady(present);
+    }
+
+    private void settleXueliuWall() {
+        sichuanHandsRevealed = true;
+        var revealed = new JsonObject();
+        var hands = new ArrayList<JsonObject>();
+        for (int i = 0; i < playerCount; i++) {
+            var p = seats.get(i);
+            var hand = obj("hand", p.hand, "melds", p.melds, "dingque", p.missing);
+            hands.add(hand);
+            revealed.add("" + i, hand.get("hand"));
+        }
+        result(obj("hu_class", "liuju", "liuju_step", "reveal_hu", "liuju_hu_hands", revealed), null);
+        var checks = SichuanSettlement.finishXueliu(hands, config);
+        for (int i = 0; i < checks.size(); i++) {
+            var check = checks.get(i);
+            String seat = Integer.toString(check.seat());
+            var p = seats.get(check.seat());
+            adjust(check.deltas());
+            result(obj("hu_class", "liuju", "liuju_step", "chajiao", "hepai_player_index", check.seat(),
+                    "liuju_status", obj(seat, check.status()), "liuju_hands", obj(seat, p.hand),
+                    "hepai_player_combination_mask", p.melds, "liuju_status_final", i + 1 == checks.size(),
+                    "score_changes", deltaMap(check.deltas()), "tenpai_tiles", obj(seat, check.waits())), null);
+        }
+    }
+
+    private void settleSichuanDoubles(List<SichuanSettlement.Check> checks, String reason) {
+        sichuanHandsRevealed = true;
+        var before = bySeat(p -> p.score);
+        var players = new JsonArray();
+        var events = new JsonArray();
+        var bySeat = new HashMap<Integer, SichuanSettlement.Check>();
+        for (var check : checks) bySeat.put(check.seat(), check);
+        for (var kong : kongLedger) {
+            int actor = kong.gainer();
+            var p = seats.get(actor);
+            var check = bySeat.get(actor);
+            var delta = check == null || check.status().equals("ting") ? kong.deltas() : new int[4];
+            adjust(delta);
+            events.add(doublesEvent("kong", actor, p.hand, p.melds, delta, "杠", List.of()));
+        }
+        for (var win : deferredWins) {
+            var data = win.details();
+            int actor = num(data, "hepai_player_index", -1);
+            adjust(win.payments());
+            events.add(doublesEvent(flag(data, "is_zimo", false) ? "zimo" : "ron", actor,
+                    data.get("hepai_player_hand"), data.get("hepai_player_combination_mask"), win.payments(),
+                    "", data.get("hu_fan")));
+        }
+        for (var check : checks) {
+            var actor = check.seat();
+            var p = seats.get(actor);
+            adjust(check.deltas());
+            events.add(doublesEvent(check.status().startsWith("hua_zhu") ? "penalty" : "chajiao",
+                    actor, p.hand, p.melds, check.deltas(), check.status(), List.of()));
+        }
+        for (int i = 0; i < 4; i++) {
+            var p = seats.get(i);
+            var check = bySeat.get(i);
+            players.add(obj("seat", i, "original_seat", p.original, "team_id", i % 2, "username", p.name,
+                    "hand", p.hand, "melds", p.melds, "status", p.won ? "hu"
+                            : check == null ? "unfinished" : check.status()));
+        }
+        var change = new int[4];
+        for (int i = 0; i < 4; i++) change[i] = seats.get(i).score - num(before, "" + i, 0);
+        var summary = obj("version", 2, "round", round, "max_rounds", maxRound * 4, "dealer_seat", dealer,
+                "reason", reason, "players", players, "events", events,
+                "scores_before", before, "scores_after", bySeat(p -> p.score), "changes", deltaMap(change),
+                "team_totals", List.of(seats.get(0).score + seats.get(2).score, seats.get(1).score + seats.get(3).score),
+                "team_changes", List.of(change[0] + change[2], change[1] + change[3]));
+        teamRoundDifferences.add((change[0] + change[2]) - (change[1] + change[3]));
+        var revealed = new JsonObject();
+        for (int seat = 0; seat < playerCount; seat++)
+            revealed.add("" + seat, obj("hand", seats.get(seat).hand).get("hand"));
+        result(obj("hu_class", "liuju", "liuju_step", "board_summary", "sichuan_settlement", summary,
+                "liuju_hu_hands", revealed,
+                "liuju_status_final", true, "score_changes", deltaMap(change)), null);
+        deferredWins.clear();
+    }
+
+    private JsonObject doublesEvent(String kind, int actor, Object hand, Object melds,
+            int[] change, String detail, Object fans) {
+        int payers = (int) Arrays.stream(change).filter(score -> score < 0).count();
+        return obj("kind", kind, "seat", actor, "hand", hand, "melds", melds, "changes", deltaMap(change),
+                "detail", detail, "fans", fans, "points", -Arrays.stream(change).min().orElse(0),
+                "per_payer", payers > 1, "duration_ms", 2500);
     }
 
     private void beginReady() {
+        beginReady(() -> {});
+    }
+
+    private void beginReady(Runnable present) {
         window(Phase.READY);
         resultId = UUID.randomUUID().toString();
         for (var p : seats) if (p.bot < 0) ask(p, List.of("ready"), new JsonObject());
+        present.run();
         readyStatus();
         if (asks.isEmpty()) nextRound();
     }
@@ -2199,9 +2562,9 @@ final class LocalMatch {
         broadcast(msg);
     }
 
-    private JsonObject settlementSync() {
+    JsonObject settlementSync() {
         var ready = new JsonObject();
-        for (int i = 0; i < 4; i++) ready.addProperty("" + i, !asks.containsKey(seats.get(i)));
+        for (int i = 0; i < playerCount; i++) ready.addProperty("" + i, !asks.containsKey(seats.get(i)));
         return obj(
                         "phase",
                         "waiting_ready",
@@ -2245,14 +2608,16 @@ final class LocalMatch {
             round = num(next, "round", round + 1);
             honba = num(next, "honba", 0);
         } else {
-            if (round >= 4 * maxRound) {
+            if (unlimited() ? !withdrawn.isEmpty() : round >= 4 * maxRound) {
                 end();
                 return;
             }
             round++;
-            if (sichuan) {
+            if (doubles) {
+                dealer = (dealer + 1) % playerCount;
+            } else if (sichuan) {
                 if (firstNextDealer >= 0) dealer = firstNextDealer;
-            } else if (round == 5 || round == 9 || round == 13) {
+            } else if (!hongque && (round == 5 || round == 9 || round == 13)) {
                 int[] order =
                         round == 5
                                 ? new int[] {1, 0, 3, 2}
@@ -2264,7 +2629,7 @@ final class LocalMatch {
                                         if (order[n] == p.original) return n;
                                     throw new AssertionError();
                                 }));
-            } else Collections.rotate(seats, -1);
+            } else if (!hongque) Collections.rotate(seats, -1);
         }
         serial++;
         beginRound();
@@ -2291,17 +2656,19 @@ final class LocalMatch {
                             config);
             sticks = fin.get("sticks").getAsInt();
             pts = fin.getAsJsonArray("points");
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < playerCount; i++)
                 entry.get(i).score = fin.getAsJsonArray("scores").get(i).getAsInt();
         }
         var sorted =
                 entry.stream()
                         .sorted(Comparator.comparingInt((TablePlayer s) -> s.score).reversed())
                         .toList();
-        for (int rank = 0; rank < 4; rank++) {
+        int teamWinner = doubles ? winningSichuanTeam() : -1;
+        for (int rank = 0; rank < playerCount; rank++) {
             var p = sorted.get(rank);
             int place =
-                    exchange
+                    doubles ? (teamWinner < 0 || seats.indexOf(p) % 2 == teamWinner ? 1 : 2)
+                    : exchange
                             ? 1 + (int) entry.stream().filter(s -> s.score > p.score).count()
                             : rank + 1;
             int ties = (int) entry.stream().filter(s -> s.score == p.score).count();
@@ -2324,6 +2691,7 @@ final class LocalMatch {
                                     : pts.get(p.original).getAsDouble()
                                             - riichiFlow.resultPenalty(p));
             if (exchange) row.addProperty("competition_points", competition);
+            if (doubles) row.addProperty("team_id", seats.indexOf(p) % 2);
             standings.add("" + seats.indexOf(p), row);
         }
         broadcast(
@@ -2338,6 +2706,15 @@ final class LocalMatch {
                     () -> output.accept(obj("event", "ended", "game", id)),
                     drain,
                     TimeUnit.NANOSECONDS);
+    }
+
+    private int winningSichuanTeam() {
+        int blue = seats.get(0).score + seats.get(2).score;
+        int red = seats.get(1).score + seats.get(3).score;
+        if (blue != red) return blue > red ? 0 : 1;
+        for (var difference : teamRoundDifferences.reversed())
+            if (difference != 0) return difference > 0 ? 0 : 1;
+        return -1;
     }
 
     private record Ballot(UUID voter, String kind) {}

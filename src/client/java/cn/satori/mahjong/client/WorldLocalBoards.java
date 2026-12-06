@@ -85,6 +85,10 @@ final class WorldLocalBoards {
     private static Snapshot build(JsonObject j) {
         String rule = PlayBoard.text(j, "room_rule");
         boolean casual = PlayBoard.bool(j, "casual");
+        int playersCount = PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
+        var chairs = PlayBoard.ints(j, "physical_chairs");
+        List<Integer> displaySeats = chairs.size() == playersCount
+                ? chairs.stream().map(TableOrientation::cloudSeat).toList() : List.of();
         int round = PlayBoard.number(j, "current_round", 1);
         int dealer = rule.equals("sichuan") ? Math.clamp(PlayBoard.number(j, "dealer_index", 0), 0, 3) : 0;
         int turn = PlayBoard.number(j, "current_player_index", 0);
@@ -104,7 +108,8 @@ final class WorldLocalBoards {
             int idx = PlayBoard.number(p, "player_index", -1);
             if (idx >= 0 && idx < 4) players[idx] = p;
         }
-        for (int seat = 0; seat < 4; seat++) {
+        for (int seat = 0; seat < playersCount; seat++) {
+            int firstTile = list.size();
             JsonObject p = players[seat];
             if (p == null) {
                 centerSeats.add(new TableCenter.Seat(0, seat, seat == dealer, false, turn == seat, -1, false));
@@ -115,7 +120,7 @@ final class WorldLocalBoards {
             int missing = Math.clamp(PlayBoard.number(p, "dingque_suit", 0), 0, 3);
             boolean won = PlayBoard.bool(p, "is_hu");
             centerSeats.add(new TableCenter.Seat(
-                    score, Math.floorMod(seat - dealer, 4), seat == dealer, stick, turn == seat, missing - 1, won));
+                    score, Math.floorMod(seat - dealer, playersCount), seat == dealer, stick, turn == seat, missing - 1, won));
 
             List<Integer> hand = PlayBoard.ints(p, "hand_tiles");
             if (PlayBoard.bool(p, "hand_revealed")) reveals.put(seat, List.copyOf(hand));
@@ -161,7 +166,7 @@ final class WorldLocalBoards {
                     melds.add(mask);
                 }
             }
-            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual);
+            SalasasaTableLayout.melds(list, seat, melds, PlayBoard::face, casual, rule.equals("hongque"));
             List<Integer> flowers = PlayBoard.ints(p, "huapai_list");
             for (int i = 0; i < flowers.size(); i++) {
                 list.add(SalasasaTableLayout.flower(seat, i, PlayBoard.face(flowers.get(i))));
@@ -172,6 +177,9 @@ final class WorldLocalBoards {
             if (stick) {
                 list.add(TableLayout.riichiStick("world-stick-" + seat, seat));
             }
+            if (!displaySeats.isEmpty())
+                for (int i = firstTile; i < list.size(); i++)
+                    list.set(i, TableLayout.rotateSeat(list.get(i), displaySeats.get(seat)));
         }
         // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
         int wallCount = Math.clamp(remaining + (rule.equals("riichi") ? 14 : 0), 0, 136);
@@ -200,12 +208,12 @@ final class WorldLocalBoards {
                 rule.equals("GB") ? "guobiao" : rule,
                 "",
                 round,
-                Math.floorMod(Math.max(0, round - 1) / 4, 4),
-                Math.max(0, round - 1) % 4 + 1,
+                Math.floorMod(Math.max(0, round - 1) / playersCount, 4),
+                Math.max(0, round - 1) % playersCount + 1,
                 remaining,
                 honba,
                 sticks,
-                List.copyOf(centerSeats));
+                List.copyOf(centerSeats), displaySeats);
         var hints = new PlayHints();
         hints.snapshot(j);
         hints.indicators(dora, j.getAsJsonArray("players_info").size() == 3);

@@ -12,6 +12,16 @@ import java.util.List;
 public final class RiichiPoints {
     private RiichiPoints() {}
 
+    private static int playerCount(JsonObject config) {
+        return "riichi/sanma".equals(string(config, "sub_rule", "")) ? 3 : 4;
+    }
+
+    private static int tsumoShare(int share, int missing, JsonObject config) {
+        return playerCount(config) == 3
+                        && string(detail(config, "sanma_tsumo"), "sanma_tsumo", "loss").equals("split")
+                ? share + ((missing + 199) / 200) * 100 : share;
+    }
+
     private static int rounded(int points) {
         return (points + 99) / 100 * 100;
     }
@@ -51,16 +61,18 @@ public final class RiichiPoints {
             int sticks,
             JsonObject config) {
         int base = base(fan, fu, units, config);
+        int payers = playerCount(config) - 1;
         int main = rounded(base * (self ? 2 : dealer ? 6 : 4));
         int additional = self ? rounded(base * (dealer ? 2 : 1)) : 0;
         int bonus = flag(detail(config, "honba_enabled"), "honba_enabled", true) ? honba * 100 : 0;
         JsonObject result = new JsonObject();
         result.addProperty("main", main);
         result.addProperty("additional", additional);
-        result.addProperty("main_bonus", self ? bonus : bonus * 3);
+        result.addProperty("main_bonus", self ? bonus : bonus * payers);
         result.addProperty("additional_bonus", self ? bonus : 0);
         result.addProperty("kyoutaku_bonus", sticks * 1000);
-        result.addProperty("total", main + 2 * additional + 3 * bonus + 1000 * sticks);
+        int extra = self ? tsumoShare(0, dealer ? main : additional, config) * payers : 0;
+        result.addProperty("total", main + (payers - 1) * additional + payers * bonus + extra + 1000 * sticks);
         return result;
     }
 
@@ -73,13 +85,14 @@ public final class RiichiPoints {
             int honba,
             int sticks,
             JsonObject config) {
-        int[] deltas = new int[4];
+        int players = playerCount(config);
+        int[] deltas = new int[players];
         if (!flag(score, "legal", false)) return json(deltas);
         if (winner < 0
-                || winner >= 4
+                || winner >= players
                 || dealer < 0
-                || dealer >= 4
-                || discarder >= 4
+                || dealer >= players
+                || discarder >= players
                 || discarder == winner)
             throw new IllegalArgumentException("Invalid riichi settlement seat");
         boolean self = discarder < 0;
@@ -94,12 +107,13 @@ public final class RiichiPoints {
                         honba,
                         sticks,
                         config);
-        for (int payer = 0; payer < 4; payer++) {
+        for (int payer = 0; payer < players; payer++) {
             if (payer == winner || (!self && payer != discarder)) continue;
             int payment =
                     (!self || payer == dealer)
                             ? c.get("main").getAsInt()
                             : c.get("additional").getAsInt();
+            if (self) payment = tsumoShare(payment, c.get(dealer == winner ? "main" : "additional").getAsInt(), config);
             payment += c.get("main_bonus").getAsInt();
             deltas[payer] -= payment;
             deltas[winner] += payment;
@@ -113,7 +127,7 @@ public final class RiichiPoints {
             for (String name : liability.keySet()) {
                 int liable = number(liability, name, -1);
                 if (liable < 0
-                        || liable >= 4
+                        || liable >= players
                         || liable == winner
                         || !components.has(name)
                         || remaining == 0) continue;
@@ -121,11 +135,16 @@ public final class RiichiPoints {
                 if (first < 0) first = liable;
                 remaining -= part;
                 if (self) {
-                    for (int payer = 0; payer < 4; payer++)
-                        if (payer != winner)
-                            deltas[payer] +=
-                                    part * ((winner == dealer || payer == dealer) ? 16000 : 8000);
-                    deltas[liable] -= part * (winner == dealer ? 48000 : 32000);
+                    for (int payer = 0; payer < players; payer++) {
+                        if (payer == winner) continue;
+                        int share = tsumoShare(part * (winner == dealer || payer == dealer ? 16000 : 8000),
+                                part * (winner == dealer ? 16000 : 8000), config);
+                        deltas[payer] += share;
+                        deltas[winner] -= share;
+                    }
+                    int full = part * (winner == dealer ? 48000 : 32000);
+                    deltas[liable] -= full;
+                    deltas[winner] += full;
                 } else {
                     int half = part * (winner == dealer ? 24000 : 16000);
                     deltas[discarder] += half;
@@ -135,8 +154,8 @@ public final class RiichiPoints {
             int bonus = c.get("main_bonus").getAsInt();
             if (first >= 0 && bonus > 0) {
                 if (self) {
-                    for (int i = 0; i < 4; i++) if (i != winner) deltas[i] += bonus;
-                    deltas[first] -= 3 * bonus;
+                    for (int i = 0; i < players; i++) if (i != winner) deltas[i] += bonus;
+                    deltas[first] -= (players - 1) * bonus;
                 } else if (string(detail(config, "pao_honba"), "pao_honba", "liable")
                         .equals("liable")) {
                     deltas[discarder] += bonus;
@@ -147,10 +166,10 @@ public final class RiichiPoints {
         int kanLiable = number(score, "daiminkan_pao_liable", -1);
         if (self
                 && kanLiable >= 0
-                && kanLiable < 4
+                && kanLiable < players
                 && kanLiable != winner
                 && flag(detail(config, "pao_daiminkan_rinshan"), "pao_daiminkan_rinshan", false)) {
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < players; i++)
                 if (i != kanLiable && i != winner && deltas[i] < 0) {
                     deltas[kanLiable] += deltas[i];
                     deltas[i] = 0;
@@ -164,25 +183,27 @@ public final class RiichiPoints {
      */
     public static JsonArray drawPayments(
             List<Integer> tenpai, List<Integer> nagashi, int dealer, JsonObject config) {
-        int[] delta = new int[4];
+        int players = playerCount(config);
+        int[] delta = new int[players];
         if (!nagashi.isEmpty() && flag(detail(config, "nagashi_mangan"), "nagashi_mangan", true)) {
             for (int winner : nagashi)
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < players; i++)
                     if (i != winner) {
-                        int p = winner == dealer || i == dealer ? 4000 : 2000;
+                        int p = tsumoShare(winner == dealer || i == dealer ? 4000 : 2000,
+                                winner == dealer ? 4000 : 2000, config);
                         delta[i] -= p;
                         delta[winner] += p;
                     }
-        } else if (!tenpai.isEmpty() && tenpai.size() < 4) {
+        } else if (!tenpai.isEmpty() && tenpai.size() < players) {
             String pool = string(detail(config, "noten_penalty"), "noten_penalty", "3000");
             int n = tenpai.size();
             if (pool.equals("fixed_gap_2000")) {
-                for (int i = 0; i < 4; i++)
-                    delta[i] = tenpai.contains(i) ? 500 * (4 - n) : -500 * n;
+                for (int i = 0; i < players; i++)
+                    delta[i] = tenpai.contains(i) ? 500 * (players - n) : -500 * n;
             } else {
                 int value = Integer.parseInt(pool);
-                for (int i = 0; i < 4; i++)
-                    delta[i] = tenpai.contains(i) ? value / n : -value / (4 - n);
+                for (int i = 0; i < players; i++)
+                    delta[i] = tenpai.contains(i) ? value / n : -value / (players - n);
             }
         }
         return json(delta);
@@ -205,9 +226,10 @@ public final class RiichiPoints {
      */
     public static JsonObject finalScores(
             int[] scores, int startingScore, int sticks, JsonObject config) {
-        if (scores.length != 4) throw new IllegalArgumentException("Four seat scores required");
+        int players = playerCount(config);
+        if (scores.length != players) throw new IllegalArgumentException("Score count does not match the rules");
         int[] latest = scores.clone();
-        Integer[] rank = {0, 1, 2, 3};
+        Integer[] rank = java.util.stream.IntStream.range(0, players).boxed().toArray(Integer[]::new);
         Arrays.sort(
                 rank,
                 Comparator.<Integer>comparingInt(i -> scores[i])
@@ -217,7 +239,7 @@ public final class RiichiPoints {
         if (sticks > 0 && !mode.equals("discard")) {
             int top = 1;
             if (mode.equals("shared"))
-                while (top < 4 && scores[rank[0]] == scores[rank[top]]) top++;
+                while (top < players && scores[rank[0]] == scores[rank[top]]) top++;
             for (int i = 0; i < top; i++)
                 latest[rank[i]] += 100 * sticks * (10 / top + (i < 10 % top ? 1 : 0));
             sticks = 0;
@@ -237,13 +259,21 @@ public final class RiichiPoints {
                             };
                     default -> new int[4];
                 };
+        if (players == 3) {
+            int bonus = switch (uma) {
+                case "none" -> 0;
+                case "sanma_20", "10_20" -> 20000;
+                default -> 15000;
+            };
+            award = new int[] {bonus, 0, -bonus};
+        }
         int returned = number(detail(config, "return_score"), "return_score", 0);
         if (returned == 0) returned = startingScore;
-        award[0] += 4 * (returned - startingScore);
+        award[0] += players * (returned - startingScore);
         if (string(detail(config, "tie_break"), "tie_break", "initial").equals("shared")) {
-            for (int i = 0; i < 4; ) {
+            for (int i = 0; i < players; ) {
                 int j = i + 1;
-                while (j < 4 && scores[rank[j]] == scores[rank[i]]) j++;
+                while (j < players && scores[rank[j]] == scores[rank[i]]) j++;
                 int total = 0;
                 for (int k = i; k < j; k++) total += award[k] / 100;
                 for (int k = i; k < j; k++)
@@ -254,8 +284,8 @@ public final class RiichiPoints {
                 i = j;
             }
         }
-        double[] points = new double[4];
-        for (int i = 0; i < 4; i++)
+        double[] points = new double[players];
+        for (int i = 0; i < players; i++)
             points[rank[i]] = (latest[rank[i]] - returned + award[i]) / 1000.0;
         var result = new JsonObject();
         var pointArray = new JsonArray();

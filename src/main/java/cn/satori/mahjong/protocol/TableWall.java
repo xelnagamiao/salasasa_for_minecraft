@@ -58,14 +58,22 @@ public final class TableWall {
     /** Cosmetic slot allocation for protocols that expose only a wall count. No tile identities are inferred. */
     public static TableWall counted(int count) {
         int size = Math.clamp(count, 0, 136);
-        return new TableWall(java.util.stream.IntStream.range(0, size).boxed().toList(), Math.min(135, size), false);
+        return new TableWall(java.util.stream.IntStream.range(0, size).boxed().toList(), Math.min(135, size), false, 4, 136, 13);
     }
 
     public static TableWall projected(List<Integer> slots, int drawnSlot) {
-        return new TableWall(List.copyOf(slots), drawnSlot, true);
+        return projected(slots, drawnSlot, 4);
     }
 
-    private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst) {
+    public static TableWall projected(List<Integer> slots, int drawnSlot, int players) {
+        return new TableWall(List.copyOf(slots), drawnSlot, true, players, players == 3 ? 108 : 136, 13);
+    }
+
+    public static TableWall projectedHongque(List<Integer> slots, int drawnSlot) {
+        return new TableWall(List.copyOf(slots), drawnSlot, true, 4, 126, 11);
+    }
+
+    private TableWall(List<Integer> slots, int drawnSlot, boolean upperFirst, int players, int initialCount, int handSize) {
         counted=true;
         roller=0;
         dealing=false;
@@ -74,11 +82,11 @@ public final class TableWall {
         indicators=List.of();
         remaining=slots;
         var opening=new ArrayList<Deal>();
-        int slot=135;
-        for (int packet=0;packet<16;packet++) {
-            int seat=packet%4;
-            int start=packet/4*4;
-            for(int index=start;index<Math.min(13,start+4);index++) {
+        int slot = initialCount - 1;
+        for (int packet=0;packet < players * ((handSize + 3) / 4);packet++) {
+            int seat=packet % players;
+            int start=packet / players * 4;
+            for(int index=start;index<Math.min(handSize,start+4);index++) {
                 opening.add(new Deal(seat, index, upperFirst ? slot ^ 1 : slot, packet));
                 slot--;
             }
@@ -86,7 +94,7 @@ public final class TableWall {
         deal=List.copyOf(opening);
         firstDraw=upperFirst ? slot ^ 1 : slot;
         drawn=new JsonArray();
-        for(int seat=0;seat<4;seat++)drawn.add(drawnSlot);
+        for(int seat=0;seat < players; seat++) drawn.add(drawnSlot);
     }
 
     private static List<Integer> ints(JsonArray values) {

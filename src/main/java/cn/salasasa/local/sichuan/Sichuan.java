@@ -13,6 +13,7 @@ import java.util.List;
 /** Salasasa's standard Sichuan blood battle and SBR 2025 exchange-three scoring. */
 public final class Sichuan {
     public static final String EXCHANGE_RULE = "sichuan/xuezhan_exchange";
+    public static final String XUELIU_EXCHANGE_RULE = "sichuan/xueliu_exchange";
 
     private Sichuan() {}
 
@@ -76,6 +77,8 @@ public final class Sichuan {
         boolean robbed = flag(request, "robKong") || flag(request, "chankan");
         if (robbed) way.add("抢杠");
         if ((flag(request, "lastTile") || flag(request, "last")) && !robbed) way.add("海底");
+        if (XUELIU_EXCHANGE_RULE.equals(text(request, "sub_rule", "")))
+            return scoreXueliuExchange(request, r, all, physical, pairs, normal, melds.size(), way);
         for (String term : List.of("杠上花", "杠上炮", "抢杠", "海底"))
             if (way.contains(term)) {
                 names.add(term);
@@ -126,6 +129,51 @@ public final class Sichuan {
         r.addProperty("base", base(fan, exchange));
         r.add("names", out);
         return r;
+    }
+
+    private static JsonObject scoreXueliuExchange(JsonObject request, JsonObject result, List<Integer> all,
+            int[] physical, boolean pairs, List<HandShape.Division> divisions, int meldCount, java.util.Set<String> way) {
+        boolean pure = all.stream().map(tile -> tile / 10).distinct().count() == 1;
+        boolean simples = all.stream().noneMatch(tile -> tile % 10 == 1 || tile % 10 == 9);
+        boolean closed = true;
+        var masks = request.getAsJsonArray("melds");
+        if (masks != null) for (var item : masks) {
+            if (item.isJsonArray()) {
+                for (int i = 0; i < item.getAsJsonArray().size(); i += 2) {
+                    int direction = item.getAsJsonArray().get(i).getAsInt();
+                    if (direction == 1 || direction == 3) closed = false;
+                }
+            } else if (item.getAsString().startsWith("g") || item.getAsString().startsWith("k")) closed = false;
+        }
+        var roots = new ArrayList<String>();
+        for (int count : physical) if (count == 4) roots.add("根");
+        for (String name : List.of("杠上花", "杠上炮", "抢杠", "海底")) if (way.contains(name)) roots.add(name);
+        var names = new ArrayList<String>();
+        int value = 0;
+        if (!divisions.isEmpty()) {
+            boolean pungs = divisions.stream().anyMatch(d -> d.groups().stream().noneMatch(HandShape.Group::sequence));
+            if (meldCount == 4 && pungs) { names.add(pure ? "清金钩钓" : "金钩钓"); value = pure ? 16 : 8; }
+            else if (pungs) { names.add(pure ? "清碰" : "碰碰胡"); value = pure ? 10 : 4; }
+            else { names.add(pure ? "清一色" : "基本胡"); value = pure ? 6 : 2; }
+            if (closed) { names.add("门清"); value++; }
+        }
+        int pairsValue = pure ? 12 : 6;
+        if (pairs && pairsValue > value) {
+            names.clear();
+            names.add(pure ? "清七对" : "七对");
+            value = pairsValue;
+        }
+        if (simples) { names.add("断幺九"); value++; }
+        names.addAll(roots);
+        int fan = value * (roots.size() + 1);
+        int minimum = integer(request, "minimum", integer(request.getAsJsonObject("config"), "hepai_limit", 0));
+        var fanNames = new JsonArray();
+        names.forEach(fanNames::add);
+        result.addProperty("legal", fan >= minimum);
+        result.addProperty("fan", fan);
+        result.addProperty("base", fan);
+        result.add("names", fanNames);
+        return result;
     }
 
     public static int base(int fan, boolean exchange) {

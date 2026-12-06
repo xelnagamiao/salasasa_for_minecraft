@@ -12,7 +12,7 @@ import com.google.gson.JsonObject;
 import java.util.*;
 
 /**
- * Event and settlement decisions for a four-player riichi table. All methods run on the match
+ * Event and settlement decisions for a riichi table. All methods run on the match
  * thread.
  */
 final class RiichiTableFlow {
@@ -54,10 +54,11 @@ final class RiichiTableFlow {
     }
 
     void passedRon() {
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < game.playerCount; i++)
             if (i != game.source) {
                 TablePlayer p = game.seats.get(i);
-                if (shapeWait(p, game.lastTile, game.rob && game.closedKong)) {
+                if ((!game.pendingNuki || game.canRobNuki(p))
+                        && shapeWait(p, game.lastTile, game.rob && game.closedKong)) {
                     p.temporaryFuriten = true;
                     if (p.riichi) p.permanentFuriten = true;
                 }
@@ -79,7 +80,7 @@ final class RiichiTableFlow {
         List<List<String>> privateTags = game.seats.stream().map(p -> tags(p, true)).toList();
         for (TablePlayer viewer : game.seats) {
             var map = new JsonObject();
-            for (int i = 0; i < 4; i++) {
+            for (int i = 0; i < game.playerCount; i++) {
                 var p = game.seats.get(i);
                 var tags = privateTags.get(i);
                 if (p != viewer)
@@ -173,8 +174,8 @@ final class RiichiTableFlow {
     }
 
     void wrongWin(TablePlayer player, boolean self, int winTile) {
-        boolean[] paid = new boolean[4];
-        for (int i = 0; i < 4; i++) paid[i] = game.seats.get(i).riichi;
+        boolean[] paid = new boolean[game.playerCount];
+        for (int i = 0; i < game.playerCount; i++) paid[i] = game.seats.get(i).riichi;
         int i = game.seats.indexOf(player);
         var penalty = RiichiRound.chombo(i, 0, paid, game.config);
         int[] delta = ints(penalty.getAsJsonArray("changes")).stream().mapToInt(v -> v).toArray();
@@ -231,7 +232,7 @@ final class RiichiTableFlow {
         for (int indicator : game.wall.indicators(false))
             publicCopies.remove(Integer.valueOf(indicator));
         view.add("heuristic_visible", obj("v", publicCopies).get("v"));
-        view.addProperty("round_wind", (game.round - 1) / 4 % 4);
+        view.addProperty("round_wind", (game.round - 1) / game.playerCount % 4);
         view.addProperty("dealer_seat", 0);
         view.addProperty("open_tanyao", flag(game.detail, "open_tanyao", true));
         view.addProperty("furiten", furiten(player));
@@ -251,7 +252,7 @@ final class RiichiTableFlow {
 
     JsonObject originalDeltas(int[] delta) {
         JsonObject result = new JsonObject();
-        for (int i = 0; i < 4; i++) result.addProperty("" + game.seats.get(i).original, delta[i]);
+        for (int i = 0; i < game.playerCount; i++) result.addProperty("" + game.seats.get(i).original, delta[i]);
         return result;
     }
 
@@ -294,7 +295,7 @@ final class RiichiTableFlow {
     JsonObject exhaust(int[] delta) {
         List<Integer> nagashi = new ArrayList<>();
         JsonObject hands = new JsonObject(), waiting = new JsonObject();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < game.playerCount; i++) {
             TablePlayer p = game.seats.get(i);
             var waits = Riichi.waits(hand(p));
             if ((p.riichi || p.declareTenpai) && !waits.isEmpty()) {
@@ -306,7 +307,7 @@ final class RiichiTableFlow {
                 nagashi.add(i);
         }
         var changes = RiichiPoints.drawPayments(game.tenpai, nagashi, 0, game.config);
-        for (int i = 0; i < 4; i++) delta[i] = changes.get(i).getAsInt();
+        for (int i = 0; i < game.playerCount; i++) delta[i] = changes.get(i).getAsInt();
         game.adjust(delta);
         return obj(
                 "hu_class",

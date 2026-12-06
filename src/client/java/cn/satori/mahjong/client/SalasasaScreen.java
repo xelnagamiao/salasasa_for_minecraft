@@ -428,6 +428,13 @@ final class SalasasaScreen extends Screen {
     }
 
     static String presetName(String preset) {
+        if (preset.equals("qingque") || preset.equals("hongque")) return tr("salasasa.ranked." + preset);
+        if (preset.equals("mleague")) return tr("salasasa.ui.riichi") + " · M.League";
+        if (preset.equals("sichuan_doubles")) return tr("salasasa.social.rule.sichuan_doubles");
+        if (preset.equals("sichuan_xueliu_exchange")) return tr("salasasa.rule.sichuan.xueliu_exchange");
+        if (RuleCatalog.seatCountForPreset(preset) == 3)
+            return tr("salasasa.ranked.sanma") + " · " + tr("salasasa.form."
+                    + (preset.equals("sanma_tenhou") ? "tenhou" : "majsoul"));
         int index = KEYS.indexOf(preset);
         return index < 0 ? preset : PlatformText.label(NAMES.get(index));
     }
@@ -685,7 +692,7 @@ final class SalasasaScreen extends Screen {
 
         var options = new ArrayList<Option>();
         var excluded = Set.of(
-                "type", "sub_rule", "password", "roomname", "gameround", "local_mode",
+                "type", "sub_rule", "password", "roomname", "gameround", "local_mode", "max_player",
                 "show_moqie_hint", "use_custom_seed", "custom_hepai_limit", "random_seed", "hepai_limit");
         c.settings
                 .entrySet()
@@ -708,7 +715,7 @@ final class SalasasaScreen extends Screen {
             options.add(basicOption("custom_hepai_limit"));
             if (customHepaiOn) options.add(basicOption("hepai_limit"));
         }
-        if ((c.preset.equals("majsoul") || c.preset.equals("tenhou")) && c.settings.has("detailed_config")) {
+        if (c.settings.has("detailed_config")) {
             options.add(new Option(c.settings, RoomRuleGrid.RIICHI_ADVANCED_KEY, tr("salasasa.ui.advanced_settings"), null, null));
             if (riichiAdvancedOpen) {
                 for (var raw : LobbyRules.riichiOptions()) {
@@ -831,7 +838,10 @@ final class SalasasaScreen extends Screen {
                 c.settings.addProperty("stepTimerValue", 0);
             }
         }
-        if (preserveLength) c.settings.addProperty("gameround", rounds);
+        if (preserveLength) {
+            if (RuleCatalog.seatCountForPreset(preset) == 3) rounds = Math.min(rounds, 2);
+            c.settings.addProperty("gameround", rounds);
+        }
         else rounds = c.settings.get("gameround").getAsInt();
         c.length = rounds == 4 ? "quanzhuang" : rounds == 3 ? "sanfeng" : rounds == 2 ? "banzhuang" : "dongfeng";
         ruleGrid.reset();

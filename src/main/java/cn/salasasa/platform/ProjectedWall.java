@@ -64,7 +64,12 @@ public final class ProjectedWall {
     }
 
     public TableWall frame(int authoritativeCount) {
+        return frame(authoritativeCount, false);
+    }
+
+    public TableWall frame(int authoritativeCount, boolean hongque) {
         if (slots.size() != authoritativeCount) restore(rule, authoritativeCount, tailDraws);
-        return TableWall.projected(slots, drawn);
+        return hongque ? TableWall.projectedHongque(slots, drawn)
+                : TableWall.projected(slots, drawn, rule == Replacement.SANMA_RINSHAN ? 3 : 4);
     }
 }

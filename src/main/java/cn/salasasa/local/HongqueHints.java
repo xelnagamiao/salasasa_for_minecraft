@@ -17,8 +17,21 @@ final class HongqueHints {
     private static final int COLOURS = 14, RANKS = 9, TILE_COUNT = COLOURS * RANKS;
     private static final GroupIndex INDEX = new GroupIndex();
 
-    private record Group(BigInteger mask, List<Integer> numbers, List<Integer> colours, int step, boolean rainbow) {
+    record Group(BigInteger mask, List<Integer> numbers, List<Integer> colours, int step, boolean rainbow) {
         boolean sequence() { return step != 0; }
+        List<Integer> tiles() {
+            var result = new ArrayList<Integer>();
+            for (var bits = mask; bits.signum() != 0; bits = bits.clearBit(bits.getLowestSetBit()))
+                result.add(id(bits.getLowestSetBit()));
+            return result;
+        }
+    }
+
+    record Fan(String name, int value, int count) {}
+
+    record Score(int base, List<Fan> fans) {
+        int total() { return fans.stream().mapToInt(fan -> fan.value() * fan.count()).sum(); }
+        int points() { return total() == 0 ? 1 : base * total(); }
     }
 
     private HongqueHints() {}
@@ -91,7 +104,7 @@ final class HongqueHints {
         return rows;
     }
 
-    private static List<List<Group>> partitions(BigInteger hand, Map<BigInteger, List<List<Group>>> memo) {
+    static List<List<Group>> partitions(BigInteger hand, Map<BigInteger, List<List<Group>>> memo) {
         if (hand.signum() == 0) return List.of(List.of());
         var known = memo.get(hand);
         if (known != null) return known;
@@ -110,7 +123,15 @@ final class HongqueHints {
     }
 
     private static int points(List<Group> groups, boolean closed) {
-        int base = (closed ? 5 : 3), fan = closed ? 1 : 0;
+        return score(groups, closed, false, false).points();
+    }
+
+    static Score score(List<Group> groups, boolean closed, boolean heavenly, boolean lastDraw) {
+        int base = closed ? 5 : 3;
+        var fans = new ArrayList<Fan>();
+        if (heavenly && closed) fans.add(new Fan("天和", 18, 1));
+        else if (closed) fans.add(new Fan("门清", 1, 1));
+        if (lastDraw) fans.add(new Fan("海底", 2, 1));
         int coverage = 0, rainbow = 0, total = 0;
         int[] colourCounts = new int[COLOURS];
         var matches = new HashMap<List<Integer>, Integer>();
@@ -130,10 +151,11 @@ final class HongqueHints {
             if (group.sequence()) {
                 runs.add(group);
                 sequences.merge(group.numbers, 1, Integer::sum);
-                if (!group.rainbow && group.colours.getFirst().equals(group.colours.getLast())) fan++;
+                if (!group.rainbow && group.colours.getFirst().equals(group.colours.getLast()))
+                    fans.add(new Fan("清顺", 1, 1));
             } else {
                 triplets.merge(group.numbers.getFirst(), 1, Integer::sum);
-                if (size >= 4) fan++;
+                if (size >= 4) fans.add(new Fan("清刻", 1, 1));
             }
             matches.merge(group.colours, 1, Integer::sum);
             mirror.merge(group.numbers, 1, Integer::sum);
@@ -145,35 +167,48 @@ final class HongqueHints {
                 half &= (colour & 1) == 1;
             }
         }
-        fan += stacked(triplets, 2, 6, 12) + stacked(sequences, 1, 3, 6) + stacked(matches, 2, 6, 12);
+        stacked(fans, triplets, "同刻", 2, 6, 12);
+        stacked(fans, sequences, "同顺", 1, 3, 6);
+        stacked(fans, matches, "同花", 2, 6, 12);
         int max = java.util.Arrays.stream(colourCounts).max().orElse(0);
-        if (max >= 7) fan += max >= 9 ? 6 : 3;
-        if (rainbow > 0) fan += rainbow >= 2 ? 12 : 6;
+        if (max >= 7) fans.add(max >= 9 ? new Fan("九归一", 6, 1) : new Fan("七归一", 3, 1));
+        if (rainbow > 0) fans.add(rainbow >= 2 ? new Fan("双虹会", 12, 1) : new Fan("彩虹", 6, 1));
         long levels = java.util.Arrays.stream(colourCounts).filter(count -> count > 0).count();
         int primary = Integer.bitCount(coverage);
-        if (primary == 1) fan += 18;
-        else if (levels == 14) fan += 12;
-        else if (levels == total) fan += 6;
-        else if (primary == 2) fan += 12;
-        else if (primary == 3) fan += 6;
-        if (pure || half) fan += 2;
-        if (numbers.size() == 1) fan += 18;
-        else if (numbers.size() == 2) fan += 12;
-        else if (numbers.size() == 3 && arithmetic(List.copyOf(numbers))) fan += 6;
-        else if (fitsFourSlots(numbers)) fan += 3;
-        if (terminal) fan += 2;
+        if (primary == 1) fans.add(new Fan("清一色", 18, 1));
+        else if (levels == 14) fans.add(new Fan("全彩", 12, 1));
+        else if (levels == total) fans.add(new Fan("光谱", 6, 1));
+        else if (primary == 2) fans.add(new Fan("双色", 12, 1));
+        else if (primary == 3) fans.add(new Fan("三色", 6, 1));
+        if (pure || half) fans.add(new Fan(pure ? "全纯色" : "全半色", 2, 1));
+        if (numbers.size() == 1) fans.add(new Fan("清一数", 18, 1));
+        else if (numbers.size() == 2) fans.add(new Fan("二数", 12, 1));
+        else if (numbers.size() == 3 && arithmetic(List.copyOf(numbers))) fans.add(new Fan("三数", 6, 1));
+        else if (fitsFourSlots(numbers)) fans.add(new Fan("四数", 3, 1));
+        if (terminal) fans.add(new Fan("全带幺", 2, 1));
         if (mirror.entrySet().stream().allMatch(row -> row.getValue().equals(mirror.get(
-                row.getKey().reversed().stream().map(n -> 10 - n).toList())))) fan += 2;
-        if (runs.isEmpty() && numbers.size() > 2) fan += 3;
-        if (runs.size() == groups.size()) fan++;
-        fan += switch (groups.size()) { case 1 -> 6; case 2 -> 3; case 3 -> 1; default -> 0; };
-        if (hasDragon(runs)) fan += 3;
-        fan += consecutive(runs);
-        return fan == 0 ? 1 : base * fan;
+                row.getKey().reversed().stream().map(n -> 10 - n).toList())))) fans.add(new Fan("镜像", 2, 1));
+        if (runs.isEmpty() && numbers.size() > 2) fans.add(new Fan("碰碰和", 3, 1));
+        if (runs.size() == groups.size()) fans.add(new Fan("平和", 1, 1));
+        switch (groups.size()) {
+            case 1 -> fans.add(new Fan("金龙", 6, 1));
+            case 2 -> fans.add(new Fan("二金", 3, 1));
+            case 3 -> fans.add(new Fan("三金", 1, 1));
+        }
+        if (hasDragon(runs)) fans.add(new Fan("一条龙", 3, 1));
+        int chain = consecutive(runs);
+        if (chain > 0) fans.add(new Fan(chain == 6 ? "四连顺" : "三连顺", chain, 1));
+        var merged = new java.util.LinkedHashMap<String, Fan>();
+        for (var f : fans) merged.merge(f.name(), f, (a, b) -> new Fan(a.name(), a.value(), a.count() + b.count()));
+        return new Score(base, merged.values().stream().sorted(java.util.Comparator.comparingInt(Fan::value).reversed()).toList());
     }
 
-    private static int stacked(Map<?, Integer> counts, int two, int three, int four) {
-        return counts.values().stream().mapToInt(n -> n >= 4 ? four : n == 3 ? three : n == 2 ? two : 0).sum();
+    private static void stacked(List<Fan> fans, Map<?, Integer> counts, String name, int two, int three, int four) {
+        for (int count : counts.values()) {
+            if (count >= 4) fans.add(new Fan("四" + name, four, 1));
+            else if (count == 3) fans.add(new Fan("三" + name, three, 1));
+            else if (count == 2) fans.add(new Fan("双" + name, two, 1));
+        }
     }
 
     private static boolean arithmetic(List<Integer> sequence) {
@@ -222,7 +257,7 @@ final class HongqueHints {
         }
     }
 
-    private static BigInteger mask(List<Integer> tiles) {
+    static BigInteger mask(List<Integer> tiles) {
         BigInteger mask = BigInteger.ZERO;
         for (int tile : tiles) {
             int bit = index(tile);
@@ -231,6 +266,10 @@ final class HongqueHints {
         }
         return mask;
     }
+
+    static Group group(List<Integer> tiles) { return INDEX.groups.get(mask(tiles)); }
+
+    static List<Group> groupsAt(int tile) { return INDEX.byTile.get(index(tile)); }
 
     private static int id(int slot) { return 1001 + (slot / RANKS) * 10 + slot % RANKS; }
 

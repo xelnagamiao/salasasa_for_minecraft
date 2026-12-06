@@ -52,7 +52,7 @@ final class TableCenterRenderer {
         for (int seat = 0; seat < players; seat++) {
             var info = center.seats().get(seat);
             pose.pushPose();
-            int displayed = cn.satori.mahjong.protocol.TableOrientation.displayedSeat(center.viewer(), seat, players);
+            int displayed = center.displaySeat(seat);
             pose.mulPose(Axis.YP.rotationDegrees(displayed * 90));
             rect(
                     -212,
@@ -92,7 +92,7 @@ final class TableCenterRenderer {
             pose.popPose();
         }
         pose.pushPose();
-        pose.mulPose(Axis.YP.rotationDegrees(center.viewer() * 90));
+        pose.mulPose(Axis.YP.rotationDegrees(center.displaySeat(center.viewer()) * 90));
         boolean guobiao = center.ruleMode().equals("guobiao");
         text(
                 center.ruleMode().equals("sichuan")

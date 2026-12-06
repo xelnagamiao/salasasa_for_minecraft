@@ -43,6 +43,7 @@ final class PlayBoard {
     String id = "";
     int viewer;
     private int playerCount = 4;
+    private List<Integer> physicalChairs = List.of();
     private boolean qingque, unlimited, withdrew;
     private boolean endingUnlimited;
     private int unlimitedRevision = -1;
@@ -557,9 +558,19 @@ final class PlayBoard {
                 var exchange = ask.getAsJsonObject("xueliu_exchange");
                 if (exchange != null && actor == viewer) {
                     if (exchange.has("dice")) sichuan.roll(ints(exchange, "dice"), scene.now());
+                    var batches = new ArrayList<List<Integer>>();
+                    var openBatches = exchange.getAsJsonArray("open_batches");
+                    for (int seat = 0; seat < 4; seat++) {
+                        if (openBatches != null && openBatches.size() == 4)
+                            batches.add(openBatches.get(seat).getAsJsonArray().asList().stream()
+                                    .map(JsonElement::getAsInt).toList());
+                        else
+                            batches.add(seat == viewer ? ints(exchange, "outgoing_tiles") : List.of());
+                    }
+                    var hands = Arrays.stream(seats).map(s -> s.hand).toList();
+                    var orders = Arrays.stream(seats).map(this::displayOrder).toList();
                     var motion = sichuan.animate(number(ask, "action_tick", -1),
-                            number(exchange, "direction", 0), viewer, ints(exchange, "outgoing_tiles"),
-                            seats[viewer].hand, displayOrder(seats[viewer]));
+                            number(exchange, "direction", 0), viewer, batches, hands, orders);
                     if (motion != null) events.add(motion);
                 }
             }
@@ -735,6 +746,7 @@ final class PlayBoard {
                 || packet.has("do_action_info")
                 || packet.has("show_result_info")
                 || packet.has("ask_hand_action_info")
+                || type.endsWith("/game_end")
                 || type.endsWith("/update_dora")) {
             long now = scene.now();
             updateScene(projectedCenter(), events, now, snapshot);
@@ -763,7 +775,10 @@ final class PlayBoard {
                             remaining,
                             honba,
                             sticks,
-                            List.copyOf(centerSeats));
+                            List.copyOf(centerSeats),
+                            physicalChairs.isEmpty() ? List.of()
+                                    : java.util.stream.IntStream.range(0, playerCount)
+                                            .map(this::displaySeat).boxed().toList());
     }
 
     private void acceptHongque(JsonObject packet, JsonObject state) {
@@ -999,7 +1014,7 @@ final class PlayBoard {
     }
 
     private void updateScene(TableCenter center, JsonArray events, long now, boolean snapshot) {
-        TableWall wallFrame = wall.frame(wallSize());
+        TableWall wallFrame = wall.frame(wallSize(), channel.equals("hongque"));
         if (client.library.table == null) scene.catchUpLive(now);
         scene.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
                 ++version, layout(wallFrame), center, reactionDiscardKey(), wallFrame, events, now, snapshot);
@@ -1086,6 +1101,7 @@ final class PlayBoard {
             for (int i = 0; i < 4; i++) seats[i].score = number(scores, "" + i, seats[i].score);
         var summary = HongqueWire.object(packet, "sichuan_settlement");
         if (summary != null) {
+            revealSettlementHands(HongqueWire.object(packet, "liuju_hu_hands"), events);
             sichuanLedger = new SichuanSettlementLedger(summary, true);
             roundResult = null;
             options = waitingForReady && !readySeats.get(viewer) ? List.of("ready") : List.of();
@@ -1221,10 +1237,13 @@ final class PlayBoard {
         id = incomingId;
         qingque = text(j, "room_rule").equals("qingque");
         playerCount = text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
+        var chairs = ints(j, "physical_chairs");
+        physicalChairs = playerCount == 3 && chairs.size() == playerCount
+                && chairs.stream().allMatch(chair -> chair >= 0 && chair < 4)
+                && new java.util.HashSet<>(chairs).size() == playerCount ? List.copyOf(chairs) : List.of();
         unlimited = bool(j, "unlimited_rounds") || text(j, "match_queue_type").equals("qingque_elo_unlimited");
         withdrew = false;
         endingUnlimited = false;
-        if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
         channel = switch (text(j, "room_rule")) {
             case "riichi" -> "riichi";
             case "sichuan" -> "sichuan";
@@ -1290,6 +1309,7 @@ final class PlayBoard {
                     s.melds.add(mask);
                 }
         }
+        if (j.has("unlimited_info")) updateUnlimited(j.getAsJsonObject("unlimited_info"));
         restoreWall(number(j, "replacement_draws", completedReplacements()));
         firstActionAfterSnapshot = !j.has("replacement_draws");
         if (turn == viewer && separateDraw(seats[viewer]) && !client.spectator && client.library.table == null)
@@ -1343,7 +1363,7 @@ final class PlayBoard {
 
     private void delta(JsonObject j, int cutSource) {
         int who = number(j, "action_player", -1);
-        if (who < 0 || who > 3) return;
+        if (who < 0 || who >= playerCount) return;
         Seat s = seats[who];
         List<String> actions = strings(j, "action_list");
         status = s.displayName() + " " + String.join(" · ", actions.stream().map(PlayBoard::title).toList());
@@ -1465,6 +1485,12 @@ final class PlayBoard {
 
     int playerCount() { return playerCount; }
 
+    int displaySeat(int seat) {
+        if (!physicalChairs.isEmpty())
+            return Math.floorMod(viewer + physicalChairs.get(viewer) - physicalChairs.get(seat), 4);
+        return cn.satori.mahjong.protocol.TableOrientation.displayedSeat(viewer, seat, playerCount);
+    }
+
     boolean unlimited() { return unlimited; }
 
     boolean withdrew() { return withdrew; }
@@ -1485,8 +1511,9 @@ final class PlayBoard {
         endingUnlimited = bool(state, "finishing");
         withdrew = false;
         var players = state.getAsJsonArray("withdrawn_players");
+        int ownUserId = client.online ? client.userId : seats[viewer].uid;
         if (players != null) for (var player : players) {
-            if (number(player.getAsJsonObject(), "user_id", -1) == client.userId) withdrew = true;
+            if (number(player.getAsJsonObject(), "user_id", -1) == ownUserId) withdrew = true;
         }
     }
 
@@ -1580,7 +1607,7 @@ final class PlayBoard {
             if (s.stick)
                 list.add(TableLayout.riichiStick("stick-" + seat, seat));
             if (playerCount == 3) {
-                int displayed = cn.satori.mahjong.protocol.TableOrientation.displayedSeat(viewer, seat, playerCount);
+                int displayed = displaySeat(seat);
                 for (int i = firstTile; i < list.size(); i++) list.set(i, TableLayout.rotateSeat(list.get(i), displayed));
             }
         }
@@ -2121,6 +2148,7 @@ final class PlayBoard {
         }
         if (channel.equals("sichuan") && seat.missingSuit > 0 && tile / 10 != seat.missingSuit
                 && seat.hand.stream().anyMatch(t -> t / 10 == seat.missingSuit)) return false;
+        if (bool(ask, "local_draw_only") && (!seat.draw || index != seat.hand.size() - 1)) return false;
         var forced = ints(ask, "forced_cut_tiles");
         return options.contains("cut")
                 && (forced.isEmpty() || forced.contains(tile))
@@ -2627,7 +2655,8 @@ final class PlayBoard {
                 g.drawCenteredString(font, time, tx + tw / 2, ty + 4, sec <= 5 ? 0xffff9090 : 0xffffe29c);
             }
         }
-        g.drawString(font, roundCaption(), 8, 7, -1);
+        var visibleCenter = scene.center(scene.now());
+        g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
         renderSeats(g, font, width, height, mouseX, mouseY);
         if (!teamScore.isEmpty()) {
             int opposite = Math.floorMod(viewer + 2, playerCount);
@@ -2666,21 +2695,25 @@ final class PlayBoard {
         }
     }
 
-    private String roundCaption() {
+    private String roundCaption(TableCenter visibleCenter) {
         String rule = switch (channel) {
             case "hongque" -> "salasasa.ranked.hongque";
             case "GB" -> qingque ? "salasasa.ranked.qingque" : "salasasa.ui.mcr";
             case "riichi" -> playerCount == 3 ? "salasasa.ranked.sanma" : "salasasa.ui.riichi";
             default -> "salasasa.ui.sichuan";
         };
-        if (channel.equals("riichi") && round > 0) {
-            int hand = round - 1;
-            String wind = tr("salasasa.hud.riichi_wind." + hand / playerCount % 4);
-            String number = tr("salasasa.hud.riichi_hand." + (hand % playerCount + 1));
-            return tr("salasasa.hud.riichi_round", tr(rule), wind, number, remaining);
+        int displayRound = visibleCenter == null ? round : visibleCenter.matchRound();
+        int displayRemaining = visibleCenter == null ? remaining : visibleCenter.remaining();
+        if (channel.equals("riichi") && displayRound > 0) {
+            int windIndex = visibleCenter == null ? (displayRound - 1) / playerCount % 4 : visibleCenter.roundWind();
+            int handNumber = visibleCenter == null ? (displayRound - 1) % playerCount + 1 : visibleCenter.round();
+            String wind = tr("salasasa.hud.riichi_wind." + windIndex);
+            String number = tr("salasasa.hud.riichi_hand." + handNumber);
+            return tr("salasasa.hud.riichi_round", tr(rule), wind, number, displayRemaining);
         }
         int total = maxRound * (channel.equals("hongque") ? 1 : playerCount);
-        return tr("salasasa.hud.round", tr(rule), unlimited ? Integer.toString(round) : round + "/" + total, remaining);
+        return tr("salasasa.hud.round", tr(rule),
+                unlimited ? Integer.toString(displayRound) : displayRound + "/" + total, displayRemaining);
     }
 
     void receiveSticker(JsonObject packet) {
@@ -2779,7 +2812,7 @@ final class PlayBoard {
 
     SeatCompass.Slot scoreSlot(int seat, int width, int height) {
         int cardWidth = Math.min(100, Math.max(58, width / 6));
-        int relative = cn.satori.mahjong.protocol.TableOrientation.relativeSeat(viewer, seat, playerCount);
+        int relative = Math.floorMod(displaySeat(seat) - viewer, 4);
         boolean replay = client.library.table != null;
         int barW = quickControlsCollapsed ? 15 : quickExpandedWidth(width);
         return switch (relative) {

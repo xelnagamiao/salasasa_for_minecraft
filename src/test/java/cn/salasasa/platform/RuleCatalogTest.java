@@ -13,13 +13,13 @@ final class RuleCatalogTest {
         assertTrue(RuleCatalog.presetIds().containsAll(java.util.Set.of(
                 "beginner", "intermediate", "advanced", "mcrpl",
                 "majsoul", "tenhou", "sichuan", "sichuan_exchange",
-                "qingque", "hongque", "riichi_sanma")));
+                "qingque", "hongque", "riichi_sanma", "sanma_tenhou", "sichuan_doubles", "sichuan_xueliu_exchange", "mleague")));
         assertTrue(RuleCatalog.supportsLocalEngine("beginner"));
         assertTrue(RuleCatalog.supportsLocalEngine("majsoul"));
         assertTrue(RuleCatalog.supportsLocalEngine("sichuan_exchange"));
-        assertFalse(RuleCatalog.supportsLocalEngine("qingque"));
-        assertFalse(RuleCatalog.supportsLocalEngine("hongque"));
-        assertFalse(RuleCatalog.supportsLocalEngine("riichi_sanma"));
+        assertTrue(RuleCatalog.supportsLocalEngine("qingque"));
+        assertTrue(RuleCatalog.supportsLocalEngine("hongque"));
+        assertTrue(RuleCatalog.supportsLocalEngine("riichi_sanma"));
         assertEquals(3, RuleCatalog.seatCountForPreset("riichi_sanma"));
         assertEquals(4, RuleCatalog.seatCountForPreset("qingque"));
     }

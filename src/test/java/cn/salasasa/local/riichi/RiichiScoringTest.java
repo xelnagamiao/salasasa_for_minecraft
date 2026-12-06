@@ -36,6 +36,21 @@ class RiichiScoringTest {
     static final String ORPHANS = "[11,19,21,29,31,39,41,42,43,44,45,46,47]";
 
     @Test
+    void sanmaPaymentsUseTwoPayersAndMatchBothTsumoModes() {
+        var config = cn.salasasa.platform.LobbyRules.createRiichiSanma("test");
+        var hand = JsonParser.parseString("{\"legal\":true,\"fan\":1,\"fu\":30}").getAsJsonObject();
+        assertEquals("[-600,1000,-400]", RiichiPoints.payments(hand, 1, -1, 0, 1, 0, config).toString());
+        config.getAsJsonObject("detailed_config").addProperty("sanma_tsumo", "split");
+        assertEquals("[-800,1400,-600]", RiichiPoints.payments(hand, 1, -1, 0, 1, 0, config).toString());
+        assertEquals("[0,1200,-1200]", RiichiPoints.payments(hand, 1, 2, 0, 1, 0, config).toString());
+        assertEquals("[-1000,2000,-1000]", RiichiPoints.drawPayments(List.of(1), List.of(), 0, config).toString());
+        assertEquals("[1000,-2000,1000]", RiichiPoints.drawPayments(List.of(0, 2), List.of(), 0, config).toString());
+        assertEquals("[0,0,0]", RiichiPoints.drawPayments(List.of(0, 1, 2), List.of(), 0, config).toString());
+        assertEquals("[25.0,-2.0,-23.0]",
+                RiichiPoints.finalScores(new int[] {45000, 33000, 27000}, 35000, 0, config).get("points").toString());
+    }
+
+    @Test
     void sanmaDoraCyclesManzuEndsAndCountsExtractedNorthTwiceWhenIndicated() {
         var j = sample("[19,19,22,23,24,33,34,35,36,37,21,22,23]", 38, true);
         j.addProperty("sub_rule", "riichi/sanma");

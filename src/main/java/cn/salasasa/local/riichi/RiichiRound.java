@@ -47,13 +47,13 @@ public final class RiichiRound {
 
     public static boolean fourKans(int[] kongCounts, JsonObject config) {
         return flag(detail(config, "four_kan_abort"), "four_kan_abort", true)
-                && kongCounts.length == 4
+                && (kongCounts.length == 3 || kongCounts.length == 4)
                 && Arrays.stream(kongCounts).sum() >= 4
                 && Arrays.stream(kongCounts).filter(i -> i > 0).count() > 1;
     }
 
     public static boolean mayDeclareKan(int[] kongCounts, int liveTiles) {
-        return liveTiles > 0 && kongCounts.length == 4 && Arrays.stream(kongCounts).sum() < 4;
+        return liveTiles > 0 && (kongCounts.length == 3 || kongCounts.length == 4) && Arrays.stream(kongCounts).sum() < 4;
     }
 
     public static boolean fourRiichi(boolean[] declared, JsonObject config) {
@@ -155,7 +155,8 @@ public final class RiichiRound {
             int honba,
             int[] scores,
             JsonObject config) {
-        if (dealer < 0 || dealer >= 4 || scores.length != 4 || round < 1)
+        int players = scores.length;
+        if (dealer < 0 || dealer >= players || (players != 3 && players != 4) || round < 1)
             throw new IllegalArgumentException("Invalid round state");
         boolean abort = ABORTS.contains(outcome),
                 draw = outcome.equals("ryuukyoku"),
@@ -176,12 +177,12 @@ public final class RiichiRound {
         if (chombo) nextHonba = honba;
         boolean end = flag(config, "open_tobi", true) && Arrays.stream(scores).anyMatch(v -> v < 0);
         int length = number(config, "gameround", number(config, "game_round", 2));
-        int scheduled = length * 4;
+        int scheduled = length * players;
         if (!end && !abort && !chombo && (after > scheduled || (after == scheduled && repeat))) {
             int target = number(detail(config, "target_score"), "target_score", 0);
             if (target == 0) target = number(config, "starting_score", 25000) * 6 / 5;
             int leader = 0;
-            for (int i = 1; i < 4; i++) if (scores[i] > scores[leader]) leader = i;
+            for (int i = 1; i < players; i++) if (scores[i] > scores[leader]) leader = i;
             if (repeat) {
                 String yame = draw ? "tenpai_yame" : "agari_yame";
                 end =
@@ -190,7 +191,7 @@ public final class RiichiRound {
                                 && scores[dealer] >= target;
             } else if (length >= 4 || !flag(config, "open_xiru", true)) end = after > scheduled;
             else {
-                int max = number(detail(config, "extension_rounds"), "extension_rounds", 4);
+                int max = number(detail(config, "extension_rounds"), "extension_rounds", players);
                 end = scores[leader] >= target || (max > 0 && after > scheduled + max);
             }
         }
@@ -199,7 +200,7 @@ public final class RiichiRound {
         result.addProperty("renchan", repeat);
         result.addProperty("round", after);
         result.addProperty("honba", nextHonba);
-        result.addProperty("dealer", repeat ? dealer : (dealer + 1) % 4);
+        result.addProperty("dealer", repeat ? dealer : (dealer + 1) % players);
         return result;
     }
 
@@ -207,10 +208,10 @@ public final class RiichiRound {
      * Current-round riichi sticks are refunded even when the match-point-only penalty is selected.
      */
     public static JsonObject chombo(int offender, int dealer, boolean[] paid, JsonObject config) {
-        int[] changes = new int[4];
+        int[] changes = new int[paid.length];
         int refunded = 0;
         String mode = string(detail(config, "chombo_penalty"), "chombo_penalty", "fixed_9000");
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < paid.length; i++) {
             if (i != offender) {
                 int payment =
                         switch (mode) {

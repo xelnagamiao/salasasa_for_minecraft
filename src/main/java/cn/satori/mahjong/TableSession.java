@@ -49,6 +49,7 @@ public final class TableSession implements AutoCloseable {
     private JsonObject lastWorldView;
     private long worldViewVersion;
     private int sceneChairOffset;
+    private List<Integer> physicalChairs = List.of();
     private final Map<UUID, RevealRequest> revealRequests = new HashMap<>();
     private record RevealRequest(String nonce, int chair, long until, int serial) {}
     private PlatformHandDisplay handDisplay;
@@ -83,7 +84,8 @@ public final class TableSession implements AutoCloseable {
     }
 
     public boolean isOpenMatchSeat(int chair) {
-        return engine != null && !bots.containsKey(chair) && !seated().containsKey(chair);
+        return engine != null && matchSeats.containsValue(chair)
+                && !bots.containsKey(chair) && !seated().containsKey(chair);
     }
 
     public boolean allowsSeat(ServerPlayer p, int seat) {
@@ -91,6 +93,11 @@ public final class TableSession implements AutoCloseable {
         if (mixed.publishing() && !mixed.mayReturnToSeat(p.getUUID(), seat)) return false;
         if (launching && !Objects.equals(matchSeats.get(p.getUUID()), seat)) return false;
         var occupant = seated().get(seat);
+        if (engine == null && lobby.created() && occupant == null && !bots.containsKey(seat)
+                && seated().size() + bots.size() >= RuleCatalog.seatCountForPreset(preset)) {
+            error(p, "当前规则的座位已满");
+            return false;
+        }
         if (engine != null && !Objects.equals(matchSeats.get(p.getUUID()), seat)) {
             if (!bots.containsKey(seat) && occupant == null) {
                 if (matchSeats.containsKey(p.getUUID())) {
@@ -595,6 +602,10 @@ public final class TableSession implements AutoCloseable {
                     error(p, invalid.getMessage());
                     return;
                 }
+                if (live.size() + bots.size() > RuleCatalog.seatCountForPreset(selected)) {
+                    error(p, "当前桌上的人数超过所选规则的座位数");
+                    return;
+                }
                 if (!lobby.createLocal(id, host)) return;
                 preset = selected;
                 options = selectedOptions;
@@ -642,12 +653,18 @@ public final class TableSession implements AutoCloseable {
                     error(p, "请选择支持的规则预设");
                     return;
                 }
+                JsonObject selectedOptions;
                 try {
-                    options = LocalRoomSettings.read(selected, j.has("options") ? j.getAsJsonObject("options") : new JsonObject());
+                    selectedOptions = LocalRoomSettings.read(selected, j.has("options") ? j.getAsJsonObject("options") : new JsonObject());
                 } catch (IllegalArgumentException invalid) {
                     error(p, invalid.getMessage());
                     return;
                 }
+                if (live.size() + bots.size() > RuleCatalog.seatCountForPreset(selected)) {
+                    error(p, "当前桌上的人数超过所选规则的座位数");
+                    return;
+                }
+                options = selectedOptions;
                 preset = selected;
                 rosterRevision++;
                 ready.clear();
@@ -713,6 +730,7 @@ public final class TableSession implements AutoCloseable {
                 matchSeats.put(p.getUUID(), chair);
             } else {
                 var bot = bots.get(chair);
+                if (bot == null) continue;
                 names.put(bot.id(), bot.name());
                 matchSeats.put(bot.id(), chair);
                 botKinds.put(bot.id(), bot.kind());
@@ -809,10 +827,14 @@ public final class TableSession implements AutoCloseable {
      * movement; on GB seat swaps, preserve as many of the occupied chairs as possible.
      */
     private void alignPhysicalSeats(JsonArray order) {
-        if (order.size() != 4 || matchSeats.size() != 4) return;
+        if (order.size() != matchSeats.size()) return;
         var players = order.asList().stream().map(x -> UUID.fromString(x.getAsString())).toList();
         if (!new HashSet<>(players).equals(matchSeats.keySet())) return;
         if (originalMatchSeats.isEmpty()) originalMatchSeats.addAll(players);
+        if (players.size() == 3) {
+            physicalChairs = players.stream().map(matchSeats::get).toList();
+            return;
+        }
         int[] votes = new int[4];
         for (int index = 0; index < 4; index++)
             votes[(matchSeats.get(players.get(index)) + index) % 4]++;
@@ -889,6 +911,7 @@ public final class TableSession implements AutoCloseable {
             case "worldView" -> {
                 lastWorldView = e.getAsJsonObject("packet");
                 lastWorldView.addProperty("chair_offset", sceneChairOffset);
+                addPhysicalChairs(lastWorldView);
                 worldViewVersion++;
                 syncNearbyWorldView();
             }
@@ -902,7 +925,11 @@ public final class TableSession implements AutoCloseable {
             case "packet" -> {
                 UUID id = UUID.fromString(e.get("player").getAsString());
                 var p = server.getPlayerList().getPlayer(id);
-                if (p != null && seated().containsValue(p)) send(p, "game", e.get("packet"), false);
+                if (p != null && seated().containsValue(p)) {
+                    var packet = e.getAsJsonObject("packet");
+                    if (packet.has("game_info")) addPhysicalChairs(packet.getAsJsonObject("game_info"));
+                    send(p, "game", packet, false);
+                }
             }
             case "ended", "failed" -> {
                 for (var p : seated().values()) send(p, "notice", e, false);
@@ -918,6 +945,13 @@ public final class TableSession implements AutoCloseable {
                 }
             }
         }
+    }
+
+    private void addPhysicalChairs(JsonObject snapshot) {
+        if (physicalChairs.isEmpty()) return;
+        var chairs = new JsonArray();
+        physicalChairs.forEach(chairs::add);
+        snapshot.add("physical_chairs", chairs);
     }
 
     /** Outside-table right-click on a bot chair only removes its occupant. */
@@ -959,6 +993,7 @@ public final class TableSession implements AutoCloseable {
             addBotAtChair(chair, kind);
             return;
         }
+        if (lobby.created() && seated().size() + bots.size() >= RuleCatalog.seatCountForPreset(preset)) return;
         bots.put(chair, new Bot(UUID.randomUUID(), kind));
         ready.clear();
         rosterRevision++;
@@ -1030,6 +1065,7 @@ public final class TableSession implements AutoCloseable {
         matchSeats.clear();
         originalMatchSeats.clear();
         sceneChairOffset = 0;
+        physicalChairs = List.of();
         last = Map.of();
         arrival.clear();
         host = null;

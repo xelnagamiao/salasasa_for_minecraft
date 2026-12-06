@@ -26,11 +26,15 @@ public final class RuleCatalog {
                     new Spec("mcrpl", "guobiao", "guobiao/standard", "room/create_GB_room", "GB", 4, true, true, false),
                     new Spec("majsoul", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
                     new Spec("tenhou", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
+                    new Spec("mleague", "riichi", "riichi/standard", "room/create_Riichi_room", "riichi", 4, true, false, true),
                     new Spec("sichuan", "sichuan", "sichuan/standard", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
                     new Spec("sichuan_exchange", "sichuan", "sichuan/xuezhan_exchange", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
-                    new Spec("qingque", "qingque", "qingque/standard", "room/create_Qingque_room", "qingque", 4, false, false, false),
-                    new Spec("hongque", "hongque", "hongque/v1.6", "room/create_Hongque_room", "hongque", 4, false, false, false),
-                    new Spec("riichi_sanma", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, false, false, true));
+                    new Spec("sichuan_doubles", "sichuan", "sichuan/doubles", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
+                    new Spec("sichuan_xueliu_exchange", "sichuan", "sichuan/xueliu_exchange", "room/create_Sichuan_room", "sichuan", 4, true, false, false),
+                    new Spec("qingque", "qingque", "qingque/standard", "room/create_Qingque_room", "qingque", 4, true, false, false),
+                    new Spec("hongque", "hongque", "hongque/v1.6", "room/create_Hongque_room", "hongque", 4, true, false, false),
+                    new Spec("riichi_sanma", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, true, false, true),
+                    new Spec("sanma_tenhou", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, true, false, true));
 
     private static final Map<String, Spec> BY_PRESET;
     private static final Map<String, Set<String>> ONLINE_SUB_RULES =

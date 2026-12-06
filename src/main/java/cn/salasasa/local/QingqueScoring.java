@@ -1,6 +1,7 @@
 package cn.salasasa.local;
 
 import cn.salasasa.local.shape.HandShape;
+import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.io.InputStreamReader;
@@ -8,12 +9,13 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
-/** Qingque 13-tile wait scoring. Each decomposition looks up its full fan set in Unity's joint fan table. */
+/** Qingque 13-tile scoring using the platform's joint fan table. */
 final class QingqueScoring {
     // Ordinal positions match QingqueFan.cs and fan_cache.json. The wait query has no occasional fans.
     private enum Fan {
@@ -45,10 +47,33 @@ final class QingqueScoring {
     }
 
     private static final Map<String, Double> CACHE = loadCache();
+    private static final JsonObject DISPLAY = loadResource("qingque-fan-display.json");
 
     private QingqueScoring() {}
 
+    record Evaluation(double fan, List<String> names) {}
+
     static double fan(List<Integer> rest, List<Meld> declared, int winningTile, int seatWind, boolean selfDraw) {
+        return evaluate(rest, declared, winningTile, seatWind, selfDraw, EnumSet.noneOf(Fan.class)).fan();
+    }
+
+    static JsonObject score(JsonObject context, List<Meld> declared) {
+        if (declared == null) return Wire.obj("win", false, "legal", false, "fan", 0, "names", List.of());
+        boolean selfDraw = Wire.flag(context, "self", false);
+        var occasion = EnumSet.noneOf(Fan.class);
+        if (selfDraw && Wire.flag(context, "heaven", false)) occasion.add(Fan.HEAVENLY);
+        if (!selfDraw && Wire.flag(context, "earth", false)) occasion.add(Fan.EARTHLY);
+        if (selfDraw && Wire.flag(context, "kongDraw", false)) occasion.add(Fan.REPLACEMENT);
+        if (!selfDraw && Wire.flag(context, "robKong", false)) occasion.add(Fan.ROB_KONG);
+        if (Wire.flag(context, "lastTile", false)) occasion.add(selfDraw ? Fan.LAST_DRAW : Fan.LAST_CLAIM);
+        var result = evaluate(Wire.ints(context.getAsJsonArray("hand")), declared,
+                Wire.num(context, "winning", 0), 41 + Wire.num(context, "seatWind", 0), selfDraw, occasion);
+        return Wire.obj("win", result.fan() > 0, "legal", result.fan() >= 1, "fan", result.fan(),
+                "base", (int) Math.rint(result.fan() * result.fan()), "names", result.names());
+    }
+
+    private static Evaluation evaluate(List<Integer> rest, List<Meld> declared, int winningTile,
+            int seatWind, boolean selfDraw, EnumSet<Fan> occasion) {
         var closed = new ArrayList<>(rest);
         closed.add(winningTile);
         int[] counts = HandShape.counts(closed);
@@ -62,8 +87,8 @@ final class QingqueScoring {
             }
         }
         var hand = new Hand(HandShape.counts(all), winningTile, seatWind, declared);
-        double best = 0;
-        if (declared.isEmpty() && HandShape.thirteenOrphans(counts)) return hand.orphans();
+        Fans best = null;
+        if (declared.isEmpty() && HandShape.thirteenOrphans(counts)) best = hand.orphans();
         if (declared.isEmpty() && HandShape.sevenPairs(counts, true)) best = hand.evaluate(List.of(), 0, true);
         for (var division : HandShape.divisions(counts, declared.size(), true)) {
             var groups = new ArrayList<>(declared);
@@ -77,29 +102,35 @@ final class QingqueScoring {
             concealed.sort(java.util.Comparator.comparingInt(
                     m -> 2 * HandShape.index(m.tile()) + (m.kind() == Kind.SEQUENCE ? 1 : 0)));
             groups.addAll(concealed);
-            best = Math.max(best, hand.evaluate(groups, division.pair(), false));
+            var candidate = hand.evaluate(groups, division.pair(), false);
+            if (best == null || candidate.score() > best.score()) best = candidate;
         }
-        return best;
+        return best == null ? new Evaluation(0, List.of()) : best.finish(occasion);
     }
 
     private static Map<String, Double> loadCache() {
         var values = new HashMap<String, Double>();
-        try (var reader = new InputStreamReader(Objects.requireNonNull(
-                QingqueScoring.class.getResourceAsStream("/data/salasasa/platform/qingque-fan-cache.json")),
-                StandardCharsets.UTF_8)) {
-            var root = JsonParser.parseReader(reader).getAsJsonObject();
-            for (var value : root.getAsJsonArray("fan_cache")) {
-                var row = value.getAsJsonObject();
-                values.put(row.get("code").getAsString(), row.get("value").getAsDouble());
-            }
-        } catch (IOException e) {
-            throw new UncheckedIOException("Could not read the Qingque fan table", e);
+        var root = loadResource("qingque-fan-cache.json");
+        for (var value : root.getAsJsonArray("fan_cache")) {
+            var row = value.getAsJsonObject();
+            values.put(row.get("code").getAsString(), row.get("value").getAsDouble());
         }
         return Map.copyOf(values);
     }
 
+    private static JsonObject loadResource(String name) {
+        try (var reader = new InputStreamReader(Objects.requireNonNull(
+                QingqueScoring.class.getResourceAsStream("/data/salasasa/platform/" + name)),
+                StandardCharsets.UTF_8)) {
+            return JsonParser.parseReader(reader).getAsJsonObject();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Could not read " + name, e);
+        }
+    }
+
     private static final class Fans {
         private final char[] key = new char[96];
+        private final EnumSet<Fan> present = EnumSet.noneOf(Fan.class);
 
         Fans() {
             Arrays.fill(key, '0');
@@ -107,11 +138,31 @@ final class QingqueScoring {
         }
 
         void set(Fan fan, boolean present) {
-            if (present) key[95 - fan.ordinal()] = '1';
+            if (present) {
+                key[95 - fan.ordinal()] = '1';
+                this.present.add(fan);
+            }
         }
 
         double score() {
             return CACHE.getOrDefault(new String(key), 0.0);
+        }
+
+        Evaluation finish(EnumSet<Fan> occasion) {
+            present.addAll(occasion);
+            var omitted = EnumSet.of(Fan.TRIVIAL);
+            var fanValues = Fan.values();
+            for (var rule : DISPLAY.getAsJsonArray("coverage")) {
+                var ordinals = rule.getAsJsonArray();
+                if (!present.contains(fanValues[ordinals.get(0).getAsInt()])) continue;
+                for (int i = 1; i < ordinals.size(); i++) omitted.add(fanValues[ordinals.get(i).getAsInt()]);
+            }
+            if (present.containsAll(EnumSet.of(Fan.REFLECTED_HAND, Fan.REFLECTED_HAND_2, Fan.FULL_FLUSH)))
+                omitted.add(Fan.REFLECTED_HAND_2);
+            double bonus = occasion.stream().mapToInt(fan -> fan == Fan.HEAVENLY || fan == Fan.EARTHLY ? 16 : 4).sum();
+            var names = DISPLAY.getAsJsonArray("names");
+            return new Evaluation(score() + bonus, present.stream().filter(fan -> !omitted.contains(fan))
+                    .map(fan -> names.get(fan.ordinal()).getAsString()).toList());
         }
     }
 
@@ -121,17 +172,17 @@ final class QingqueScoring {
             return index >= 0 ? counts[index] : 0;
         }
 
-        double orphans() {
+        Fans orphans() {
             var fans = new Fans();
             fans.set(Fan.THIRTEEN_ORPHANS, true);
             fans.set(Fan.CONCEALED_HAND, true);
             fans.set(Fan.ALL_TERMINALS_AND_HONOURS, true);
             fans.set(Fan.MIXED_OUTSIDE_HAND, true);
             fans.set(Fan.FAN_TILE_1P, fanTileGroups(false) > 0);
-            return fans.score();
+            return fans;
         }
 
-        double evaluate(List<Meld> groups, int pair, boolean sevenPairs) {
+        Fans evaluate(List<Meld> groups, int pair, boolean sevenPairs) {
             var fans = new Fans();
             fans.set(Fan.SEVEN_PAIRS, sevenPairs);
             fans.set(Fan.CONCEALED_HAND, declared.stream().allMatch(Meld::concealed));
@@ -171,7 +222,7 @@ final class QingqueScoring {
             numberFans(fans, groups, pair, sevenPairs, kongs);
             if (sevenPairs) pairFans(fans);
             else meldFans(fans, groups);
-            return fans.score();
+            return fans;
         }
 
         private int fanTileGroups(boolean sevenPairs) {

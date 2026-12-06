@@ -14,7 +14,19 @@ public record TableCenter(
         int remaining,
         int honba,
         int kyotaku,
-        List<Seat> seats) {
+        List<Seat> seats,
+        List<Integer> displaySeats) {
+    public TableCenter(int viewer, String ruleMode, String openingPhase, int matchRound,
+            int roundWind, int round, int remaining, int honba, int kyotaku, List<Seat> seats) {
+        this(viewer, ruleMode, openingPhase, matchRound, roundWind, round, remaining, honba,
+                kyotaku, seats, List.of());
+    }
+
+    public int displaySeat(int seat) {
+        return displaySeats.size() == seats.size()
+                ? displaySeats.get(seat) : TableOrientation.displayedSeat(viewer, seat, seats.size());
+    }
+
     public static final float UNIT = TileGeometry.CENTER_HALF * 2 / 448;
     public static final float INNER_HALF = Math.round(448f / 3.72f) * UNIT;
     public static final float SCORE_RADIUS = INNER_HALF + 34 * UNIT;
@@ -50,7 +62,8 @@ public record TableCenter(
                 remaining,
                 honba,
                 kyotaku,
-                seats);
+                seats,
+                displaySeats);
     }
 
     public TableCenter withActiveSeat(int active) {
@@ -77,7 +90,8 @@ public record TableCenter(
                 remaining,
                 honba,
                 kyotaku,
-                List.copyOf(displayed));
+                List.copyOf(displayed),
+                displaySeats);
     }
 
     public static TableCenter from(CloudView view) {

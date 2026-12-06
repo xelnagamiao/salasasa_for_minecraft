@@ -88,7 +88,7 @@ public final class LobbyRules {
     }
 
     public static boolean isSichuanPreset(String preset) {
-        return "sichuan".equals(preset) || "sichuan_exchange".equals(preset);
+        return RuleCatalog.byPreset(preset).map(spec -> spec.roomRule().equals("sichuan")).orElse(false);
     }
 
     public static boolean jinluoEnabled(JsonObject room) {
@@ -108,6 +108,7 @@ public final class LobbyRules {
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
         if (string(room, "sub_rule").startsWith("sichuan/")
+                && !string(room, "sub_rule").equals("sichuan/xueliu_exchange")
                 && !Boolean.parseBoolean(string(room, "blood_battle"))) {
             var effective = room.deepCopy();
             effective.addProperty("blood_battle", true);
@@ -146,9 +147,7 @@ public final class LobbyRules {
             case "sichuan" -> createSichuan("Minecraft", preset);
             case "qingque" -> createQingque("Minecraft");
             case "hongque" -> createHongque("Minecraft");
-            case "riichi" -> "riichi/sanma".equals(spec.subRule())
-                    ? createRiichiSanma("Minecraft")
-                    : createRiichi("Minecraft", preset);
+            case "riichi" -> createRiichi("Minecraft", preset.equals("riichi_sanma") ? "sanma_majsoul" : preset);
             default -> throw new IllegalArgumentException("未知规则预设：" + preset);
         };
     }
@@ -190,13 +189,13 @@ public final class LobbyRules {
         JsonObject room = common("room/create_Sichuan_room", name);
         room.addProperty(
                 "sub_rule",
-                preset.equals("sichuan") ? "sichuan/standard" : "sichuan/xuezhan_exchange");
+                RuleCatalog.requirePreset(preset).subRule());
         room.addProperty("gameround", 1);
         room.addProperty("roundTimerValue", 20);
         room.addProperty("stepTimerValue", 5);
         room.addProperty("tips", true);
         room.addProperty("hepai_limit", 0);
-        room.addProperty("blood_battle", true);
+        room.addProperty("blood_battle", !preset.equals("sichuan_xueliu_exchange"));
         room.addProperty("tactical_call", true);
         room.addProperty("tactical_grace_seconds", 5);
         room.addProperty("real_time", false);
@@ -212,7 +211,9 @@ public final class LobbyRules {
             JsonObject room = preset.getAsJsonObject("room");
             room.entrySet().forEach(entry -> j.add(entry.getKey(), entry.getValue().deepCopy()));
             j.add("gameround", j.remove("game_round"));
-            j.addProperty("sub_rule", "riichi/standard");
+            String subRule = preset.has("sub_rule") ? preset.get("sub_rule").getAsString() : "riichi/standard";
+            j.addProperty("sub_rule", subRule);
+            if (subRule.equals("riichi/sanma")) j.addProperty("max_player", 3);
             j.addProperty("roundTimerValue", 20);
             j.addProperty("stepTimerValue", 5);
             j.addProperty("tips", false);
@@ -226,18 +227,7 @@ public final class LobbyRules {
     }
 
     public static JsonObject createRiichiSanma(String name) {
-        JsonObject j = createRiichi(name, "majsoul");
-        j.addProperty("sub_rule", "riichi/sanma");
-        j.addProperty("max_player", 3);
-        j.addProperty("starting_score", 35000);
-        JsonObject detail = j.getAsJsonObject("detailed_config");
-        detail.addProperty("target_score", 40000);
-        detail.addProperty("return_score", 40000);
-        detail.addProperty("riichi_min_live_tiles", 3);
-        detail.addProperty("extension_rounds", 3);
-        detail.addProperty("noten_penalty", 2000);
-        detail.addProperty("rank_points", "sanma_15");
-        return j;
+        return createRiichi(name, "sanma_majsoul");
     }
 
     public static JsonObject createQingque(String name) {

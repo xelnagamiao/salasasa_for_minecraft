@@ -14,8 +14,12 @@ public final class SalasasaTableLayout {
     // Masks run left to right from the caller's view. A record without a prior
     // discard keeps its historical first-slot fallback.
     public static int claimedTileSlot(int actor, int source, int groupSize) {
+        return claimedTileSlot(actor, source, groupSize, 4);
+    }
+
+    public static int claimedTileSlot(int actor, int source, int groupSize, int players) {
         if (source < 0) return 0;
-        return switch (Math.floorMod(source - actor, 4)) {
+        return switch (TableOrientation.relativeSeat(actor, source, players)) {
             case 1 -> groupSize - 1;
             case 2 -> 1;
             default -> 0;

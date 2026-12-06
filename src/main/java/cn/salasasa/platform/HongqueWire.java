@@ -47,6 +47,7 @@ public final class HongqueWire {
             row.addProperty("has_draw_slot", index == drawnBy);
             copy(player, row, "username", "username");
             copy(player, row, "user_id", "user_id");
+            copy(player, row, "local_bot_kind", "local_bot_kind");
             copy(player, row, "score", "score");
             copy(player, row, "score_history", "score_history");
             copy(player, row, "round_number_history", "round_number_history");

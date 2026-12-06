@@ -58,8 +58,8 @@ public final class LocalRulesHost implements AutoCloseable {
 
     public void start(
             String preset, Map<UUID, String> players, Map<UUID, Integer> bots, JsonObject options) {
-        if (players.size() != 4)
-            throw new IllegalArgumentException("Four distinct seats are required");
+        if (players.size() != cn.salasasa.platform.RuleCatalog.seatCountForPreset(preset))
+            throw new IllegalArgumentException("玩家人数与规则不匹配");
         var seats = new LinkedHashMap<>(players);
         var kinds = Map.copyOf(bots);
         var config = options == null ? new JsonObject() : options.deepCopy();

@@ -314,8 +314,8 @@ final class RoundResultPanel {
                 + (hasDora ? 24 : 0)
                 + (fanRows > 0 ? fanRows * 14 + 8 : 0)
                 + (!summary.isEmpty() ? 16 : 0)
-                + 2 * seatRowStep() + seatCardHeight()
-                + 8;
+                + (seats.size() == 3 ? 1 : 2) * seatRowStep() + seatCardHeight()
+                + 30;
     }
 
     private int seatCardHeight() { return SEAT_CARD_HEIGHT + (waits.isEmpty() ? 0 : 14); }
@@ -390,7 +390,6 @@ final class RoundResultPanel {
             g.pose().translate(cx, cy, 0f);
             g.pose().scale(scale, scale, 1f);
             g.pose().translate(-cx, -cy, 0f);
-            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, ease);
         }
 
         // Card background + warm gold accent bar (classic blue-slate palette)
@@ -507,8 +506,8 @@ final class RoundResultPanel {
         int cardW = (w - 32) / 3;
         int cardH = seatCardHeight();
         int topRowY = y;
-        int midRowY = y + seatRowStep();
-        int botRowY = y + 2 * seatRowStep();
+        int midRowY = seats.size() == 3 ? y : y + seatRowStep();
+        int botRowY = midRowY + seatRowStep();
 
         for (SeatScore s : seats) {
             int rel = cn.satori.mahjong.protocol.TableOrientation.relativeSeat(viewer, s.seat, seats.size());
@@ -547,10 +546,7 @@ final class RoundResultPanel {
             var tiles = waits.getOrDefault(s.seat, List.of());
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
-        if (animating) {
-            com.mojang.blaze3d.systems.RenderSystem.setShaderColor(1f, 1f, 1f, 1f);
-            g.pose().popPose();
-        }
+        if (animating) g.pose().popPose();
     }
 
     private static void drawWaits(GuiGraphics g, Font font, List<Integer> tiles, int x, int y, int width) {

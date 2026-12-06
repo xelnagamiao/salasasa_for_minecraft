@@ -1,6 +1,7 @@
 package cn.satori.mahjong;
 
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.Set;
 
@@ -38,7 +39,7 @@ final class LocalRoomSettings {
             if (!mode.equals("competitive") && !mode.equals("casual"))
                 throw new IllegalArgumentException("请选择有效的本地对局模式");
         }
-        integer(room, "gameround", 1, 4);
+        integer(room, "gameround", 1, RuleCatalog.seatCountForPreset(preset) == 3 ? 2 : 4);
         integer(room, "roundTimerValue", 0, 1000);
         integer(room, "stepTimerValue", 0, 100);
         if (room.has("hepai_limit")) {
