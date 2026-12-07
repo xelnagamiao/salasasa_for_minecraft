@@ -382,8 +382,13 @@ final class SalasasaScreen extends Screen {
                                 PlayPreferences.toggleShowGiveUpButton();
                                 rebuildWidgets();
                             });
+                            button(tr("salasasa.settings.confirm_discard", tr(PlayPreferences.confirmDiscard() ? "salasasa.ui.on" : "salasasa.ui.off")), px + 8, bodyY + 69, rowW, () -> {
+                                PlayPreferences.toggleConfirmDiscard();
+                                c.board.clearDiscardSelection();
+                                rebuildWidgets();
+                            });
                         }
-                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + 71, rightW, () -> {
+                        button(tr("salasasa.ui.done"), px + 8 + halfW + 4, bodyY + (settingsTab == 1 ? 94 : 71), rightW, () -> {
                             settingsOpen = false;
                             rebuildWidgets();
                         });
@@ -967,6 +972,7 @@ final class SalasasaScreen extends Screen {
                 lastEmptyClickAt = 0;
                 return true;
             }
+            if (button == 0 && c.board.clearDiscardSelection()) rebuildWidgets();
             if (!settingsOpen && !voteOpen && !leaveConfirmOpen) {
                 if (button == 1 && c.board.handleMouseShortcut(true)) {
                     lastEmptyClickAt = 0;
@@ -1099,6 +1105,7 @@ final class SalasasaScreen extends Screen {
     @Override
     public void removed() {
         c.board.clearHover();
+        c.board.clearDiscardSelection();
         super.removed();
     }
 
@@ -1118,7 +1125,7 @@ final class SalasasaScreen extends Screen {
             if (!c.board.hasBlockingResultOverlay()) {
                 if (settingsOpen && !c.spectator) {
                 int pw = 276;
-                int ph = 128;
+                int ph = settingsTab == 1 ? 151 : 128;
                 int px = Math.max(6, width - pw - 6);
                 int py = 28;
                 int rowW = pw - 16;

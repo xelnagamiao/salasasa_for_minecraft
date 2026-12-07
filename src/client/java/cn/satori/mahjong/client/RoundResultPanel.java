@@ -19,6 +19,7 @@ import java.util.Map;
 /** Standalone Unity-style round settlement / Hu panel with sorted hand, compass 4-seat layout, and hide/show toggle. */
 final class RoundResultPanel {
     record SeatScore(int seat, String wind, String name, int total, int delta, boolean winner, boolean tsumoLoss) {}
+    private record RevealedKongs(String player, List<Integer> tiles) {}
 
     private static final long WIN_REVEAL_DELAY_NS = 1_700_000_000L;
     private static final long DRAW_REVEAL_DELAY_NS = 450_000_000L;
@@ -28,6 +29,15 @@ final class RoundResultPanel {
     private static final long DRAW_CAPTION_NS = 2_000_000_000L;
     private static final long NOTEN_PENALTY_NS = 3_000_000_000L;
     private static final int SEAT_CARD_HEIGHT = 22;
+    private static final int FAN_ROW_HEIGHT = 17;
+    private static final int FAN_VALUE_HEIGHT = 12;
+    private static final int FAN_VERTICAL_PADDING = 6;
+    private static final int FANS_PER_PAGE = 12;
+    private static final int DORA_SLOTS = 5;
+    private static final int KONGS_PER_LINE = 2;
+    private static final int KONG_GROUP_GAP = 7;
+    private static final int KONG_PLAYER_HEADER = 13;
+    private static final int KONG_PLAYER_GAP = 5;
 
     final String heading;
     final String summary;
@@ -43,6 +53,7 @@ final class RoundResultPanel {
     final List<SeatScore> seats;
     final boolean isWin;
     private Map<Integer, List<Integer>> waits = Map.of();
+    private List<RevealedKongs> revealedKongs = List.of();
     private boolean draw, penalty, staged, finalStep;
     private boolean refund;
     private int focus = -1;
@@ -275,6 +286,8 @@ final class RoundResultPanel {
 
         var panel = new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
                 List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner && !check);
+        if (channel.equals("GB") && !huClass.equals("cuohe"))
+            panel.revealedKongs = revealedKongs(j, seatScores);
         panel.draw = draw;
         panel.penalty = draw && (PlayBoard.bool(j, "exhaustive_penalty") || seatScores.stream().anyMatch(s -> s.delta != 0));
         panel.staged = staged;
@@ -301,21 +314,71 @@ final class RoundResultPanel {
         return Map.copyOf(waits);
     }
 
+    private static List<RevealedKongs> revealedKongs(JsonObject packet, List<SeatScore> seats) {
+        var masks = cn.salasasa.platform.HongqueWire.object(packet, "revealed_angang_masks");
+        if (masks == null) return List.of();
+        var revealed = new ArrayList<RevealedKongs>();
+        for (var seat : seats) {
+            var tiles = new ArrayList<Integer>();
+            for (var group : cn.salasasa.platform.HongqueWire.array(masks, Integer.toString(seat.seat()))) {
+                if (!group.isJsonArray() || group.getAsJsonArray().size() != 8) continue;
+                var mask = group.getAsJsonArray();
+                if (!mask.asList().stream().allMatch(el -> el.isJsonPrimitive() && el.getAsJsonPrimitive().isNumber()))
+                    continue;
+                int tile = mask.get(1).getAsInt();
+                if (tile > 0 && PlayBoard.face(tile) != 37
+                        && mask.get(0).getAsInt() == 2 && mask.get(2).getAsInt() == 2
+                        && mask.get(4).getAsInt() == 2 && mask.get(6).getAsInt() == 2
+                        && mask.get(3).getAsInt() == tile && mask.get(5).getAsInt() == tile
+                        && mask.get(7).getAsInt() == tile) tiles.add(tile);
+            }
+            if (!tiles.isEmpty()) revealed.add(new RevealedKongs(seat.name(), List.copyOf(tiles)));
+        }
+        return List.copyOf(revealed);
+    }
+
     int panelWidth(int screenWidth) {
         return Math.min(410, screenWidth - 24);
     }
 
     int panelHeight() {
         boolean hasTiles = !concealed.isEmpty() || !melds.isEmpty() || winTile > 0;
-        boolean hasDora = !dora.isEmpty() || !uraDora.isEmpty();
-        int fanRows = Math.min(6, (fans.size() + 1) / 2);
         return 26
                 + (hasTiles ? 30 : 0)
-                + (hasDora ? 24 : 0)
-                + (fanRows > 0 ? fanRows * 14 + 8 : 0)
+                + settlementDetailsHeight()
                 + (!summary.isEmpty() ? 16 : 0)
                 + (seats.size() == 3 ? 1 : 2) * seatRowStep() + seatCardHeight()
                 + 30;
+    }
+
+    private boolean showIndicators() {
+        return channel.equals("riichi") && (!dora.isEmpty() || !uraDora.isEmpty());
+    }
+
+    private int settlementDetailsHeight() {
+        // The section starts 2 px above y and leaves 4 px before the following content.
+        int fanHeight = fans.isEmpty() ? 0 : fanBackgroundHeight(Math.min(FANS_PER_PAGE, fans.size())) + 2;
+        int sideHeight = showIndicators() ? 47 : kongCheckHeight();
+        return Math.max(fanHeight, sideHeight);
+    }
+
+    private static int fanBackgroundHeight(int entries) {
+        int rows = (entries + 1) / 2;
+        return 2 * FAN_VERTICAL_PADDING + (rows - 1) * FAN_ROW_HEIGHT + FAN_VALUE_HEIGHT;
+    }
+
+    private int kongCheckHeight() {
+        if (revealedKongs.isEmpty()) return 0;
+        return 21 + revealedKongs.size() * (KONG_PLAYER_HEADER + KONG_PLAYER_GAP)
+                + kongLineCount() * (kongTileHeight() + 2);
+    }
+
+    private int kongLineCount() {
+        return revealedKongs.stream().mapToInt(row -> Math.ceilDiv(row.tiles().size(), KONGS_PER_LINE)).sum();
+    }
+
+    private int kongTileHeight() {
+        return Math.clamp(72 / Math.max(1, kongLineCount()), 12, 18);
     }
 
     private int seatCardHeight() { return SEAT_CARD_HEIGHT + (waits.isEmpty() ? 0 : 14); }
@@ -348,8 +411,8 @@ final class RoundResultPanel {
     }
 
     boolean scroll(double motion) {
-        if (hidden || !isReadyToShow() || fans.size() <= 12 || motion == 0) return false;
-        int newestPage = Math.max(0, (visibleFans(System.nanoTime()) - 1) / 12);
+        if (hidden || !isReadyToShow() || fans.size() <= FANS_PER_PAGE || motion == 0) return false;
+        int newestPage = Math.max(0, (visibleFans(System.nanoTime()) - 1) / FANS_PER_PAGE);
         fanPage = Math.clamp((fanPage < 0 ? newestPage : fanPage) + (motion < 0 ? 1 : -1), 0, newestPage);
         return true;
     }
@@ -432,63 +495,12 @@ final class RoundResultPanel {
             y += tileH + 6;
         }
 
-        // Dora & Ura-Dora indicator visual tiles (Riichi)
-        if (!dora.isEmpty() || !uraDora.isEmpty()) {
-            int dx = left + 10;
-            int dw = 14;
-            int dh = 19;
-            if (!dora.isEmpty()) {
-                String lbl = net.minecraft.client.resources.language.I18n.get("salasasa.ui.dora_prefix");
-                g.drawString(font, lbl, dx, y + 5, 0xffb8d4dc, false);
-                dx += font.width(lbl);
-                for (int t : dora) {
-                    GuiTile.draw(g, PlayBoard.face(t), dx, y, dw, dh);
-                    dx += dw + 1;
-                }
-                dx += 12;
-            }
-            if (!uraDora.isEmpty()) {
-                String lbl = net.minecraft.client.resources.language.I18n.get("salasasa.ui.ura_dora_prefix");
-                g.drawString(font, lbl, dx, y + 5, 0xffd7b8ff, false);
-                dx += font.width(lbl);
-                for (int t : uraDora) {
-                    GuiTile.draw(g, PlayBoard.face(t), dx, y, dw, dh);
-                    dx += dw + 1;
-                }
-            }
-            y += dh + 5;
-        }
-
-        // 2-column fan list: staggered one-by-one reveal matching Unity settlement animation
         long frameTime = System.nanoTime();
         long sincePopup = sincePopup(frameTime);
-        int shownFans = visibleFans(frameTime);
-        int firstFan = (fanPage < 0 ? Math.max(0, (shownFans - 1) / 12) : fanPage) * 12;
-        if (!fans.isEmpty()) {
-            int fanRows = Math.min(6, (fans.size() + 1) / 2);
-            int colW = (w - 28) / 2;
-            g.fill(left + 8, y - 2, right - 8, y + fanRows * 14 + 3, 0x55101b24);
-            for (int i = firstFan; i < Math.min(shownFans, firstFan + 12); i++) {
-                long fanElapsed = sincePopup - (i + 1L) * FAN_STEP_NS;
-                if (fanElapsed < 0) continue;
-                float fk = Math.clamp(fanElapsed / (float) FAN_FADE_NS, 0f, 1f);
-                float fease = fk * fk * (3f - 2f * fk);
-                int alpha = Math.clamp(Math.round(fease * 255f), 24, 255);
-                int slideX = Math.round((1f - fease) * 8f);
-                int col = (i - firstFan) % 2;
-                int row = (i - firstFan) / 2;
-                int fx = left + 12 + col * (colW + 8) + slideX;
-                int fy = y + row * 14 + 2;
-                var entry = fans.get(i);
-                int valW = entry.value().isEmpty() ? 0 : font.width(entry.value());
-                String name = font.plainSubstrByWidth(entry.name(), Math.max(16, colW - valW - 6));
-                g.drawString(font, name, fx, fy, (alpha << 24) | 0xf3eee4, false);
-                if (!entry.value().isEmpty()) {
-                    g.drawString(font, entry.value(), fx + colW - valW, fy, (alpha << 24) | 0xffc468, false);
-                }
-            }
-            y += fanRows * 14 + 7;
-        }
+        int detailsHeight = settlementDetailsHeight();
+        if (detailsHeight > 0)
+            renderDetails(g, font, left + 8, right - 8, y, detailsHeight, visibleFans(frameTime), sincePopup);
+        y += detailsHeight;
 
         // Fan / score summary appears right after all fan entries finish revealing
         int centerX = left + w / 2;
@@ -547,6 +559,102 @@ final class RoundResultPanel {
             if (!tiles.isEmpty()) drawWaits(g, font, tiles, cx, cy, cardW);
         }
         if (animating) g.pose().popPose();
+    }
+
+    private void renderDetails(GuiGraphics g, Font font, int left, int right, int y, int height,
+                               int shownFans, long sincePopup) {
+        int width = right - left;
+        boolean indicators = showIndicators();
+        int sideWidth = (width * 42) / 100;
+        int sideX = right - sideWidth;
+        int fanWidth = sideX - left - 6;
+        if (!fans.isEmpty()) {
+            int columnWidth = (fanWidth - 10) / 2;
+            int valueWidth = Math.min(columnWidth / 3, Math.max(19,
+                    fans.stream().mapToInt(fan -> font.width(fan.value())).max().orElse(0) + 6));
+            int nameWidth = Math.min(columnWidth - valueWidth - 7, Math.max(34,
+                    fans.stream().mapToInt(fan -> font.width(fan.name())).max().orElse(0)));
+            int valueOffset = nameWidth + 5;
+            int newestPage = Math.max(0, (shownFans - 1) / FANS_PER_PAGE);
+            int firstFan = (fanPage < 0 ? newestPage : fanPage) * FANS_PER_PAGE;
+            int pageEnd = Math.min(fans.size(), firstFan + FANS_PER_PAGE);
+            int backgroundTop = y - 2;
+            g.fill(left, backgroundTop, left + fanWidth,
+                    backgroundTop + fanBackgroundHeight(pageEnd - firstFan), 0x55101b24);
+            for (int i = firstFan; i < Math.min(shownFans, pageEnd); i++) {
+                float f = Math.clamp((sincePopup - (i + 1L) * FAN_STEP_NS) / (float) FAN_FADE_NS, 0f, 1f);
+                float eased = f * f * (3f - 2f * f);
+                int alpha = Math.clamp(Math.round(eased * 255), 24, 255);
+                var entry = fans.get(i);
+                int slot = i - firstFan;
+                int x = left + 5 + slot % 2 * columnWidth;
+                int valueTop = backgroundTop + FAN_VERTICAL_PADDING + slot / 2 * FAN_ROW_HEIGHT;
+                int rowY = valueTop + 2;
+                g.drawString(font, fitText(font, entry.name(), nameWidth), x, rowY,
+                        (alpha << 24) | 0xf3eee4, false);
+                if (!entry.value().isEmpty()) {
+                    int valueX = x + valueOffset;
+                    g.fill(valueX, valueTop, valueX + valueWidth, valueTop + FAN_VALUE_HEIGHT,
+                            ((alpha * 100 / 255) << 24) | 0x3c5365);
+                    g.drawCenteredString(font, fitText(font, entry.value(), valueWidth - 4),
+                            valueX + valueWidth / 2, rowY, (alpha << 24) | 0xffc468);
+                }
+            }
+        }
+        if (indicators || !revealedKongs.isEmpty()) {
+            g.fill(sideX, y - 2, right, y + height - 4, 0xff1e3444);
+            if (indicators) {
+                int groupWidth = (sideWidth - 13) / 2;
+                int x = sideX + 5;
+                renderIndicators(g, font, dora, tr("salasasa.ui.dora_prefix"), 0xffb8d4dc, x, y + 4, groupWidth);
+                renderIndicators(g, font, uraDora, tr("salasasa.ui.ura_dora_prefix"), 0xffd7b8ff,
+                        x + groupWidth + 3, y + 4, groupWidth);
+            } else {
+                renderRevealedKongs(g, font, sideX + 5, right - 5, y + 4);
+            }
+        }
+    }
+
+    private static void renderIndicators(GuiGraphics g, Font font, List<Integer> indicators,
+                                         String label, int color, int x, int y, int width) {
+        int tileWidth = Math.min(14, (width - DORA_SLOTS + 1) / DORA_SLOTS);
+        int groupWidth = DORA_SLOTS * (tileWidth + 1) - 1;
+        int start = x + (width - groupWidth) / 2;
+        g.drawString(font, fitText(font, label.strip(), width), start, y, color, false);
+        for (int i = 0; i < DORA_SLOTS; i++) {
+            int face = i < indicators.size() ? PlayBoard.face(indicators.get(i)) : 37;
+            GuiTile.draw(g, face, start + i * (tileWidth + 1), y + 15, tileWidth, Math.round(tileWidth * 1.35f));
+        }
+    }
+
+    private void renderRevealedKongs(GuiGraphics g, Font font, int left, int right, int y) {
+        g.drawString(font, tr("salasasa.result.concealed_kong_check"), left, y, 0xffb8d4dc, false);
+        int width = right - left;
+        int tileHeight = kongTileHeight();
+        int tileWidth = Math.min(tileHeight * 3 / 4, (width - KONG_GROUP_GAP - 6) / 8);
+        int groupStride = 4 * tileWidth + 3 + KONG_GROUP_GAP;
+        int playerY = y + 13;
+        for (var row : revealedKongs) {
+            g.drawString(font, fitText(font, row.player(), width), left, playerY, 0xfff3eee4, false);
+            int firstTileY = playerY + KONG_PLAYER_HEADER;
+            for (int i = 0; i < row.tiles().size(); i++) {
+                int x = left + (i % KONGS_PER_LINE) * groupStride;
+                int tileY = firstTileY + (i / KONGS_PER_LINE) * (tileHeight + 2);
+                int face = PlayBoard.face(row.tiles().get(i));
+                for (int tile = 0; tile < 4; tile++) {
+                    GuiTile.draw(g, tile == 0 || tile == 3 ? 37 : face,
+                            x + tile * (tileWidth + 1), tileY, tileWidth, tileHeight);
+                }
+            }
+            playerY = firstTileY + Math.ceilDiv(row.tiles().size(), KONGS_PER_LINE) * (tileHeight + 2)
+                    + KONG_PLAYER_GAP;
+        }
+    }
+
+    private static String fitText(Font font, String text, int width) {
+        if (font.width(text) <= width) return text;
+        int ellipsis = font.width("…");
+        return width < ellipsis ? "" : font.plainSubstrByWidth(text, width - ellipsis) + "…";
     }
 
     private static void drawWaits(GuiGraphics g, Font font, List<Integer> tiles, int x, int y, int width) {

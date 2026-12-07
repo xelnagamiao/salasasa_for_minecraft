@@ -65,6 +65,7 @@ public final class Verify1211Capture implements ClientModInitializer {
     private SettlementAndStickCapture settlementCapture;
     private LocalSanmaCapture sanmaCapture;
     private LocalVariantCapture variantCapture;
+    private DiscardAndWinCapture discardCapture;
 
     @Override
     public void onInitializeClient() {
@@ -216,6 +217,11 @@ public final class Verify1211Capture implements ClientModInitializer {
                     if (localVariant != null) {
                         variantCapture = new LocalVariantCapture(localVariant, this::snap);
                         step = 210;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyDiscardAndWin")) {
+                        discardCapture = new DiscardAndWinCapture(this::snap);
+                        step = 211;
                         break;
                     }
                     if (Boolean.getBoolean("salasasa.verifySettlementAndSticks")) {
@@ -957,6 +963,13 @@ public final class Verify1211Capture implements ClientModInitializer {
                 case 210 -> {
                     if (variantCapture.tick(mc)) {
                         LOG.info("VERIFY_LOCAL_VARIANT_PASSED shotsTaken={}", shotsTaken);
+                        waitTicks = 10;
+                        step = 14;
+                    }
+                }
+                case 211 -> {
+                    if (discardCapture.tick(mc)) {
+                        LOG.info("VERIFY_DISCARD_WIN_PASSED shotsTaken={}", shotsTaken);
                         waitTicks = 10;
                         step = 14;
                     }

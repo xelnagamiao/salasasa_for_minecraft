@@ -114,6 +114,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                             salasasa.board.canPeekMeld(salasasa.board.viewer)
                                     ? salasasa.board.viewer
                                     : -1);
+            state.tiles = state.tiles.stream().map(salasasa.board::liftDiscardSelection).toList();
             var nearby = WorldLocalBoards.forTable(table);
             if (nearby != null && nearby.game().equals(salasasa.board.id) && !nearby.reveals().isEmpty())
                 state.tiles = state.tiles.stream().map(tile -> nearby.lightRevealedHand(tile, salasasa.board.viewer)).toList();

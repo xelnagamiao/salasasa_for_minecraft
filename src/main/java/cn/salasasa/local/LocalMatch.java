@@ -2230,8 +2230,17 @@ final class LocalMatch {
     }
 
     void result(JsonObject data, TablePlayer hiddenDrawOwner) {
+        String outcome = str(data, "hu_class", "");
+        if (gb && (outcome.startsWith("hu_") || outcome.equals("liuju"))) {
+            var revealed = new JsonObject();
+            for (int seat = 0; seat < playerCount; seat++) {
+                var kongs = seats.get(seat).melds.stream().filter(LocalMatch::concealed).toList();
+                if (!kongs.isEmpty()) revealed.add(Integer.toString(seat), obj("masks", kongs).get("masks"));
+            }
+            if (!revealed.isEmpty()) data.add("revealed_angang_masks", revealed);
+        }
         if (tacticalClaims.wasAnnounced(
-                num(data, "hepai_player_index", -1), str(data, "hu_class", "")))
+                num(data, "hepai_player_index", -1), outcome))
             data.addProperty("silent", true);
         data.addProperty("action_tick", ++tick);
         data.add("player_to_score", bySeat(p -> p.score));

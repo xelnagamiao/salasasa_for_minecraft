@@ -85,6 +85,7 @@ final class PlayBoard {
     private long lastCountdownSecond = -1;
     private String lastDealtKey = "";
     private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
+    private int discardSelection = -1;
     private boolean handAsk, hasFlowers, quickControlsCollapsed = true;
     private int actionRows;
     private boolean pendingHandSync;
@@ -225,6 +226,9 @@ final class PlayBoard {
     }
 
     private void clearRound() {
+        clearDiscardSelection();
+        dragStartIndex = -1;
+        draggingHand = false;
         active = false;
         hongqueCandidates = new JsonArray();
         hongqueResults.clear();
@@ -461,6 +465,11 @@ final class PlayBoard {
             var action = packet.getAsJsonObject("do_action_info");
             int cutSource = discardSource(action);
             int actor = number(action, "action_player", -1);
+            if (actor == viewer && !bool(action, "is_claim")) {
+                clearDiscardSelection();
+                dragStartIndex = -1;
+                draggingHand = false;
+            }
             boolean mergeDrawn = actor >= 0 && actor < playerCount && separateDraw(seats[actor])
                     && !bool(action, "cut_class");
             delta(action, cutSource);
@@ -476,7 +485,8 @@ final class PlayBoard {
                                 case "angang" -> "ankan";
                                 case "jiagang" -> "kakan";
                                 case "buhua", "nuki" -> "buhua";
-                                case "hu_self", "hu_first", "hu_second", "hu_third" -> channel.equals("riichi") ? "hora" : "hu";
+                                case "hu_self", "hu_first", "hu_second", "hu_third" ->
+                                        channel.equals("GB") && !qingque ? null : channel.equals("riichi") ? "hora" : "hu";
                                 default -> null;
                             };
                     if (operation.equals("riichi_cut")) {
@@ -518,6 +528,7 @@ final class PlayBoard {
             handAsk = isHand;
             autoAfter = System.nanoTime();
             ask = packet.getAsJsonObject(isHand ? "ask_hand_action_info" : "ask_other_action_info");
+            if (number(ask, "action_tick", tick) != tick) clearDiscardSelection();
             int actor = number(ask, "player_index", viewer);
             if (actor < 0 || actor >= seats.length) return;
             if (isHand) {
@@ -602,6 +613,7 @@ final class PlayBoard {
                 sichuanResults.addLast(detail.deepCopy());
             } else sichuanResult(detail, events);
         } else if (packet.has("show_result_info")) {
+            clearDiscardSelection();
             JsonObject j = packet.getAsJsonObject("show_result_info");
             int winner = number(j, "hepai_player_index", -1);
             String huClass = text(j, "hu_class");
@@ -612,7 +624,9 @@ final class PlayBoard {
                 boolean actualWin = huClass.startsWith("hu_");
                 JsonObject win = actualWin ? cue(events, channel.equals("riichi") ? "hora" : "hu",
                         winner, isZimo ? winner : from) : null;
-                if (win != null && bool(j, "silent")) win.addProperty("silent", true);
+                // The G.B. table ignores provisional claim announcements. Sound the confirmed win here.
+                if (win != null && bool(j, "silent") && (!channel.equals("GB") || qingque))
+                    win.addProperty("silent", true);
                 if (j.has("hepai_player_hand")) {
                     seats[winner].hand = ints(j, "hepai_player_hand");
                     seats[winner].revealed = true;
@@ -1667,6 +1681,7 @@ final class PlayBoard {
 
     private void submit(JsonObject j) {
         if (pausedAt != 0) return;
+        clearDiscardSelection();
         waitingForAskSince = 0;
         options = List.of();
         choosingRiichi = false;
@@ -2155,6 +2170,41 @@ final class PlayBoard {
                 && !ints(ask, "forbidden_cut_tiles").contains(normal(tile));
     }
 
+    private void clickHandTile(int index) {
+        if (canArmDiscard(seats[viewer].hand.get(index))) {
+            if (discardSelection != index) {
+                discardSelection = index;
+                client.update();
+                return;
+            }
+            clearDiscardSelection();
+            if (!canCut(index)) {
+                client.update();
+                return;
+            }
+        }
+        chooseHand(index);
+    }
+
+    private boolean canArmDiscard(int tile) {
+        return PlayPreferences.confirmDiscard() && tile > 0 && active && !ended && !client.spectator
+                && pausedAt == 0 && result.isEmpty()
+                && !options.contains(SichuanBoard.EXCHANGE) && !isTenhouClaimActive();
+    }
+
+    boolean clearDiscardSelection() {
+        if (discardSelection < 0) return false;
+        discardSelection = -1;
+        return true;
+    }
+
+    Tile liftDiscardSelection(Tile tile) {
+        if (discardSelection < 0 || discardSelection >= seats[viewer].hand.size()
+                || tile.seat() != viewer || !tile.key().equals(handKey(viewer, discardSelection))
+                || tile.face() != face(seats[viewer].hand.get(discardSelection))) return tile;
+        return tile.pose(tile.x(), tile.y() + .085f, tile.z(), tile.yaw(), tile.pitch(), tile.face());
+    }
+
     private void chooseHand(int index) {
         if (pausedAt != 0) return;
         Seat seat = seats[viewer];
@@ -2186,7 +2236,8 @@ final class PlayBoard {
     }
 
     boolean selectedHandTile(int index) {
-        return (options.contains(SichuanBoard.EXCHANGE) && sichuan.selected.contains(index))
+        return discardSelection == index
+                || (options.contains(SichuanBoard.EXCHANGE) && sichuan.selected.contains(index))
                 || (isTenhouClaimActive() && tenhouSelected.contains(index));
     }
 
@@ -2214,7 +2265,14 @@ final class PlayBoard {
 
     private Tile pointedTile(double x, double y, int width, int height, int owner) {
         float rotation = TableOrientation.sceneDegrees(viewer, SeatedCamera.direction());
-        for (var region : HandTilePicker.project(client.pos, rotation, tiles(), owner, width, height))
+        var selection = tiles();
+        if (discardSelection >= 0) {
+            var lifted = HandTilePicker.project(client.pos, rotation,
+                    selection.stream().map(this::liftDiscardSelection).toList(), owner, width, height);
+            for (var region : lifted)
+                if (region.contains(x, y)) return region.tile();
+        }
+        for (var region : HandTilePicker.project(client.pos, rotation, selection, owner, width, height))
             if (region.contains(x, y)) return region.tile();
         return null;
     }
@@ -2328,6 +2386,7 @@ final class PlayBoard {
         }
         if (!draggingHand) {
             if (Math.hypot(x - dragStartX, y - dragStartY) < 6.0) return true;
+            clearDiscardSelection();
             draggingHand = true;
             // Materialize current displayOrder into own.hand so manual drag order is preserved directly
             List<Integer> order = displayOrder(own);
@@ -2383,7 +2442,9 @@ final class PlayBoard {
             sendLocalHandOrder();
             client.update();
         } else if (idx >= 0 && idx < seats[viewer].hand.size()) {
-            chooseHand(idx);
+            var hit = pointedTile(x, y, width, height, viewer);
+            if (hit != null && hit.key().equals(handKey(viewer, idx))
+                    && hit.face() == face(seats[viewer].hand.get(idx))) clickHandTile(idx);
         }
         return true;
     }
@@ -2450,8 +2511,8 @@ final class PlayBoard {
         for (int index : displayOrder(s)) {
             int tile = s.hand.get(index);
             String tileName = label(tile);
-            var button = screen.button(tileName, x, screen.height - 24, w - 1, () -> chooseHand(index));
-            boolean selectable = canChooseHand(index);
+            var button = screen.button(tileName, x, screen.height - 24, w - 1, () -> clickHandTile(index));
+            boolean selectable = canChooseHand(index) || canArmDiscard(tile);
             button.active = selectable;
             if (isTenhouClaimActive() && tenhouSelected.contains(index)) {
                 button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffff5555));

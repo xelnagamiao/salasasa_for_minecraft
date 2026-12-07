@@ -98,6 +98,7 @@ final class PlayPreferences {
     private static MouseShortcut passShortcut = MouseShortcut.RIGHT_CLICK;
     private static boolean showGiveUpButton = false;
     private static boolean replayDoraHints;
+    private static boolean confirmDiscard;
     private static boolean loaded;
 
     private PlayPreferences() {}
@@ -126,6 +127,7 @@ final class PlayPreferences {
                     showGiveUpButton = o.get("show_give_up_button").getAsBoolean();
                 }
                 if (o.has("replay_dora_hints")) replayDoraHints = o.get("replay_dora_hints").getAsBoolean();
+                if (o.has("confirm_discard")) confirmDiscard = o.get("confirm_discard").getAsBoolean();
             } catch (Exception ignored) {}
         }
         ReactionTileAura.activeVariant = auraStyle.variantId;
@@ -141,6 +143,7 @@ final class PlayPreferences {
             o.addProperty("pass_shortcut", passShortcut.name());
             o.addProperty("show_give_up_button", showGiveUpButton);
             o.addProperty("replay_dora_hints", replayDoraHints);
+            o.addProperty("confirm_discard", confirmDiscard);
             Files.writeString(FILE, new GsonBuilder().setPrettyPrinting().create().toJson(o) + "\n");
         } catch (Exception ignored) {}
     }
@@ -211,6 +214,17 @@ final class PlayPreferences {
     static boolean replayDoraHints() {
         ensureLoaded();
         return replayDoraHints;
+    }
+
+    static boolean confirmDiscard() {
+        ensureLoaded();
+        return confirmDiscard;
+    }
+
+    static void toggleConfirmDiscard() {
+        ensureLoaded();
+        confirmDiscard = !confirmDiscard;
+        save();
     }
 
     static void toggleReplayDoraHints() {

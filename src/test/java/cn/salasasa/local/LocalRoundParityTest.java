@@ -33,6 +33,33 @@ class LocalRoundParityTest {
     }
 
     @Test
+    void guobiaoRevealsOnlyConcealedKongsAtSettlement() {
+        var game = table("beginner", obj("use_flowers", false));
+        var observer = game.seats.getFirst();
+        var owner = game.seats.get(1);
+        var concealed = List.of(2, 26, 2, 26, 2, 26, 2, 26);
+        owner.melds.add(concealed);
+        owner.melds.add(List.of(0, 23, 0, 23, 0, 23, 1, 23));
+        var liveOwner = game.snapshot(observer).getAsJsonObject("game_info")
+                .getAsJsonArray("players_info").get(1).getAsJsonObject();
+        assertEquals(List.of(2, 0, 2, 0, 2, 0, 2, 0),
+                ints(liveOwner.getAsJsonArray("combination_mask").get(0).getAsJsonArray()));
+
+        var penalty = obj("hu_class", "cuohe", "hepai_player_index", 0);
+        game.result(penalty, null);
+        assertFalse(penalty.has("revealed_angang_masks"));
+        var draw = obj("hu_class", "liuju");
+        game.result(draw, null);
+        var drawMasks = draw.getAsJsonObject("revealed_angang_masks");
+        assertEquals(Set.of("1"), drawMasks.keySet());
+        assertEquals(1, drawMasks.getAsJsonArray("1").size());
+        assertEquals(concealed, ints(drawMasks.getAsJsonArray("1").get(0).getAsJsonArray()));
+        var win = obj("hu_class", "hu_self", "hepai_player_index", 0);
+        game.result(win, null);
+        assertEquals(drawMasks, win.get("revealed_angang_masks"));
+    }
+
+    @Test
     void sortedHandCutTracksChosenPhysicalCopyAndKeepsTheDrawSlotSeparate() {
         var game = table("beginner", obj("use_flowers", false));
         var p = game.seats.getFirst();
