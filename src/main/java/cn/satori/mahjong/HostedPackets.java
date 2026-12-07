@@ -2,10 +2,12 @@ package cn.satori.mahjong;
 
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.level.Level;
 
 /**
@@ -14,6 +16,14 @@ import net.minecraft.world.level.Level;
  */
 public final class HostedPackets {
     private HostedPackets() {}
+
+    public record ClientSupport() implements CustomPacketPayload {
+        public static final Type<ClientSupport> TYPE =
+                new Type<>(ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft", "client_support"));
+        public static final StreamCodec<FriendlyByteBuf, ClientSupport> CODEC = StreamCodec.unit(new ClientSupport());
+
+        @Override public Type<ClientSupport> type() { return TYPE; }
+    }
 
     public record Request(ResourceKey<Level> dimension, BlockPos pos, boolean control, String json)
             implements CustomPacketPayload {

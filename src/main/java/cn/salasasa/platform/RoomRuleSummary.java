@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /** Rule rows for the waiting room, in the order used by Unity's RoomConfigContainer. */
 public final class RoomRuleSummary {
@@ -17,15 +18,39 @@ public final class RoomRuleSummary {
             "claim_protection", "hepai_limit", "starting_score", "red_dora", "allow_kuikae", "open_xiru",
             "open_tobi", "hepai_way", "count_tips", "pointer_tips", "dora_tips",
             "has_password", "tourist_limit", "allow_spectator", "bot_speed");
+    private static final Set<String> COMMON_EDITOR_FIELDS = Set.of(
+            "roundTimerValue", "stepTimerValue", "tips", "count_tips", "pointer_tips",
+            "tourist_limit", "allow_spectator", "bot_speed");
 
     private RoomRuleSummary() {}
 
     public static boolean showsOption(JsonObject config, String key) {
-        if ("show_moqie_hint".equals(key)) return false;
+        String rule = text(config, "sub_rule");
+        if (rule.isEmpty()) rule = text(config, "room_rule");
+        if ("show_moqie_hint".equals(key) || key.startsWith("hongque_") && !rule.startsWith("hongque/w-")) return false;
+        if (rule.startsWith("hongque") && Set.of("tactical_call", "tactical_grace_seconds", "claim_protection").contains(key))
+            return false;
+        if (rule.startsWith("sichuan") && Set.of("blood_battle", "real_time", "tactical_grace_seconds").contains(key))
+            return false;
         if ("jinluo_weather".equals(key)) return Boolean.parseBoolean(text(config, "jinluo_mode"));
         if ("cuohe_type".equals(key)) return Boolean.parseBoolean(text(config, "open_cuohe"));
         if ("tactical_grace_seconds".equals(key)) return Boolean.parseBoolean(text(config, "tactical_call"));
         return true;
+    }
+
+    public static boolean showsEditorOption(JsonObject config, String key) {
+        if (!showsOption(config, key)) return false;
+        if (COMMON_EDITOR_FIELDS.contains(key)) return true;
+        String rule = text(config, "sub_rule").split("/", 2)[0];
+        return switch (rule) {
+            case "guobiao" -> Set.of("claim_protection", "use_flowers", "tian_di_ren_he", "jinluo_mode",
+                    "jinluo_weather", "open_cuohe", "cuohe_type", "tactical_call").contains(key);
+            case "riichi" -> Set.of("claim_protection", "dora_tips", "open_cuohe", "starting_score",
+                    "red_dora", "allow_kuikae", "open_xiru", "open_tobi", "hepai_way").contains(key);
+            case "sichuan", "qingque" -> Set.of("claim_protection", "tactical_call").contains(key);
+            case "hongque" -> key.equals("hepai_way");
+            default -> false;
+        };
     }
 
     public static List<Row> rows(JsonObject config, String rule) {
@@ -49,7 +74,6 @@ public final class RoomRuleSummary {
         }
         JsonObject detail = config.has("detailed_config") && config.get("detailed_config").isJsonObject()
                 ? config.getAsJsonObject("detailed_config") : new JsonObject();
-        var shown = new java.util.HashSet<String>();
         if ("riichi".equals(text(config, "room_rule")) || text(config, "sub_rule").startsWith("riichi/")) {
             var catalog = LobbyRules.riichiOptions();
             for (var raw : catalog) {
@@ -61,12 +85,8 @@ public final class RoomRuleSummary {
                 int index = option.getAsJsonArray("values").asList().indexOf(v);
                 String formatted = index < 0 ? v.getAsString() : option.getAsJsonArray("choices").get(index).getAsString();
                 result.add(new Row(text(option, "label"), formatted));
-                shown.add(key);
             }
         }
-        for (var field : detail.entrySet())
-            if (!shown.contains(field.getKey()) && field.getValue().isJsonPrimitive() && showsOption(config, field.getKey()))
-                result.add(new Row(label(field.getKey()), field.getValue().getAsString()));
         return List.copyOf(result);
     }
 

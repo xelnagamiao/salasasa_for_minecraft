@@ -38,8 +38,13 @@ public final class AccountVault {
     }
 
     private static byte[] scope(SalasasaEnvironment environment, URI endpoint) throws GeneralSecurityException {
+        URI accountEndpoint = endpoint.normalize();
+        // The two built-in official routes share the same accounts. Keep the encrypted scope
+        // used before the host moved, including for deletion. Custom and overridden routes stay separate.
+        if (environment.isOfficial() && accountEndpoint.equals(SalasasaEnvironment.OFFICIAL.gameEndpoint()))
+            accountEndpoint = SalasasaEnvironment.LEGACY_OFFICIAL_GAME_ENDPOINT;
         return MessageDigest.getInstance("SHA-256").digest(
-                ("salasasa-minecraft-account-v1\n"+environment.id()+"\n"+endpoint.normalize().toASCIIString())
+                ("salasasa-minecraft-account-v1\n" + environment.id() + "\n" + accountEndpoint.toASCIIString())
                         .getBytes(StandardCharsets.UTF_8));
     }
 

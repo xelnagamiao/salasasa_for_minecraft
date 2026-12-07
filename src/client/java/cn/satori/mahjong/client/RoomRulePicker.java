@@ -88,10 +88,10 @@ final class RoomRulePicker {
         sidebar = family < 2;
         tierButtons.clear();
         var presets = family == 1 && sanma ? SANMA : group;
-        int presetWidth = java.util.stream.IntStream.range(0, presets.size())
-                .map(i -> font.width(presetLabel(presets.get(i), sanma, i)) + 10).max().orElse(55);
-        int sidebarWidth = sidebar ? Math.clamp(Math.max(width / 7, presetWidth), 55, 90) : 0;
-        contentX = sidebar ? x + sidebarWidth + 7 : x;
+        int presetWidth = java.util.stream.Stream.concat(GB.stream(), YONMA.stream())
+                .mapToInt(preset -> font.width(presetLabel(preset, false, 0)) + 10).max().orElse(55);
+        int sidebarWidth = Math.clamp(Math.max(width / 7, presetWidth), 55, 90);
+        contentX = x + sidebarWidth + 7;
         contentWidth = x + width - contentX;
         if (sidebar) {
             for (int i = 0; i < presets.size(); i++) {

@@ -19,11 +19,12 @@ class SalasasaEnvironmentTest {
     @Test
     void theOfficialEnvironmentKeepsBothSecurePlatformRoutes() {
         var official = SalasasaEnvironment.fromId("official").orElseThrow();
-        assertEquals(URI.create("wss://salasasa.cn/game"), official.gameEndpoint());
+        assertEquals(URI.create("wss://ws.salasasa.cn/game"), official.gameEndpoint());
         assertEquals(
-                URI.create("https://salasasa.cn/game/minecraft-table"),
+                URI.create("https://ws.salasasa.cn/game/minecraft-table"),
                 official.tableEndpoint());
         assertEquals(official.gameEndpoint(), SalasasaConnection.PUBLIC_ENDPOINT);
+        assertEquals(40, SalasasaProtocol.version().get("release_version").getAsInt());
     }
 
     @Test

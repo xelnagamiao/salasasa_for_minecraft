@@ -6,6 +6,7 @@ import net.fabricmc.fabric.api.networking.v1.*;
 import net.fabricmc.fabric.api.object.builder.v1.block.entity.FabricBlockEntityTypeBuilder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.*;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.*;
@@ -97,14 +98,15 @@ public final class SatoriMahjong implements ModInitializer {
         PayloadTypeRegistry.playC2S()
                 .register(HostedPackets.Request.TYPE, HostedPackets.Request.CODEC);
         PayloadTypeRegistry.playS2C().register(HostedPackets.State.TYPE, HostedPackets.State.CODEC);
+        PayloadTypeRegistry.configurationS2C().register(HostedPackets.ClientSupport.TYPE, HostedPackets.ClientSupport.CODEC);
+        ServerConfigurationConnectionEvents.BEFORE_CONFIGURE.register((handler, server) -> {
+            if (!ServerConfigurationNetworking.canSend(handler, HostedPackets.ClientSupport.TYPE))
+                handler.disconnect(clientModRequired());
+        });
         net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents.JOIN.register(
                 (handler, sender, server) -> {
                     if (!ServerPlayNetworking.canSend(handler.player, HostedPackets.State.TYPE))
-                        handler.disconnect(
-                                net.minecraft.network.chat.Component.literal("请安装与服务器匹配的 Salasasa for Minecraft "
-                                        + net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("salasasa_for_minecraft")
-                                        .orElseThrow().getMetadata().getVersion().getFriendlyString()
-                                        + "（Fabric / Minecraft 1.21.11）。请从服务器整合包或项目发行页更新。"));
+                        handler.disconnect(clientModRequired());
                 });
         ServerPlayNetworking.registerGlobalReceiver(
                 HostedPackets.Request.TYPE,
@@ -144,6 +146,16 @@ public final class SatoriMahjong implements ModInitializer {
         ServerPlayNetworking.registerGlobalReceiver(
                 TablePackets.Link.TYPE,
                 (packet, context) -> TableLinkHandler.handle(context.player(), packet));
+    }
+
+    private static Component clientModRequired() {
+        String version = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("salasasa_for_minecraft")
+                .orElseThrow().getMetadata().getVersion().getFriendlyString();
+        String minecraft = net.minecraft.SharedConstants.getCurrentVersion().getName();
+        return Component.translatableWithFallback(
+                "salasasa.connection.client_mod_required",
+                "此服务器需要安装 Salasasa for Minecraft。\n请安装 %s 版模组（Minecraft %s · Fabric），然后重新连接。\n可以从salasasa.cn首页或%s\n1136412504 获取",
+                version, minecraft, "Salasasa for Minecraft 玩家群");
     }
 
     public static ChairBlock chair() {

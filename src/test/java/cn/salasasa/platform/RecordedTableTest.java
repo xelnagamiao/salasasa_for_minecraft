@@ -7,6 +7,22 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RecordedTableTest {
+  @Test
+  void hongqueReplayAnnouncesUnexecutedClaimsWithoutChangingTheTable() {
+    var data = JsonParser.parseString("""
+        {"game_title":{"rule":"hongque","sub_rule":"hongque/v1.6"},"game_round":{"round_index_0":{
+          "p0_tiles":[1003],"p1_tiles":[1001,1002],"p2_tiles":[],"p3_tiles":[1006,1009],
+          "tiles_list":[1045,1059],"action_ticks":[["c",1003,"F"],["ca",3,"chi_third",1003],
+          ["cl",1003,1,1001,1002],["bd",1045,1]]}}}
+        """).getAsJsonObject();
+    var table = new RecordedTable("tactical", data);
+    assertEquals(table.frame(0, 1, 0).getAsJsonObject("game_info").get("players_info"),
+            table.frame(0, 2, 0).getAsJsonObject("game_info").get("players_info"));
+    assertEquals(new RecordedTable.ActionCue(3, "chi_third", "call.chi"), table.actionCue(0, 2, 1).orElseThrow());
+    assertEquals(new RecordedTable.ActionCue(1, "cl", "call.chi"), table.actionCue(0, 3, 1).orElseThrow());
+    assertEquals(new RecordedTable.ActionCue(1, "bd", "call.bupai"), table.actionCue(0, 4, 1).orElseThrow());
+  }
+
   private static final String HEADER =
       """
       {"round_index":0,"current_round":1,"seats":[2,1,0,3],"p0_tiles":[13,14],"p1_tiles":[11,11],

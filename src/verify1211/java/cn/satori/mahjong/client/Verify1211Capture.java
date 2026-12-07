@@ -66,9 +66,16 @@ public final class Verify1211Capture implements ClientModInitializer {
     private LocalSanmaCapture sanmaCapture;
     private LocalVariantCapture variantCapture;
     private DiscardAndWinCapture discardCapture;
+    private LocalHandDragCapture handDragCapture;
+    private RuleParityCapture ruleParityCapture;
 
     @Override
     public void onInitializeClient() {
+        if (System.getProperty("salasasa.handDragWitness") != null) {
+            var witness = new HandDragWitnessCapture();
+            ClientTickEvents.END_CLIENT_TICK.register(witness::tick);
+            return;
+        }
         if (System.getProperty("salasasa.verifyOnlineQueue") != null) {
             OnlineMatchCapture.start();
             return;
@@ -224,6 +231,11 @@ public final class Verify1211Capture implements ClientModInitializer {
                         step = 211;
                         break;
                     }
+                    if (Boolean.getBoolean("salasasa.verifyLocalHandDrag")) {
+                        handDragCapture = new LocalHandDragCapture(this::snap);
+                        step = 212;
+                        break;
+                    }
                     if (Boolean.getBoolean("salasasa.verifySettlementAndSticks")) {
                         snap(mc, "player-group");
                         settlementCapture = new SettlementAndStickCapture(c);
@@ -235,12 +247,57 @@ public final class Verify1211Capture implements ClientModInitializer {
                         step = 206;
                         break;
                     }
+                    if (Boolean.getBoolean("salasasa.verifyLobbyNotice")) {
+                        c.selectEnvironment(cn.salasasa.platform.SalasasaEnvironment.OFFICIAL);
+                        c.online = true;
+                        c.receive(JsonParser.parseString("""
+                                {"type":"login","success":true,"login_info":{"user_id":1234,"username":"Verify1211"}}
+                                """).getAsJsonObject());
+                        var lobby = requireLobbyNotice(mc, true);
+                        c.receive(JsonParser.parseString("""
+                                {"type":"room/list_rooms","success":true,"room_list":[
+                                    {"room_id":"1001","room_name":"周末国标麻将","room_rule":"guobiao",
+                                     "sub_rule":"guobiao/standard","max_player":4,"player_count":2,"seat_names":["天和","小满","",""]},
+                                    {"room_id":"1002","room_name":"立直 · 半庄","room_rule":"riichi",
+                                     "sub_rule":"riichi/standard","max_player":4,"player_count":1,"seat_names":["青竹","","",""]},
+                                    {"room_id":"1003","room_name":"四川麻将 · 好友局","room_rule":"sichuan",
+                                     "sub_rule":"sichuan/standard","max_player":4,"player_count":3,"seat_names":["东风","秋雨","阿七",""]},
+                                    {"room_id":"1004","room_name":"青雀麻将","room_rule":"qingque",
+                                     "sub_rule":"qingque/standard","max_player":4,"player_count":1,"seat_names":["白露","","",""]}
+                                ]}
+                                """).getAsJsonObject());
+                        if (requireLobbyNotice(mc, true) != lobby || c.rooms.size() != 4)
+                            throw new IllegalStateException("Room updates must appear under the open notice");
+                        waitTicks = 10;
+                        step = 213;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyRuleParity")) {
+                        ruleParityCapture = new RuleParityCapture(this::snap);
+                        step = 215;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyMissingMod")) {
+                        var server = mc.getSingleplayerServer();
+                        var ready = mc.gameDirectory.toPath().resolve("listening");
+                        server.execute(() -> {
+                            try {
+                                server.setUsesAuthentication(false);
+                                server.getConnection().startTcpServerListener(java.net.InetAddress.getLoopbackAddress(),
+                                        Integer.getInteger("salasasa.qa.port"));
+                                java.nio.file.Files.createFile(ready);
+                            } catch (java.io.IOException ex) {
+                                throw new java.io.UncheckedIOException(ex);
+                            }
+                        });
+                        step = 216;
+                        break;
+                    }
                     if (handPreview) {
                         c.userId = 1234;
                         c.online = true;
                         c.show(SalasasaClient.Page.ROOMS);
-                        if (!(mc.screen instanceof net.minecraft.client.gui.screens.AlertScreen))
-                            throw new IllegalStateException("Missing first remote lobby welcome");
+                        requireLobbyNotice(mc, true);
                         waitTicks = 3;
                         step = 202;
                         break;
@@ -259,8 +316,7 @@ public final class Verify1211Capture implements ClientModInitializer {
                     press(mc, net.minecraft.network.chat.Component.translatable("gui.ok").getString());
                     var c = SalasasaClient.INSTANCE;
                     c.show(SalasasaClient.Page.ROOMS);
-                    if (!(mc.screen instanceof SalasasaScreen))
-                        throw new IllegalStateException("Remote lobby notice repeated during the same MC connection");
+                    requireLobbyNotice(mc, false);
                     c.openLeaveConfirm();
                     waitTicks = 3;
                     step = 203;
@@ -974,6 +1030,61 @@ public final class Verify1211Capture implements ClientModInitializer {
                         step = 14;
                     }
                 }
+                case 212 -> {
+                    if (handDragCapture.tick(mc)) {
+                        LOG.info("VERIFY_LOCAL_HAND_DRAG_PASSED shotsTaken={}", shotsTaken);
+                        waitTicks = 10;
+                        step = 14;
+                    }
+                }
+                case 213 -> {
+                    var c = SalasasaClient.INSTANCE;
+                    var lobby = requireLobbyNotice(mc, true);
+                    press(mc, net.minecraft.network.chat.Component.translatable("salasasa.rooms.match").getString());
+                    if (c.lobbyTab != SalasasaClient.LobbyTab.ROOMS)
+                        throw new IllegalStateException("The lobby accepted a tab click through the notice");
+                    snap(mc, "01-lobby-with-notice");
+                    press(mc, net.minecraft.network.chat.Component.translatable("gui.ok").getString());
+                    if (requireLobbyNotice(mc, false) != lobby)
+                        throw new IllegalStateException("Closing the notice replaced the lobby");
+                    c.show(SalasasaClient.Page.ROOMS);
+                    requireLobbyNotice(mc, false);
+                    waitTicks = 10;
+                    step = 214;
+                }
+                case 214 -> {
+                    snap(mc, "02-lobby-after-notice");
+                    var c = SalasasaClient.INSTANCE;
+                    c.reset();
+                    c.selectEnvironment(cn.salasasa.platform.SalasasaEnvironment.LOCAL);
+                    c.online = true;
+                    c.userId = 1234;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    requireLobbyNotice(mc, false);
+                    c.selectEnvironment(cn.salasasa.platform.SalasasaEnvironment.OFFICIAL);
+                    c.userId = 1234;
+                    c.show(SalasasaClient.Page.ROOMS);
+                    var lobby = requireLobbyNotice(mc, true);
+                    lobby.keyPressed(org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE, 0, 0);
+                    if (requireLobbyNotice(mc, false) != lobby)
+                        throw new IllegalStateException("Escape left the lobby");
+                    LOG.info("VERIFY_LOBBY_NOTICE_PASSED shotsTaken={}", shotsTaken);
+                    waitTicks = 10;
+                    step = 14;
+                }
+                case 215 -> {
+                    if (ruleParityCapture.tick(mc)) {
+                        LOG.info("VERIFY_RULE_PARITY_CAPTURE_PASSED");
+                        waitTicks = 10;
+                        step = 14;
+                    }
+                }
+                case 216 -> {
+                    if (java.nio.file.Files.exists(mc.gameDirectory.toPath().resolve("stop"))) {
+                        LOG.info("VERIFY_MISSING_MOD_HOST_STOPPED");
+                        step = 14;
+                    }
+                }
                 case 14 -> {
                     mc.stop();
                     step = 99;
@@ -984,6 +1095,13 @@ public final class Verify1211Capture implements ClientModInitializer {
             LOG.error("VERIFY_1211_FAILED at step {}", step, t);
             mc.stop();
         }
+    }
+
+    private static SalasasaScreen requireLobbyNotice(Minecraft mc, boolean expected) {
+        if (!(mc.screen instanceof SalasasaScreen lobby) || lobby.c.page != SalasasaClient.Page.ROOMS
+                || lobby.remoteLobbyNoticeOpen() != expected)
+            throw new IllegalStateException("Expected lobby with welcome notice visible=" + expected);
+        return lobby;
     }
 
     private static void verifyProductionOpenings(JsonObject queues) {
@@ -1127,7 +1245,7 @@ public final class Verify1211Capture implements ClientModInitializer {
         mc.screen.mouseClicked(target.getX() + target.getWidth() / 2d, target.getY() + target.getHeight() / 2d, 0);
     }
 
-    private static void positionPointer(Minecraft mc, double x, double y) {
+    static void positionPointer(Minecraft mc, double x, double y) {
         var resolver = net.fabricmc.loader.api.FabricLoader.getInstance().getMappingResolver();
         String owner = "net.minecraft.class_312";
         try {

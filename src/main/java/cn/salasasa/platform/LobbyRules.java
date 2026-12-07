@@ -107,6 +107,14 @@ public final class LobbyRules {
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
+        if (string(room, "sub_rule").equals("hongque/v1.6")) {
+            var effective = room.deepCopy();
+            effective.addProperty("hongque_colourless", true);
+            effective.addProperty("hongque_min_fan", 0);
+            effective.addProperty("hongque_min_points", 0);
+            effective.addProperty("hepai_way", string(room, "hepai_way").equals("head_bump") ? "head_bump" : "multi_ron");
+            return effective;
+        }
         if (string(room, "sub_rule").startsWith("sichuan/")
                 && !string(room, "sub_rule").equals("sichuan/xueliu_exchange")
                 && !Boolean.parseBoolean(string(room, "blood_battle"))) {
@@ -250,7 +258,6 @@ public final class LobbyRules {
         room.addProperty("roundTimerValue", 20);
         room.addProperty("stepTimerValue", 5);
         room.addProperty("tips", true);
-        room.addProperty("allow_spectator", false);
         room.addProperty("hepai_way", "multi_ron");
         room.addProperty("hongque_colourless", true);
         room.addProperty("hongque_min_fan", 0);

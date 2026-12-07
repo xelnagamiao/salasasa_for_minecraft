@@ -8,6 +8,7 @@ import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.BoardPerspective;
 import cn.salasasa.platform.HongqueTiles;
 import cn.salasasa.platform.HongqueWire;
+import cn.salasasa.platform.RecordedTable;
 import cn.salasasa.platform.SalasasaProtocol;
 import cn.satori.mahjong.protocol.TableCenter;
 import cn.satori.mahjong.protocol.TableLayout;
@@ -80,9 +81,14 @@ final class PlayBoard {
     private int dragStartIndex = -1;
     private double dragStartX, dragStartY;
     private boolean draggingHand;
+    private long lastDragPacket;
+    private final HandDragPreview handDrag = new HandDragPreview();
     private final boolean[] mutedStickers = new boolean[4];
+    private final String[] callLabels = new String[4];
+    private final long[] callLabelUntil = new long[4];
     private int seatMenuOpen = -1;
     private long lastCountdownSecond = -1;
+    private int lastDecisionSoundTick = -1;
     private String lastDealtKey = "";
     private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
     private int discardSelection = -1;
@@ -114,7 +120,9 @@ final class PlayBoard {
         int bloodWinTile = -1;
         boolean bloodWinSelfDraw;
         int sortedPrefix;
-        boolean draw, stick, revealed, won, peida, manualOrder, emptySeat;
+        boolean draw, stick, revealed, won, peida, emptySeat;
+        int handRevision = -1;
+        List<Integer> handOrder = List.of();
         List<Integer> hand = new ArrayList<>(),
                 river = new ArrayList<>(),
                 flowers = new ArrayList<>();
@@ -123,7 +131,18 @@ final class PlayBoard {
 
         void removeHandTile(int index) {
             hand.remove(index);
+            if (!handOrder.isEmpty())
+                handOrder = handOrder.stream().filter(i -> i != index).map(i -> i > index ? i - 1 : i).toList();
             if (index < sortedPrefix) sortedPrefix--;
+        }
+
+        void appendHandTile(int tile) {
+            if (!handOrder.isEmpty()) {
+                var order = new ArrayList<>(handOrder);
+                order.add(hand.size());
+                handOrder = List.copyOf(order);
+            }
+            hand.add(tile);
         }
     }
 
@@ -229,6 +248,7 @@ final class PlayBoard {
         clearDiscardSelection();
         dragStartIndex = -1;
         draggingHand = false;
+        handDrag.clear();
         active = false;
         hongqueCandidates = new JsonArray();
         hongqueResults.clear();
@@ -241,11 +261,13 @@ final class PlayBoard {
         readySeats.clear();
         waitingForReady = false;
         lastCountdownSecond = -1;
+        lastDecisionSoundTick = -1;
         presentation.tenhouState(false, -1, List.of(), List.of());
         ended = false;
         id = "";
         options = List.of();
         status = "";
+        Arrays.fill(callLabelUntil, 0);
         result = "";
         resultId = "";
         roundResult = null;
@@ -335,27 +357,14 @@ final class PlayBoard {
             }
             return;
         }
-        if (type.equals("gamestate/local_hover_tile")) {
+        if (type.equals("gamestate/local_hand_layout")) {
             if (!active || !id.equals(text(packet, "gamestate_id"))) return;
             int actor = number(packet, "player_index", -1);
-            int idx = number(packet, "hand_index", -1);
-            if (actor >= 0 && actor < 4 && (actor != viewer || client.spectator)) {
-                String key = idx >= 0 && idx < seats[actor].hand.size() ? handKey(actor, idx) : null;
-                presentation.remoteHover(actor, key);
-            }
-            return;
-        }
-        if (type.equals("gamestate/local_reorder_hand")) {
-            if (!active || !id.equals(text(packet, "gamestate_id"))) return;
-            int actor = number(packet, "player_index", -1);
-            if (actor >= 0 && actor < 4 && actor != viewer && packet.has("hand_tiles")) {
-                var list = ints(packet, "hand_tiles");
-                if (list.size() == seats[actor].hand.size()) {
-                    seats[actor].hand = list;
-                    seats[actor].manualOrder = true;
-                    seats[actor].sortedPrefix = 0;
-                    refreshHandView();
-                }
+            if (actor < 0 || actor >= playerCount) return;
+            if (applyHandLayout(actor, packet)) {
+                JsonArray events = new JsonArray();
+                cue(events, "settle", actor, -1);
+                updateScene(projectedCenter(), events, scene.now(), false);
             }
             return;
         }
@@ -467,13 +476,23 @@ final class PlayBoard {
             int actor = number(action, "action_player", -1);
             if (actor == viewer && !bool(action, "is_claim")) {
                 clearDiscardSelection();
-                dragStartIndex = -1;
-                draggingHand = false;
+                cancelHandDrag(false);
             }
             boolean mergeDrawn = actor >= 0 && actor < playerCount && separateDraw(seats[actor])
                     && !bool(action, "cut_class");
             delta(action, cutSource);
-            if (!bool(action, "is_claim"))
+            if (actor >= 0 && actor < playerCount && !bool(action, "is_claim")) {
+                applyHandProjection(actor, action);
+            }
+            if (bool(action, "is_claim")) {
+                for (String operation : strings(action, "action_list")) {
+                    String voice = recordClaimVoice(operation);
+                    if (operation.equals("nuki")) voice = "call.nuki";
+                    if (operation.startsWith("hu_") && channel.equals("riichi")) voice = "call.ron";
+                    if (!voice.isEmpty()) cueVoice(events, actor, voice);
+                    showCallLabel(actor, operation);
+                }
+            } else
                 for (String operation : strings(action, "action_list")) {
                     String event =
                             switch (operation) {
@@ -486,7 +505,7 @@ final class PlayBoard {
                                 case "jiagang" -> "kakan";
                                 case "buhua", "nuki" -> "buhua";
                                 case "hu_self", "hu_first", "hu_second", "hu_third" ->
-                                        channel.equals("GB") && !qingque ? null : channel.equals("riichi") ? "hora" : "hu";
+                                        null; // The result packet owns the confirmed win animation and sound.
                                 default -> null;
                             };
                     if (operation.equals("riichi_cut")) {
@@ -499,6 +518,8 @@ final class PlayBoard {
                                         event,
                                         number(action, "action_player", -1),
                                         number(action, "cut_from_player", -1));
+                        if (bool(action, "silent")) e.addProperty("silent", true);
+                        if (operation.equals("nuki")) e.addProperty("voice", "call.nuki");
                         if (event.equals("dahai")) {
                             int discardActor = number(action, "action_player", -1);
                             lastDiscardSeat = discardActor;
@@ -553,6 +574,7 @@ final class PlayBoard {
                         if (own.sortedPrefix > 0) own.sortedPrefix = Math.max(0, hand.size() - (draw ? 1 : 0));
                     }
                     if (!hand.isEmpty() && hand.stream().allMatch(t -> t > 0)) pendingHandSync = false;
+                    applyHandLayout(actor, ask);
                 }
             }
             options = actor == viewer ? strings(ask, "action_list") : List.of();
@@ -624,8 +646,7 @@ final class PlayBoard {
                 boolean actualWin = huClass.startsWith("hu_");
                 JsonObject win = actualWin ? cue(events, channel.equals("riichi") ? "hora" : "hu",
                         winner, isZimo ? winner : from) : null;
-                // The G.B. table ignores provisional claim announcements. Sound the confirmed win here.
-                if (win != null && bool(j, "silent") && (!channel.equals("GB") || qingque))
+                if (win != null && bool(j, "silent"))
                     win.addProperty("silent", true);
                 if (j.has("hepai_player_hand")) {
                     seats[winner].hand = ints(j, "hepai_player_hand");
@@ -765,6 +786,7 @@ final class PlayBoard {
             long now = scene.now();
             updateScene(projectedCenter(), events, now, snapshot);
         }
+        if (packet.has("ask_hand_action_info") || packet.has("ask_other_action_info")) playDecisionSound();
     }
 
     private TableCenter projectedCenter() {
@@ -866,6 +888,7 @@ final class PlayBoard {
         }
         if (packetTick != tick) autoAfter = System.nanoTime();
         tick = packetTick;
+        if (!isSnapshot) playDecisionSound();
         waitingForAskSince = 0;
         var ending = HongqueWire.object(state, "round_result");
         if (phase.equals("round_end") && ending != null && hongqueResultRound != round) {
@@ -883,6 +906,7 @@ final class PlayBoard {
         String kind = text(event, "type");
         int actor = number(event, "player", -1);
         if (actor < 0 || actor >= playerCount) return;
+        if (event.has("local_hand_layout") && actor == viewer) cancelHandDrag(false);
         Seat player = seats[actor];
         int from = number(event, "from_player", -1);
         int tile = HongqueTiles.id(event.get("tile"));
@@ -890,10 +914,15 @@ final class PlayBoard {
         switch (kind) {
             case "draw", "supplement" -> {
                 wall.draw(kind.equals("supplement"));
-                player.hand.add(tile);
+                player.appendHandTile(tile);
                 player.draw = true;
                 remaining = Math.max(0, remaining - 1);
                 turn = actor;
+                if (kind.equals("supplement")) {
+                    cue(cues, "bupai", actor, -1);
+                    showCallLabel(actor, "bd");
+                    status = player.displayName() + " " + tr("salasasa.hongque.supplement");
+                }
                 var draw = cue(cues, "tsumo", actor, -1);
                 draw.addProperty("hand_key", handKey(actor, player.hand.size() - 1));
             }
@@ -901,10 +930,13 @@ final class PlayBoard {
                 boolean fromDraw = bool(event, "cut_class");
                 boolean mergeDrawn = !fromDraw && separateDraw(player);
                 var discard = cue(cues, "dahai", actor, -1);
-                int physical = player.hand.subList(0, player.hand.size() - (player.draw ? 1 : 0)).indexOf(tile);
+                int physical = number(event, "local_hand_index", -1);
+                if (physical < 0 || physical >= player.hand.size() || player.hand.get(physical) != tile)
+                    physical = player.hand.subList(0, player.hand.size() - (player.draw ? 1 : 0)).indexOf(tile);
                 if (!fromDraw && physical >= 0 && tile > 0) discard.addProperty("hand_key", handKey(actor, physical));
                 discard.addProperty("tsumogiri", fromDraw);
-                remove(player, tile, fromDraw);
+                if (physical >= 0 && !fromDraw) player.removeHandTile(physical);
+                else remove(player, tile, fromDraw);
                 player.draw = false;
                 if (mergeDrawn && !player.hand.isEmpty())
                     discard.addProperty("merged_draw_key", handKey(actor, player.hand.size() - 1));
@@ -936,14 +968,28 @@ final class PlayBoard {
                 }
                 var meld = cue(cues, extend ? "kakan" : kind.equals("triplet") ? "pon" : "chi", actor, from);
                 meld.addProperty("vertical_claim_face", tile);
-                meld.addProperty("silent", bool(event, "silent"));
+                meld.addProperty("silent", bool(event, "silent") || kind.equals("rainbow") || kind.equals("double"));
             }
             case "claim_apply" -> {
                 String claim = text(event, "kind");
-                cue(cues, claim.equals("win") ? "hu" : claim.equals("triplet") ? "pon" : "chi", actor, lastDiscardSeat);
+                String motion = switch (claim) {
+                    case "win" -> "hu";
+                    case "triplet" -> "pon";
+                    case "sequence" -> "chi";
+                    default -> "";
+                };
+                if (!motion.isEmpty()) cueVoice(cues, actor, "call." + motion);
+                showCallLabel(actor, claim);
+                status = player.displayName() + " " + switch (claim) {
+                    case "win" -> title("hu_first");
+                    case "triplet" -> title("peng");
+                    case "sequence" -> title("chi_mid");
+                    default -> tr("salasasa.hongque." + claim);
+                };
             }
             default -> { return; }
         }
+        applyHandProjection(actor, event);
         presentation.remoteHover(actor, null);
         updateScene(projectedCenter(), cues, scene.now(), false);
     }
@@ -985,7 +1031,7 @@ final class PlayBoard {
         show.addProperty("action_tick", tick);
         show.addProperty("hepai_player_index", number(winner, "player", -1));
         show.addProperty("win_tile", HongqueTiles.id(winner.get("winning_tile")));
-        show.addProperty("silent", bool(result, "silent"));
+        show.addProperty("silent", bool(winner, "silent") || bool(result, "silent"));
         show.addProperty("hongque_base", number(winner, "base", 0));
         show.addProperty("hongque_fan", number(winner, "fan_total", 0));
         show.addProperty("hu_score", number(winner, "points", 0));
@@ -1050,6 +1096,61 @@ final class PlayBoard {
         e.addProperty("target", target);
         events.add(e);
         return e;
+    }
+
+    private static void cueVoice(JsonArray events, int actor, String voice) {
+        cue(events, "voice", actor, -1).addProperty("voice", voice);
+    }
+
+    private void playDecisionSound() {
+        if (client.spectator || client.library.table != null || lastDecisionSoundTick == tick) return;
+        if (options.stream().anyMatch(action -> !Set.of("cut", "pass", "force_pass", "ready").contains(action))) {
+            lastDecisionSoundTick = tick;
+            TableCalls.play("ui.decision", .7f);
+        }
+    }
+
+    void playRecordCue(RecordedTable.ActionCue move) {
+        showCallLabel(move.seat(), move.action());
+        if (!move.sound().isEmpty()) {
+            JsonArray events = new JsonArray();
+            cueVoice(events, move.seat(), move.sound());
+            updateScene(projectedCenter(), events, scene.now(), false);
+        }
+    }
+
+    int currentTurn() { return turn; }
+
+    private void showCallLabel(int actor, String action) {
+        if (actor < 0 || actor >= playerCount) return;
+        String label = switch (action) {
+            case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right", "chi_first", "chi_second", "chi_third",
+                    "sequence" -> title("chi_mid");
+            case "p", "peng", "peng_first", "peng_second", "peng_third", "triplet" -> title("peng");
+            case "g", "gang", "ag", "jg" -> title("gang");
+            case "hu", "hu_self", "hu_first", "hu_second", "hu_third", "win" -> title("hu_first");
+            case "bd" -> channel.equals("hongque") ? tr("salasasa.hongque.supplement") : "";
+            case "rainbow", "double", "hong_first", "hong_second", "hong_third" ->
+                    tr(action.equals("double") ? "salasasa.hongque.double" : "salasasa.hongque.rainbow");
+            case "nuki", "riichi" -> title(action);
+            case "bh" -> title("buhua");
+            default -> "";
+        };
+        if (!label.isEmpty()) {
+            callLabels[actor] = label;
+            callLabelUntil[actor] = scene.now() + 750_000_000L;
+        }
+    }
+
+    static String recordClaimVoice(String operation) {
+        return switch (operation) {
+            case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right",
+                    "chi_first", "chi_second", "chi_third" -> "call.chi";
+            case "p", "peng", "peng_first", "peng_second", "peng_third" -> "call.pon";
+            case "g", "gang" -> "call.kan";
+            case "hu", "hu_first", "hu_second", "hu_third" -> "call.hu";
+            default -> "";
+        };
     }
 
     private void revealSettlementHands(JsonObject hands, JsonArray cues) {
@@ -1157,7 +1258,8 @@ final class PlayBoard {
                         winner.bloodWinSelfDraw = self;
                     } else if (winningTile > 0) winner.flowers.add(winningTile);
                 } else {
-                    cue(events, "hora", actor, self ? actor : from);
+                    var movement = cue(events, "hora", actor, self ? actor : from);
+                    if (bool(packet, "silent")) movement.addProperty("silent", true);
                 }
                 if (!deferredWin && !bool(packet, "round_continues") && !self
                         && !winner.revealed && winner.hand.size() % 3 == 1) {
@@ -1300,6 +1402,7 @@ final class PlayBoard {
                         Collections.nCopies(Math.max(0, number(p, "hand_tiles_count", 0)), 0));
             // The dealer can receive 14 standing tiles in the opening deal.
             s.draw = p.has("has_draw_slot") ? bool(p, "has_draw_slot") : !openingHands && s.hand.size() == 14;
+            applyHandLayout(i, p);
             s.river = ints(p, "discard_tiles");
             s.flowers = ints(p, "huapai_list");
             s.stick = bool(p, "riichi_accepted");
@@ -1362,15 +1465,16 @@ final class PlayBoard {
     private int discardSource(JsonObject action) {
         int who = number(action, "action_player", -1);
         int slot = number(action, "cut_tile_index", -1);
-        if (who < 0 || who >= seats.length || slot < 0 || bool(action, "cut_class")) return -1;
+        if (who < 0 || who >= seats.length || bool(action, "cut_class")) return -1;
         Seat seat = seats[who];
-        if (who == viewer && action.has("local_hand_index")) {
+        if (action.has("local_hand_index")) {
             int index = number(action, "local_hand_index", -1);
             if (index >= 0 && index < seat.hand.size() - (seat.draw ? 1 : 0)
                     && seat.hand.get(index) == number(action, "cut_tile", -1)) return index;
         }
-        if (slot >= seat.hand.size() - (seat.draw ? 1 : 0)) return -1;
+        if (slot < 0 || slot >= seat.hand.size()) return -1;
         int index = displayOrder(seat).get(slot);
+        if (seat.draw && index == seat.hand.size() - 1) return -1;
         // Other clients may manually sort their hands. Only use their slot if its visible face agrees.
         return seat.hand.get(index) <= 0 || seat.hand.get(index) == number(action, "cut_tile", -1) ? index : -1;
     }
@@ -1428,7 +1532,7 @@ final class PlayBoard {
                         break;
                     }
                     wall.draw(!act.equals("deal_tile"));
-                    s.hand.add(tile);
+                    s.appendHandTile(tile);
                     s.draw = true;
                     remaining = Math.max(0, remaining - 1);
                     turn = who;
@@ -1548,6 +1652,7 @@ final class PlayBoard {
     }
 
     private List<Integer> displayOrder(Seat seat) {
+        if (seat.handOrder.size() == seat.hand.size() && !seat.handOrder.isEmpty()) return seat.handOrder;
         List<Integer> order = new ArrayList<>();
         int drawn = separateDraw(seat) ? seat.hand.size() - 1 : -1;
         for (int i = 0; i < seat.hand.size(); i++) if (i != drawn) order.add(i);
@@ -1555,9 +1660,7 @@ final class PlayBoard {
         int sorted;
         if (seat == seats[viewer]) {
             sorted = autoSort ? order.size() : Math.min(seat.sortedPrefix, order.size());
-        } else {
-            sorted = seat.manualOrder ? 0 : order.size();
-        }
+        } else sorted = order.size();
         order.subList(0, sorted).sort(Comparator.comparingInt(i -> normal(seat.hand.get(i))));
         if (drawn >= 0) order.add(drawn);
         return order;
@@ -1575,7 +1678,7 @@ final class PlayBoard {
             Seat s = seats[seat];
             int position = 0;
             for (int index : displayOrder(s)) {
-                boolean drawn = separateDraw(s) && index == s.hand.size() - 1;
+                boolean drawn = separateDraw(s) && index == s.hand.size() - 1 && position == s.hand.size() - 1;
                 boolean revealed = s.revealed || client.library.table != null && client.library.openHands;
                 Tile handTile = TableLayout.handTile(
                                 handKey(seat, index),
@@ -1590,9 +1693,6 @@ final class PlayBoard {
                     if ((choosingRiichi && canCut(index))
                             || (isTenhouClaimActive() && tenhouSelected.contains(index))) {
                         handTile = handTile.pose(handTile.x(), handTile.y() + 0.028f, handTile.z(),
-                                handTile.yaw(), handTile.pitch(), handTile.face());
-                    } else if (draggingHand && index == dragStartIndex) {
-                        handTile = handTile.pose(handTile.x(), handTile.y() + 0.042f, handTile.z(),
                                 handTile.yaw(), handTile.pitch(), handTile.face());
                     }
                 }
@@ -1749,15 +1849,7 @@ final class PlayBoard {
         // Order matches Unity AutoAction.Sidebar: 理 - 补 (GB with flowers only) - 和 - 鸣 - 切, directly below fold button
         quickButton(screen, "sort", y, barWidth, h, expanded, autoSort, () -> {
             Seat own = seats[viewer];
-            if (autoSort) own.sortedPrefix = own.hand.size() - (own.draw ? 1 : 0);
-            autoSort = !autoSort;
-            long now = scene.now();
-            TableCenter center = scene.center(now);
-            if (center != null) {
-                JsonArray ev = new JsonArray();
-                cue(ev, "settle", viewer, -1);
-                updateScene(center, ev, now, false);
-            }
+            sendHandOrder(autoSort ? displayOrder(own) : List.of(), !autoSort);
         });
         y += step;
         if (channel.equals("GB") && hasFlowers) {
@@ -2223,7 +2315,9 @@ final class PlayBoard {
         boolean draw = seat.draw && index == seat.hand.size() - 1;
         if (canCut(index)) {
             if (channel.equals("hongque")) {
-                submit(HongqueWire.action(id, tick, "discard", HongqueTiles.code(tile), null, null));
+                var packet = HongqueWire.action(id, tick, "discard", HongqueTiles.code(tile), null, null);
+                if (!client.online) packet.addProperty("local_hand_index", index);
+                submit(packet);
                 return;
             }
             int slot = displayOrder(seat).indexOf(index);
@@ -2289,6 +2383,18 @@ final class PlayBoard {
         hoveredHandIndex = -1;
         if (!active || client.pos == null) return;
         var hand = seats[viewer];
+        if (draggingHand && dragStartIndex >= 0 && dragStartIndex < hand.hand.size()) {
+            hoveredHandIndex = dragStartIndex;
+            presentation.hovering(handKey(viewer, dragStartIndex), face(hand.hand.get(dragStartIndex)));
+            var drag = handDrag;
+            long now = System.nanoTime();
+            if (drag.index >= 0 && now - lastDragPacket >= 200_000_000L) {
+                lastDragPacket = now;
+                sendHandDrag(drag.index, drag.slot, drag.offset, drag.depth);
+            }
+            syncLocalHover();
+            return;
+        }
         int w = Math.min(35, (width - 12) / Math.max(1, hand.hand.size()));
         int left = (width - w * hand.hand.size()) / 2;
         if (!client.spectator
@@ -2327,6 +2433,7 @@ final class PlayBoard {
         msg.addProperty("type", "gamestate/local_hover_tile");
         msg.addProperty("gamestate_id", id);
         msg.addProperty("hand_index", hoveredHandIndex);
+        if (seats[viewer].handRevision >= 0) msg.addProperty("revision", seats[viewer].handRevision);
         client.action(msg);
     }
 
@@ -2344,16 +2451,79 @@ final class PlayBoard {
         return roundResult != null && roundResult.scroll(motion);
     }
 
-    private void sendLocalHandOrder() {
-        if (client.online || client.spectator || !active || ended) return;
-        Seat own = seats[viewer];
+    private void sendHandOrder(List<Integer> order, boolean automatic) {
+        var own = seats[viewer];
+        if (client.online) {
+            own.handOrder = automatic ? List.of() : List.copyOf(order);
+            autoSort = automatic;
+            JsonArray events = new JsonArray();
+            cue(events, "settle", viewer, -1);
+            updateScene(projectedCenter(), events, scene.now(), false);
+            client.update();
+            return;
+        }
+        if (own.handRevision < 0) return;
         var arr = new JsonArray();
-        for (int t : own.hand) arr.add(t);
+        for (int index : order) arr.add(index);
         var msg = new JsonObject();
         msg.addProperty("type", "gamestate/local_reorder_hand");
         msg.addProperty("gamestate_id", id);
-        msg.add("order", arr);
+        msg.addProperty("revision", own.handRevision);
+        msg.addProperty("automatic", automatic);
+        msg.add("slots", arr);
         client.action(msg);
+    }
+
+    private boolean applyHandLayout(int actor, JsonObject packet) {
+        var layout = HongqueWire.object(packet, "local_hand_layout");
+        if (layout == null) return false;
+        var seat = seats[actor];
+        int revision = number(layout, "revision", -1);
+        if (revision < 0 || revision <= seat.handRevision) return false;
+        var order = ints(layout, "order");
+        if (!order.isEmpty() && (order.size() != seat.hand.size() || new HashSet<>(order).size() != order.size()
+                || order.stream().anyMatch(i -> i < 0 || i >= seat.hand.size()))) {
+            if (actor == viewer && !client.spectator) requestHandSync();
+            return false;
+        }
+        seat.handRevision = revision;
+        seat.handOrder = List.copyOf(order);
+        if (actor == viewer && !client.spectator) {
+            handDrag.clear();
+            autoSort = order.isEmpty();
+            lastSentHoverIndex = -1;
+        }
+        return true;
+    }
+
+    private void applyHandProjection(int actor, JsonObject packet) {
+        if (packet.has("local_hand_tiles")) seats[actor].hand = ints(packet, "local_hand_tiles");
+        applyHandLayout(actor, packet);
+    }
+
+    List<Tile> renderHandDrags(List<Tile> tiles) {
+        if (handDrag.index < 0 || handDrag.index >= seats[viewer].hand.size()) return tiles;
+        return handDrag.apply(tiles, viewer, handKey(viewer, handDrag.index), false, System.nanoTime());
+    }
+
+    private void sendHandDrag(int index, int slot, float offset, float depth) {
+        if (client.online || seats[viewer].handRevision < 0) return;
+        var packet = new JsonObject();
+        packet.addProperty("type", "gamestate/local_drag_tile");
+        packet.addProperty("gamestate_id", id);
+        packet.addProperty("revision", seats[viewer].handRevision);
+        packet.addProperty("hand_index", index);
+        packet.addProperty("slot", slot);
+        packet.addProperty("offset", Math.round(offset * 100));
+        packet.addProperty("depth", Math.round(depth * 100));
+        client.action(packet);
+    }
+
+    void cancelHandDrag(boolean announce) {
+        if (draggingHand && announce) sendHandDrag(-1, 0, 0, 0);
+        draggingHand = false;
+        dragStartIndex = -1;
+        handDrag.clear();
     }
 
     boolean beginHandPress(double x, double y, int width, int height) {
@@ -2377,56 +2547,35 @@ final class PlayBoard {
     }
 
     boolean dragHand(double x, double y, int width, int height) {
-        if (dragStartIndex < 0 || !active || client.spectator || ended) return false;
+        if (dragStartIndex < 0 || !active || client.spectator || ended || pausedAt != 0
+                || options.contains(SichuanBoard.EXCHANGE) || isTenhouClaimActive()) return false;
         Seat own = seats[viewer];
         if (dragStartIndex >= own.hand.size()) {
-            dragStartIndex = -1;
-            draggingHand = false;
+            cancelHandDrag(true);
             return false;
         }
         if (!draggingHand) {
             if (Math.hypot(x - dragStartX, y - dragStartY) < 6.0) return true;
             clearDiscardSelection();
             draggingHand = true;
-            // Materialize current displayOrder into own.hand so manual drag order is preserved directly
-            List<Integer> order = displayOrder(own);
-            List<Integer> reordered = new ArrayList<>(own.hand.size());
-            int newDragIdx = dragStartIndex;
-            for (int i = 0; i < order.size(); i++) {
-                int oldIdx = order.get(i);
-                reordered.add(own.hand.get(oldIdx));
-                if (oldIdx == dragStartIndex) newDragIdx = i;
-            }
-            own.hand = reordered;
-            own.sortedPrefix = 0;
-            autoSort = false;
-            dragStartIndex = newDragIdx;
+            lastDragPacket = 0;
         }
-        // Determine target slot by comparing X against projected 3D hand tile centers
-        int targetSlot = -1;
+        var order = displayOrder(own);
+        int source = order.indexOf(dragStartIndex);
         float rotation = TableOrientation.sceneDegrees(viewer, SeatedCamera.direction());
-        var regions = HandTilePicker.project(client.pos, rotation, tiles(), viewer, width, height);
-        double bestDist = Double.MAX_VALUE;
-        for (var reg : regions) {
-            String k = reg.tile().key();
-            if (!k.startsWith("hand-")) continue;
-            int idx = k.endsWith("-drawn")
-                    ? own.hand.size() - 1
-                    : Integer.parseInt(k.substring(k.lastIndexOf('-') + 1));
-            if (idx < 0 || idx >= own.hand.size()) continue;
-            double cx = (reg.left() + reg.right()) * 0.5;
-            double dist = Math.abs(x - cx);
-            if (dist < bestDist) {
-                bestDist = dist;
-                targetSlot = idx;
-            }
-        }
-        if (targetSlot >= 0 && targetSlot < own.hand.size() && targetSlot != dragStartIndex) {
-            int moved = own.hand.remove(dragStartIndex);
-            own.hand.add(targetSlot, moved);
-            dragStartIndex = targetSlot;
-            refreshHandView();
-            client.update();
+        String heldKey = handKey(viewer, dragStartIndex);
+        var held = tiles().stream().filter(tile -> tile.key().equals(heldKey))
+                .findFirst().orElse(null);
+        if (held == null || source < 0) return true;
+        var movement = HandTilePicker.dragDisplacement(client.pos, rotation, held, width, height,
+                x - dragStartX, y - dragStartY, order.size());
+        float offset = (float) movement.x(), depth = (float) movement.y();
+        int slot = Math.clamp(Math.round(source + offset), 0, order.size() - 1);
+        long now = System.nanoTime();
+        handDrag.update(dragStartIndex, slot, own.handRevision, offset, depth, false, now);
+        if (now - lastDragPacket >= 40_000_000L) {
+            lastDragPacket = now;
+            sendHandDrag(dragStartIndex, slot, offset, depth);
         }
         return true;
     }
@@ -2435,12 +2584,17 @@ final class PlayBoard {
         if (dragStartIndex < 0) return false;
         int idx = dragStartIndex;
         boolean wasDrag = draggingHand;
-        dragStartIndex = -1;
-        draggingHand = false;
+        if (wasDrag) dragHand(x, y, width, height);
+        int slot = handDrag.index == idx ? handDrag.slot : -1;
+        cancelHandDrag(true);
         if (wasDrag) {
-            refreshHandView();
-            sendLocalHandOrder();
-            client.update();
+            var order = new ArrayList<>(displayOrder(seats[viewer]));
+            int source = order.indexOf(idx);
+            if (source >= 0 && slot >= 0 && slot != source) {
+                order.remove(source);
+                order.add(slot, idx);
+                sendHandOrder(order, false);
+            }
         } else if (idx >= 0 && idx < seats[viewer].hand.size()) {
             var hit = pointedTile(x, y, width, height, viewer);
             if (hit != null && hit.key().equals(handKey(viewer, idx))
@@ -2831,6 +2985,12 @@ final class PlayBoard {
             }
             var slot = scoreSlot(i, width, height);
             SeatCompass.score(g, font, slot, name, value, i == turn, i == viewer);
+            if (scene.now() < callLabelUntil[i]) {
+                int labelWidth = font.width(callLabels[i]) + 10;
+                int labelX = slot.x() + (slot.width() - labelWidth) / 2, labelY = Math.max(2, slot.y() - 17);
+                g.fill(labelX, labelY, labelX + labelWidth, labelY + 15, 0xe0182228);
+                g.drawCenteredString(font, callLabels[i], labelX + labelWidth / 2, labelY + 4, 0xffffdc86);
+            }
             boolean hovered = allowHover
                     && mouseX >= slot.x() && mouseX <= slot.x() + slot.width()
                     && mouseY >= slot.y() && mouseY <= slot.y() + 24;

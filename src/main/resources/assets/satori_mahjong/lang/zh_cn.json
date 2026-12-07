@@ -327,6 +327,7 @@
   "satori.hosted.ai_seat": "此席位由 AI 对局中。",
   "salasasa.connection.server_channel_missing": "无法连接这台 Minecraft 服务器的牌桌通道。你的客户端已安装 Salasasa for Minecraft %s。请确认服务器地址，并让服主检查服务端是否已加载配套模组。",
   "satori.message.mod_update_required": "这台 Minecraft 服务器要求使用匹配的牌桌模组。请向服主核对模组名称和版本。",
+  "salasasa.connection.client_mod_required": "此服务器需要安装 Salasasa for Minecraft。\n请安装 %s 版模组（Minecraft %s · Fabric），然后重新连接。\n可以从salasasa.cn首页或%s\n1136412504 获取",
   "satori.help.title": "麻将规则帮助",
   "satori.help.tab.basics": "和牌要点",
   "satori.help.tab.play": "基本操作",

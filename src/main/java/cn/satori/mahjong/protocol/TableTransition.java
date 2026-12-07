@@ -9,9 +9,9 @@ import java.util.function.UnaryOperator;
 
 /** Paths consume ordered, privacy-filtered cloud events. Final geometry is always the snapshot. */
 final class TableTransition {
-    private record Cue(String type, int actor, int target, float start, float duration, boolean silent) {
+    private record Cue(String type, int actor, int target, float start, float duration, boolean silent, String voice) {
         Cue(String type, int actor, int target, float start, float duration) {
-            this(type, actor, target, start, duration, false);
+            this(type, actor, target, start, duration, false, "");
         }
     }
 
@@ -62,6 +62,7 @@ final class TableTransition {
                         case "tsumo", "dahai" -> .144f;
                         case "chi", "pon", "daiminkan", "ankan", "kakan" -> .72f;
                         case "reach", "reach_accepted", "buhua" -> .42f;
+                        case "bupai", "voice" -> .18f;
                         case "hora", "hu", "ryukyoku" -> .85f;
                         case "sichuan_hu", "sichuan_flow_hu" -> .36f;
                         case "settlement_reveal" -> .70f;
@@ -77,7 +78,8 @@ final class TableTransition {
                             event.has("target") ? event.get("target").getAsInt() : -1,
                             time,
                             length,
-                            event.has("silent") && event.get("silent").getAsBoolean()));
+                            event.has("silent") && event.get("silent").getAsBoolean(),
+                            event.has("voice") ? event.get("voice").getAsString() : ""));
             time += length;
         }
         opening = cues.stream().anyMatch(c -> c.type.equals("start_kyoku"));
@@ -252,10 +254,10 @@ final class TableTransition {
                 continue;
             }
             String name =
-                    switch (cue.type) {
+                    !cue.voice.isEmpty() ? cue.voice : switch (cue.type) {
                         case "tsumo" -> "tile.draw";
                         case "dahai" -> "tile.discard";
-                        case "chi", "pon", "reach", "ryukyoku", "buhua", "hu" -> "call." + cue.type;
+                        case "chi", "pon", "reach", "ryukyoku", "buhua", "bupai", "hu" -> "call." + cue.type;
                         case "daiminkan", "ankan", "kakan" -> "call.kan";
                         case "hora", "sichuan_hu", "sichuan_flow_hu" ->
                                 "call." + (cue.actor == cue.target ? "tsumo" : "ron");

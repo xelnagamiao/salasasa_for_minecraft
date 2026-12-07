@@ -10,6 +10,20 @@ import java.util.*;
 
 class TableContactSoundTest {
     @Test
+    void supplementAndNorthUseTheirOwnVoicesAndSilentExecutionDoesNotRepeatAClaim() {
+        var events = JsonParser.parseString("""
+                [{"type":"bupai","actor":0},{"type":"tsumo","actor":0},
+                 {"type":"voice","voice":"call.nuki","actor":1},{"type":"buhua","voice":"call.nuki","actor":1,"silent":true},
+                 {"type":"voice","voice":"call.chi","actor":3},{"type":"voice","voice":"call.chi","actor":1},
+                 {"type":"chi","actor":1,"silent":true}]
+                """).getAsJsonArray();
+        var motion = new TableTransition(List.of(), List.of(), events, 1_000_000_000L, ProtocolTest.wall());
+        assertEquals(List.of("call.bupai", "tile.draw", "call.nuki", "call.chi", "call.chi"),
+                motion.sounds().stream().map(TableScene.Sound::name).toList());
+        assertEquals(List.of(0, 0, 1, 3, 1), motion.sounds().stream().map(TableScene.Sound::actor).toList());
+    }
+
+    @Test
     void openingFirstDrawLandsWithItsContactInsteadOfUsingTheDealingArc() {
         var raw = ProtocolTest.projection(0);
         raw.getAsJsonObject("display")

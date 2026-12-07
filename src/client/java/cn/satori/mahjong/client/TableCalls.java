@@ -7,7 +7,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.sounds.SoundEvent;
 
-/** Audible only for confirmed, currently animated events; snapshots never replay a call. */
+/** Dispatches table sounds once, including provisional calls that have a live announcement. */
 final class TableCalls {
     private static final float CALL_VOLUME = 1.0f;
     private static final float TILE_VOLUME = 1.0f;
@@ -21,17 +21,12 @@ final class TableCalls {
         }
         for (var sound : current.sounds(last, current.now())) {
             last = sound.id();
-            if (seated)
-                Minecraft.getInstance()
-                        .getSoundManager()
-                        .play(
-                                SimpleSoundInstance.forUI(
-                                        SoundEvent.createVariableRangeEvent(
-                                                SatoriMahjong.id(sound.name())),
-                                        1.0f,
-                                        sound.name().startsWith("call.")
-                                                ? CALL_VOLUME
-                                                : TILE_VOLUME));
+            if (seated) play(sound.name(), sound.name().startsWith("call.") ? CALL_VOLUME : TILE_VOLUME);
         }
+    }
+
+    static void play(String name, float volume) {
+        Minecraft.getInstance().getSoundManager().play(SimpleSoundInstance.forUI(
+                SoundEvent.createVariableRangeEvent(SatoriMahjong.id(name)), 1.0f, volume));
     }
 }

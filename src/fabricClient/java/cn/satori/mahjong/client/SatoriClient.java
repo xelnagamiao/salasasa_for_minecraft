@@ -52,6 +52,7 @@ public final class SatoriClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        ClientConfigurationNetworking.registerGlobalReceiver(HostedPackets.ClientSupport.TYPE, (packet, context) -> {});
         ClientPlayConnectionEvents.JOIN.register(
                 (handler, sender, client) -> {
                     if (!ClientPlayNetworking.canSend(HostedPackets.Request.TYPE))

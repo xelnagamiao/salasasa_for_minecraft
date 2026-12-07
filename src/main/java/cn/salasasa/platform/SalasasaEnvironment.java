@@ -10,11 +10,13 @@ import java.util.Optional;
  * official remote service, local development service, or a user-specified custom server domain.
  */
 public final class SalasasaEnvironment {
+    static final URI LEGACY_OFFICIAL_GAME_ENDPOINT = URI.create("wss://salasasa.cn/game");
+
     public static final SalasasaEnvironment OFFICIAL =
             new SalasasaEnvironment(
                     "official",
-                    "wss://salasasa.cn/game",
-                    "https://salasasa.cn/game/minecraft-table",
+                    "wss://ws.salasasa.cn/game",
+                    "https://ws.salasasa.cn/game/minecraft-table",
                     "salasasa.cn");
     public static final SalasasaEnvironment LOCAL =
             new SalasasaEnvironment(

@@ -129,7 +129,7 @@ final class LocalTacticalClaims {
             return;
         }
         Comparator<Move> byRank = Comparator.comparingInt(Move::rank);
-        if (game.gb) {
+        if (!game.sichuan) {
             // Responses that arrived in the same executor turn display the lower claim first.
             lead =
                     queued.values().stream()
@@ -152,7 +152,7 @@ final class LocalTacticalClaims {
             if (hasRon) {
                 lead = queued.values().stream().filter(Move::ron).min(byRank).orElseThrow();
                 queued.values().stream().filter(Move::ron).forEach(m -> locked.add(m.player));
-            } else lead = queued.values().stream().max(byRank).orElseThrow();
+            } else lead = queued.values().stream().min(byRank.thenComparingInt(this::distance)).orElseThrow();
         }
         queued.remove(lead.player);
         if (!lead.ron() && opponents().isEmpty()) {
@@ -191,9 +191,13 @@ final class LocalTacticalClaims {
                 .orElse(null);
     }
 
+    private int distance(Move move) {
+        return Math.floorMod(game.seats.indexOf(move.player) - game.source, game.playerCount);
+    }
+
     private void promote(Move next) {
         lead = next;
-        if (game.gb || next.ron()) locked.add(next.player);
+        if (!game.sichuan || next.ron()) locked.add(next.player);
         queued.remove(next.player);
         announce();
     }
@@ -226,7 +230,11 @@ final class LocalTacticalClaims {
                 for (Move move : queued.values())
                     if (move.ron() && candidates.containsKey(move.player)) locked.add(move.player);
             promote(queuedClaim);
-            candidates = opponents();
+            if (!opponents().isEmpty()) {
+                schedule(500);
+                return;
+            }
+            candidates = Map.of();
         }
         queued.clear();
         cancelOutstanding();

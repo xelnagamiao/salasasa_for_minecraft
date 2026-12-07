@@ -99,9 +99,27 @@ class RoomRuleSummaryTest {
         List<RoomRuleSummary.Row> summary = RoomRuleSummary.rows(room, "四川麻将");
         assertTrue(summary.contains(new RoomRuleSummary.Row("房间密码", "有")));
         assertTrue(summary.contains(new RoomRuleSummary.Row("随机种子", "随机生成")));
-        assertTrue(summary.contains(new RoomRuleSummary.Row("血战到底", "开启")));
+        assertFalse(summary.stream().anyMatch(row -> row.label().equals("血战到底")));
         assertFalse(summary.toString().contains("not-for-display"));
         assertFalse(summary.toString().contains("a".repeat(64)));
         assertFalse(summary.stream().anyMatch(row -> row.label().equals("起和线")));
+    }
+
+    @Test void roomEditorsOnlyExposeSupportedUserOptions() {
+        for (String preset : List.of("beginner", "advanced", "majsoul", "riichi_sanma", "qingque",
+                "sichuan", "sichuan_exchange", "sichuan_doubles", "sichuan_xueliu_exchange", "hongque")) {
+            var config = LobbyRules.tableConfig(preset, new JsonObject());
+            for (String key : List.of("internal_test", "hongque_colourless", "hongque_min_fan",
+                    "hongque_min_points", "blood_battle", "unlimited_rounds", "max_player", "show_moqie_hint"))
+                assertFalse(RoomRuleSummary.showsEditorOption(config, key), preset + " leaked " + key);
+            assertTrue(RoomRuleSummary.showsEditorOption(config, "pointer_tips"));
+        }
+        var hongque = LobbyRules.createHongque("虹雀");
+        hongque.addProperty("hongque_min_fan", 200);
+        hongque.addProperty("hepai_way", "three_ron_abort");
+        var effective = LobbyRules.effectiveRoom(hongque);
+        assertEquals(0, effective.get("hongque_min_fan").getAsInt());
+        assertEquals("multi_ron", effective.get("hepai_way").getAsString());
+        assertTrue(RoomRuleSummary.showsEditorOption(hongque, "hepai_way"));
     }
 }

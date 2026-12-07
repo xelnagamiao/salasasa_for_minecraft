@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
-/** Messages accepted by the release-39 game WebSocket. Passwords are transient form inputs. */
+/** Messages accepted by the game WebSocket. Passwords are transient form inputs. */
 public final class SalasasaProtocol {
-    public static final int RELEASE = 39;
+    public static final int RELEASE = 40;
     private SalasasaProtocol() {}
 
     static JsonObject message(String type) {

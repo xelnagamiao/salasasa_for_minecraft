@@ -4,6 +4,7 @@ import cn.satori.mahjong.*;
 import cn.satori.mahjong.protocol.*;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 
 import org.joml.Matrix4f;
@@ -71,6 +72,40 @@ final class HandTilePicker {
         var clip = new org.joml.Vector4f(viewPos.x, viewPos.y, viewPos.z, 1.0f).mul(projection);
         if (clip.w <= 1e-5f) return new Vec3(0, 0, 2);
         return new Vec3(clip.x / clip.w, clip.y / clip.w, clip.z / clip.w);
+    }
+
+    static Point dragDisplacement(BlockPos center, float rotation, TableScene.Tile tile,
+                                  int width, int height, double dx, double dy, int slots) {
+        var start = screenCenter(center, rotation, tile, width, height);
+        double targetX = start.x + dx, targetY = start.y + dy;
+        float along = 0, depth = 0;
+        // Invert the perspective projection locally on the plane of the lifted tile.
+        for (int i = 0; i < 3; i++) {
+            var at = screenCenter(center, rotation, HandDragPreview.heldPose(tile, along, depth), width, height);
+            var right = screenCenter(center, rotation, HandDragPreview.heldPose(tile, along + .5f, depth), width, height);
+            var away = screenCenter(center, rotation, HandDragPreview.heldPose(tile, along, depth + .5f), width, height);
+            double ax = right.x - at.x, ay = right.y - at.y;
+            double bx = away.x - at.x, by = away.y - at.y;
+            double determinant = ax * by - ay * bx;
+            if (Math.abs(determinant) < .01) break;
+            double errorX = targetX - at.x, errorY = targetY - at.y;
+            along = (float) Math.clamp(along + .5 * (by * errorX - bx * errorY) / determinant, -slots, slots);
+            depth = (float) Math.clamp(depth + .5 * (ax * errorY - ay * errorX) / determinant, -3.5, 3.5);
+        }
+        return new Point(along, depth);
+    }
+
+    private static Point screenCenter(BlockPos block, float rotation, TableScene.Tile tile, int width, int height) {
+        var world = TileGeometry.transform(tile, rotation).transformPosition(new Vector3f());
+        var mc = Minecraft.getInstance();
+        var camera = mc.gameRenderer.getMainCamera();
+        var eye = camera.getPosition();
+        world.add((float) (block.getX() - eye.x), (float) (block.getY() - eye.y), (float) (block.getZ() - eye.z))
+                .rotate(camera.rotation().conjugate(new Quaternionf()));
+        var clip = new org.joml.Vector4f(world.x, world.y, world.z, 1).mul(currentProjection(mc));
+        if (clip.w <= 1e-5f) return new Point(width * .5, height * .5);
+        var ndc = TileLens.of(tile).projectNdc(new Vector3f(clip.x, clip.y, clip.z).div(clip.w), -world.z);
+        return new Point((ndc.x + 1) * width * .5, (1 - ndc.y) * height * .5);
     }
 
     static List<Region> project(net.minecraft.core.BlockPos center, float rotation,

@@ -231,7 +231,10 @@ final class RankedLobby {
         String one = SalasasaClient.str(packet, "my_queue", "");
         if (!one.isEmpty()) joined.add(one);
       }
-      if (type.equals("match/match_found")) committed = true;
+      if (type.equals("match/match_found")) {
+        if (!committed) TableCalls.play("ui.match_found", .4f);
+        committed = true;
+      }
       else if (packet.has("match_committed")) committed = SalasasaClient.flag(packet, "match_committed");
       winner = SalasasaClient.str(packet, "match_queue_type", winner);
       if (packet.has("queue_status")) queues = packet.getAsJsonObject("queue_status");

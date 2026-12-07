@@ -1,4 +1,7 @@
 VOICEVOX:四国めたん
+
+bupai.ogg and nuki.ogg: Salasasa Unity, Assets/Resources/Sound/ttsmaker_204_xiaoxiao/
+Converted from the project's existing bupai.mp3 and nuki.mp3 voice clips.
 SatoriMahjong calls: chi, pon, kan, reach, ron, tsumo, ryukyoku, buhua, hu.
 Synthesized with VOICEVOX Core 0.17.0, voicevox_vvm 0.16.4 / 0.vvm, normal style 2.
 Approved light profile: natural speed, individual phoneme timing, restrained pitch,

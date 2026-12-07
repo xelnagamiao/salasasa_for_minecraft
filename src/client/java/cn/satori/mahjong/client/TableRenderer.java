@@ -115,6 +115,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
                                     ? salasasa.board.viewer
                                     : -1);
             state.tiles = state.tiles.stream().map(salasasa.board::liftDiscardSelection).toList();
+            state.tiles = salasasa.board.renderHandDrags(state.tiles);
             var nearby = WorldLocalBoards.forTable(table);
             if (nearby != null && nearby.game().equals(salasasa.board.id) && !nearby.reveals().isEmpty())
                 state.tiles = state.tiles.stream().map(tile -> nearby.lightRevealedHand(tile, salasasa.board.viewer)).toList();
@@ -136,7 +137,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         }
         var localWorld = WorldLocalBoards.forTable(table);
         if (localWorld != null) {
-            state.tiles = localWorld.tiles();
+            state.tiles = localWorld.renderTiles();
             state.center = localWorld.center();
             state.indicatorPulse = 0.5f + 0.5f * (float) Math.cos(state.time * (2.0 * Math.PI / 1.4));
             state.rotation = localWorld.rotation();

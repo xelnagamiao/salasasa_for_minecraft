@@ -66,6 +66,7 @@ final class LocalMatch {
             kongs,
             direction;
     boolean called, replacement, afterClaim, rob, closedKong, pendingNuki, nukiDraw;
+    private boolean nukiAnnounced;
     String votePhase = "idle", voteKind = "";
     final Set<UUID> approvals = new HashSet<>();
     final List<Integer> dice = new ArrayList<>();
@@ -292,6 +293,7 @@ final class LocalMatch {
             boolean revealed = exposed != null && !other.disconnected && exposed.equals(other.hand);
             if (exposed != null && !revealed) exposedHands.remove(other.id);
             var row = other.view(i, casual || sichuanHandsRevealed);
+            if (!casual) row.remove("local_hand_layout");
             if (casual && other.hoveredIndex >= 0) row.addProperty("hovered_index", other.hoveredIndex);
             if (sichuanHandsRevealed) row.addProperty("settlement_revealed", true);
             if (!casual && !sichuanHandsRevealed) {
@@ -512,6 +514,7 @@ final class LocalMatch {
 
     private static void sortBotHand(TablePlayer p) {
         if (p == null || p.bot < 0 || p.hand.size() <= 1) return;
+        p.hand.automatic();
         int end = p.drawn ? p.hand.size() - 1 : p.hand.size();
         if (end > 1) p.hand.subList(0, end).sort(Comparator.comparingInt(t -> normal(t)));
     }
@@ -660,6 +663,11 @@ final class LocalMatch {
             return;
         }
         var retry = ask.deepCopy();
+        if (retry.has("local_hand_tiles")) {
+            retry.add("local_hand_tiles", obj("hand", p.hand).get("hand"));
+            retry.addProperty("local_draw_slot", p.drawn);
+            retry.add("local_hand_layout", p.handLayout());
+        }
         long now = nanoTime.getAsLong();
         long left = frozenClocks.getOrDefault(p, Math.max(0,
                 TimeUnit.NANOSECONDS.toMillis(deadlines.getOrDefault(p, now) - now)));
@@ -677,6 +685,8 @@ final class LocalMatch {
                         .contains(votePhase)
                 || votePhase.equals("rejected") && voteKind.equals("resume");
     }
+
+    long now() { return nanoTime.getAsLong(); }
 
     void arm(TablePlayer p) {
         var old = alarms.remove(p);
@@ -699,6 +709,10 @@ final class LocalMatch {
         long waitNs = Math.max(0, deadline - now);
         if (p.bot >= 0 && openingHoldUntil > now) {
             waitNs = Math.max(waitNs, openingHoldUntil - now);
+        }
+        if (hongque && phase == Phase.CLAIM && p.bot >= 0) {
+            waitNs = Math.max(waitNs, hongqueFlow.nextBotCall() - now);
+            waitNs += TimeUnit.MILLISECONDS.toNanos(num(asks.get(p), "bot_claim_order", 0));
         }
         if (p.disconnected || p.hosted) waitNs = Math.min(waitNs, TimeUnit.MILLISECONDS.toNanos(50));
         boolean graceTimedOut =
@@ -752,7 +766,6 @@ final class LocalMatch {
         var p = human(uuid);
         if (!id.equals(str(msg, "gamestate_id", "")) || phase == Phase.FINISHED || p.disconnected)
             throw new IllegalArgumentException("对局已失效");
-        p.consecutiveTimeouts = 0;
         String type = str(msg, "type", "");
         if (type.equals("salasasa/resync_hand")) {
             long now = nanoTime.getAsLong();
@@ -767,39 +780,21 @@ final class LocalMatch {
             return;
         }
         if (type.equals("gamestate/local_hover_tile")) {
+            if (msg.has("revision") && num(msg, "revision", -1) != p.hand.revision()) return;
             int handIdx = num(msg, "hand_index", -1);
             if (handIdx < -1 || handIdx >= p.hand.size()) return;
             updateHover(p, handIdx);
             return;
         }
         if (type.equals("gamestate/local_reorder_hand")) {
-            if (!msg.has("order") || !msg.get("order").isJsonArray()) return;
-            var next = new ArrayList<Integer>();
-            for (var el : msg.getAsJsonArray("order")) next.add(el.getAsInt());
-            if (next.size() != p.hand.size()) return;
-            var expected = new ArrayList<>(p.hand);
-            var actual = new ArrayList<>(next);
-            Collections.sort(expected);
-            Collections.sort(actual);
-            if (!expected.equals(actual)) return;
-            updateHover(p, -1);
-            p.hand.clear();
-            p.hand.addAll(next);
-            int idx = seats.indexOf(p);
-            for (var other : seats) {
-                if (other == p) continue;
-                var tiles = new JsonArray();
-                for (int t : p.hand) tiles.add(casual ? t : 0);
-                var sync = obj(
-                        "type", "gamestate/local_reorder_hand",
-                        "gamestate_id", id,
-                        "player_index", idx,
-                        "hand_tiles", tiles);
-                send(other, sync);
-            }
-            emitWorldView();
+            arrangeHand(p, msg);
             return;
         }
+        if (type.equals("gamestate/local_drag_tile")) {
+            previewHandDrag(p, msg);
+            return;
+        }
+        p.consecutiveTimeouts = 0;
         if (type.equals("gamestate/send_sticker")) {
             int number = TurtleSticker.number(str(msg, "sticker", ""));
             long now = nanoTime.getAsLong();
@@ -833,6 +828,10 @@ final class LocalMatch {
             return;
         }
         if (hongque && type.equals("gamestate/hongque/action")) {
+            if (!frozen() && str(msg, "action", "").equals("force_pass")
+                    && hongqueFlow.receiveForcePass(p, num(msg, "action_tick", -1))) return;
+            if (!frozen() && (!asks.containsKey(p) || num(msg, "action_tick", -1) != tick)
+                    && hongqueFlow.obsoleteClaim(p, msg)) return;
             if (frozen() || !asks.containsKey(p) || num(msg, "action_tick", -1) != tick)
                 throw new IllegalArgumentException("操作窗口已关闭");
             accept(p, msg);
@@ -867,12 +866,75 @@ final class LocalMatch {
                 "player_index", seats.indexOf(p), "hand_index", p.hoveredIndex);
     }
 
-    private void updateHover(TablePlayer p, int index) {
+    void updateHover(TablePlayer p, int index) {
+        if (index == -1) clearHandDrag(p);
         if (p.hoveredIndex == index) return;
         p.hoveredIndex = index;
-        var packet = hoverPacket(p);
-        for (var other : seats) if (other != p) send(other, packet);
-        if (casual) output.accept(obj("event", "worldHover", "packet", packet));
+        if (casual) output.accept(obj("event", "worldHover", "packet", hoverPacket(p)));
+    }
+
+    private void arrangeHand(TablePlayer owner, JsonObject message) {
+        boolean current = num(message, "revision", -1) == owner.hand.revision();
+        var slots = message.get("slots");
+        if (!current || frozen() || phase == Phase.READY || phase == Phase.EXCHANGE
+                || phase == Phase.EXCHANGE_ANIMATION) {
+            sendHandArrangement(owner, owner);
+            return;
+        }
+        if (flag(message, "automatic", false)) owner.hand.automatic();
+        else {
+            if (slots == null || !slots.isJsonArray() || slots.getAsJsonArray().size() != owner.hand.size()) {
+                sendHandArrangement(owner, owner);
+                return;
+            }
+            var order = ints(slots.getAsJsonArray());
+            if (new HashSet<>(order).size() != order.size()
+                    || order.stream().anyMatch(i -> i < 0 || i >= owner.hand.size())) {
+                sendHandArrangement(owner, owner);
+                return;
+            }
+            owner.hand.arrange(order);
+        }
+        updateHover(owner, -1);
+        for (var recipient : seats) if (recipient == owner || casual) sendHandArrangement(owner, recipient);
+        emitWorldView();
+    }
+
+    private void sendHandArrangement(TablePlayer owner, TablePlayer recipient) {
+        send(recipient, obj("type", "gamestate/local_hand_layout", "gamestate_id", id,
+                "player_index", seats.indexOf(owner), "local_hand_layout", owner.handLayout()));
+    }
+
+    private void previewHandDrag(TablePlayer owner, JsonObject message) {
+        if (!casual) return;
+        int index = num(message, "hand_index", -1);
+        if (index == -1) { clearHandDrag(owner); return; }
+        if (frozen() || phase == Phase.READY || phase == Phase.EXCHANGE || phase == Phase.EXCHANGE_ANIMATION
+                || num(message, "revision", -1) != owner.hand.revision()) return;
+        int slot = num(message, "slot", -1);
+        int offset = num(message, "offset", 0);
+        int depth = num(message, "depth", 0);
+        int size = owner.hand.size();
+        if (index < 0 || index >= size || slot < 0 || slot >= size
+                || Math.abs((long) offset) > (size + 1) * 100L || Math.abs((long) depth) > 350) return;
+        long now = nanoTime.getAsLong();
+        if (owner.dragging && now - owner.lastDragUpdate < TimeUnit.MILLISECONDS.toNanos(40)) return;
+        owner.lastDragUpdate = now;
+        owner.dragging = true;
+        relayHandDrag(owner, index, slot, offset, depth);
+    }
+
+    private void clearHandDrag(TablePlayer owner) {
+        if (!owner.dragging) return;
+        owner.dragging = false;
+        relayHandDrag(owner, -1, 0, 0, 0);
+    }
+
+    private void relayHandDrag(TablePlayer owner, int index, int slot, int offset, int depth) {
+        var packet = obj("type", "gamestate/local_drag_tile", "gamestate_id", id,
+                "player_index", seats.indexOf(owner), "revision", owner.hand.revision(),
+                "hand_index", index, "slot", slot, "offset", offset, "depth", depth);
+        output.accept(obj("event", "worldHover", "packet", packet));
     }
 
     JsonObject context(TablePlayer p, int tile, boolean self) {
@@ -1059,6 +1121,7 @@ final class LocalMatch {
         actions.add("cut");
         extra.add("forbidden_cut_tiles", obj("v", p.forbidden).get("v"));
         extra.add("local_hand_tiles", obj("v", p.hand).get("v"));
+        extra.add("local_hand_layout", p.handLayout());
         extra.addProperty("local_draw_slot", p.drawn);
         if (sichuan) {
             var forced = xueliu && !p.flowers.isEmpty() && p.drawn ? List.of(p.hand.getLast())
@@ -1503,6 +1566,7 @@ final class LocalMatch {
             return;
         }
         var p = seats.get(seat);
+        updateHover(p, -1);
         p.passedPungs.clear();
         p.passedRonFan = -1;
         if (!riichi || str(detail, "furiten_clear", "draw").equals("draw"))
@@ -1512,6 +1576,7 @@ final class LocalMatch {
         p.drawn = true;
         if (riichi) riichiFlow.publicTags(-1);
         tick++;
+        if (p.bot >= 0) sortBotHand(p);
         for (var viewer : seats) {
             var data =
                     obj(
@@ -1523,8 +1588,10 @@ final class LocalMatch {
                             tick,
                             "tile_count",
                             wall.remaining());
-            if (p.bot >= 0) sortBotHand(p);
-            if (viewer == p || casual) data.addProperty("deal_tile", tile);
+            if (viewer == p || casual) {
+                data.addProperty("deal_tile", tile);
+                addHandProjection(data, p);
+            }
             send(viewer, packet("do_action", "do_action_info", data));
         }
         emitWorldView();
@@ -1536,20 +1603,23 @@ final class LocalMatch {
         info.addProperty("action_player", actor);
         info.addProperty("action_tick", ++tick);
         info.add("action_list", obj("v", List.of(a)).get("v"));
-        if (gb && a.equals("angang") || info.has("local_hand_index")) {
-            var others = info.deepCopy();
+        addHandProjection(info, seats.get(actor));
+        var others = info.deepCopy();
+        if (!casual) {
+            others.remove("local_hand_layout");
+            others.remove("local_hand_tiles");
             others.remove("local_hand_index");
-            if (gb && a.equals("angang"))
-                others.add(
-                        "combination_mask",
-                        obj("v", publicMask(ints(info.getAsJsonArray("combination_mask"))))
-                                .get("v"));
-            for (int i = 0; i < seats.size(); i++)
-                send(
-                        seats.get(i),
-                        packet("do_action", "do_action_info", i == actor ? info : others));
-            emitWorldView();
-        } else broadcast(packet("do_action", "do_action_info", info));
+        }
+        if (gb && a.equals("angang"))
+            others.add("combination_mask", obj("v", publicMask(ints(info.getAsJsonArray("combination_mask")))).get("v"));
+        for (int i = 0; i < seats.size(); i++)
+            send(seats.get(i), packet("do_action", "do_action_info", i == actor ? info : others));
+        emitWorldView();
+    }
+
+    static void addHandProjection(JsonObject packet, TablePlayer player) {
+        packet.add("local_hand_layout", player.handLayout());
+        packet.add("local_hand_tiles", obj("hand", player.hand).get("hand"));
     }
 
     private static boolean concealed(List<Integer> mask) {
@@ -1645,6 +1715,7 @@ final class LocalMatch {
         source = turn;
         lastTile = 44;
         closedKong = false;
+        nukiAnnounced = false;
         if ("none".equals(nukiRonMode())) {
             commitNuki();
         } else {
@@ -1674,7 +1745,7 @@ final class LocalMatch {
         player.drawn = false;
         pendingNuki = rob = false;
         breakFirstTurn();
-        activity(source, "nuki", obj("buhua_tile", 44, "is_mo_buhua", drawn));
+        activity(source, "nuki", obj("buhua_tile", 44, "is_mo_buhua", drawn, "silent", nukiAnnounced));
         riichiFlow.publicTags(-1);
         draw(source, "deal_nuki_tile");
     }
@@ -1746,10 +1817,12 @@ final class LocalMatch {
                 answers.put(p, obj("action", actions.getFirst()));
                 continue;
             }
-            if (pendingNuki && asks.isEmpty())
+            if (pendingNuki && asks.isEmpty()) {
+                nukiAnnounced = true;
                 broadcast(packet("do_action", "do_action_info", obj(
                         "action_player", source, "action_list", List.of("nuki"),
                         "is_claim", true, "cut_tile", lastTile, "action_tick", tick)));
+            }
             actions.add("pass");
             if (tacticalClaims.enabled()) actions.add("force_pass");
             ask(p, actions, obj("cut_tile", lastTile, "chi_candidates", pairs));

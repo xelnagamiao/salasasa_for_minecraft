@@ -55,7 +55,9 @@ public final class HongqueWire {
             var tags = new JsonArray();
             if (player.has("online") && !player.get("online").getAsBoolean()) tags.add("offline");
             row.add("tag_list", tags);
-            if (you == index) row.add("hand_tiles", HongqueTiles.ids(array(state, "hand")));
+            if (player.has("local_hand_tiles")) copy(player, row, "local_hand_tiles", "hand_tiles");
+            else if (you == index) row.add("hand_tiles", HongqueTiles.ids(array(state, "hand")));
+            copy(player, row, "local_hand_layout", "local_hand_layout");
             row.add("discard_tiles", HongqueTiles.ids(array(player, "discards")));
             row.add("combination_mask", masks(player));
             players.add(row);

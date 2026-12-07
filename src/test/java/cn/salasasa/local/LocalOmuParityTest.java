@@ -192,6 +192,85 @@ class LocalOmuParityTest {
     }
 
     @Test
+    void rearrangingOneOfTwoIdenticalTilesSurvivesReseatingAndAcceptsTheNextDiscard() {
+        var game = createMatch("beginner", obj("local_mode", "casual", "use_flowers", false));
+        var owner = game.seats.getFirst();
+        var canonical = List.of(12, 15, 19, 11, 14, 22, 23, 24, 36, 37, 38, 45, 46, 15);
+        owner.hand.clear();
+        owner.hand.addAll(canonical);
+        owner.drawn = true;
+        game.turn = 0;
+        game.handWindow();
+        int before = owner.hand.revision();
+        var order = new ArrayList<>(List.of(3, 0, 4, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13));
+        order.removeLast();
+        order.add(1, 13);
+        events.clear();
+        var reorder = obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id, "revision", before,
+                "slots", order);
+        game.action(owner.id, reorder);
+        assertEquals(canonical, List.copyOf(owner.hand));
+        assertEquals(order, owner.hand.order());
+        assertEquals(4, events.stream().filter(e -> e.has("player") && e.has("packet")
+                && str(e.getAsJsonObject("packet"), "type", "").equals("gamestate/local_hand_layout")).count());
+        var world = game.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject();
+        assertEquals(order, ints(world.getAsJsonObject("local_hand_layout").getAsJsonArray("order")));
+        game.action(owner.id, obj("type", "gamestate/local_reorder_hand", "gamestate_id", game.id,
+                "revision", before, "automatic", true));
+        assertEquals(order, owner.hand.order(), "an action based on an older hand revision cannot replace the order");
+
+        events.clear();
+        game.connection(owner.id, false);
+        game.connection(owner.id, true);
+        var ask = events.stream().filter(e -> e.has("packet") && e.has("player")
+                && e.getAsJsonObject("packet").has("ask_hand_action_info"))
+                .map(e -> e.getAsJsonObject("packet").getAsJsonObject("ask_hand_action_info")).reduce((a, b) -> b)
+                .orElseThrow();
+        assertEquals(canonical, ints(ask.getAsJsonArray("local_hand_tiles")));
+        assertTrue(flag(ask, "local_draw_slot", false));
+        assertEquals(order, ints(ask.getAsJsonObject("local_hand_layout").getAsJsonArray("order")));
+
+        var cut = SalasasaProtocol.cut("GB", game.id, canonical.get(12), order.indexOf(12), false, game.tick);
+        cut.addProperty("local_hand_index", 12);
+        game.action(owner.id, cut);
+        assertEquals(46, owner.river.getLast());
+        assertEquals(2, Collections.frequency(owner.hand, 15));
+        assertEquals(12, owner.hand.order().get(1), "the drawn copy stays in the chosen slot after merging");
+    }
+
+    @Test
+    void liveDraggingRelaysOnePhysicalTileOnlyInCasualRooms() {
+        for (String mode : List.of("casual", "competitive")) {
+            var game = createMatch("beginner", obj("local_mode", mode, "use_flowers", false));
+            var owner = game.seats.getFirst();
+            int revision = owner.hand.revision();
+            events.clear();
+            var preview = obj("type", "gamestate/local_drag_tile", "gamestate_id", game.id, "revision", revision,
+                    "hand_index", 2, "slot", 4, "offset", 220, "depth", -20);
+            game.action(owner.id, preview);
+            game.action(owner.id, preview); // same tick, rate limited
+            assertEquals(revision, owner.hand.revision());
+            assertTrue(owner.hand.order().isEmpty());
+            game.action(owner.id, obj("type", "gamestate/local_drag_tile", "gamestate_id", game.id, "hand_index", -1));
+            var packets = events.stream().filter(e -> e.has("packet")).map(e -> e.getAsJsonObject("packet"))
+                    .filter(p -> str(p, "type", "").equals("gamestate/local_drag_tile")).toList();
+            if (mode.equals("casual")) {
+                assertEquals(2, packets.size(), "only world observers receive the start and release");
+                assertEquals(1, packets.stream().filter(p -> num(p, "hand_index", -1) == 2).count());
+                assertTrue(events.stream().filter(e -> e.has("packet")
+                        && str(e.getAsJsonObject("packet"), "type", "").equals("gamestate/local_drag_tile"))
+                        .allMatch(e -> str(e, "event", "").equals("worldHover")));
+                assertTrue(packets.stream().noneMatch(p -> p.has("local_hand_tiles")));
+            } else {
+                assertTrue(packets.isEmpty());
+                assertFalse(game.publicSnapshot().getAsJsonArray("players_info").get(0).getAsJsonObject()
+                        .has("local_hand_layout"));
+            }
+            game.clearWindow();
+        }
+    }
+
+    @Test
     void casualModeHasUnlimitedTimeOpenWorldViewAndSurvivesHumanLeave() {
         var opts = obj("local_mode", "casual", "round_timer", 0, "step_timer", 0, "use_flowers", false);
         var match = createMatch("beginner", opts);

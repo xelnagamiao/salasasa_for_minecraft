@@ -11,6 +11,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /** Hongque v1.6 actions. The shared match owns the seats, action clock and ready lifecycle. */
 final class HongqueTableFlow {
@@ -21,6 +23,14 @@ final class HongqueTableFlow {
 
     private final LocalMatch game;
     private final Map<TablePlayer, List<Choice>> candidates = new HashMap<>();
+    private final Map<TablePlayer, List<Choice>> openingClaims = new LinkedHashMap<>();
+    private final Map<TablePlayer, Choice> rons = new LinkedHashMap<>();
+    private final Set<TablePlayer> forcePassed = new HashSet<>();
+    private final Map<TablePlayer, Choice> announced = new HashMap<>();
+    private final LinkedHashMap<Integer, Set<TablePlayer>> issuedClaimWindows = new LinkedHashMap<>();
+    private Map.Entry<TablePlayer, Choice> activeClaim;
+    private int openingClaimTick;
+    private long nextBotCall;
     private JsonObject lastDiscard, result;
     private int eventId;
 
@@ -42,10 +52,12 @@ final class HongqueTableFlow {
     JsonObject snapshot(TablePlayer player, boolean opening) {
         var rows = game.seats.stream().map(p -> {
             int seat = game.seats.indexOf(p);
-            return obj("index", seat, "user_id", p.uid, "username", p.name, "hand_count", p.hand.size(),
+            var row = obj("index", seat, "user_id", p.uid, "username", p.name, "hand_count", p.hand.size(),
                     "discards", codes(p.river), "melds", melds(p), "score", p.score, "supplements", p.supplements,
                     "online", !p.disconnected, "local_bot_kind", p.bot,
                     "score_history", p.history, "round_number_history", p.rounds);
+            if (p == player || game.casual) LocalMatch.addHandProjection(row, p);
+            return row;
         }).toList();
         var body = body(player, List.of());
         var actor = game.seats.get(game.turn);
@@ -67,10 +79,15 @@ final class HongqueTableFlow {
     JsonObject update(TablePlayer player, List<JsonObject> events) {
         var publicEvents = events.stream().map(event -> {
             String type = str(event, "type", "");
-            if ((!type.equals("draw") && !type.equals("supplement")) || game.casual
-                    || num(event, "player", -1) == game.seats.indexOf(player)) return event;
+            int actor = num(event, "player", -1);
+            if (actor < 0 || actor >= game.seats.size() || type.equals("claim_apply")) return event;
             var projected = event.deepCopy();
-            projected.addProperty("tile", "AX0");
+            if (game.casual || game.seats.get(actor) == player) {
+                LocalMatch.addHandProjection(projected, game.seats.get(actor));
+            } else {
+                projected.remove("local_hand_index");
+                if (type.equals("draw") || type.equals("supplement")) projected.addProperty("tile", "AX0");
+            }
             return projected;
         }).toList();
         return game.packet("update", "hongque_state", body(player, publicEvents));
@@ -97,6 +114,11 @@ final class HongqueTableFlow {
     }
 
     private void send(List<JsonObject> events) {
+        for (var event : events) {
+            int actor = num(event, "player", -1);
+            if (actor >= 0 && actor < game.seats.size() && !str(event, "type", "").equals("claim_apply"))
+                game.updateHover(game.seats.get(actor), -1);
+        }
         for (var p : game.seats) game.send(p, update(p, events));
         game.emitWorldView();
     }
@@ -142,10 +164,11 @@ final class HongqueTableFlow {
         return player.supplements < 2 && game.wall.remaining() > 0;
     }
 
-    private void discard(TablePlayer player, int tile) {
-        if (!player.hand.contains(tile)) throw new IllegalArgumentException("手牌中没有这张牌");
-        boolean drawn = player.drawn && player.hand.getLast() == tile;
-        player.hand.remove(Integer.valueOf(tile));
+    private void discard(TablePlayer player, int tile, JsonObject message) {
+        int index = LocalMatch.discardIndex(player, tile, message, -1);
+        if (index < 0) throw new IllegalArgumentException("手牌中没有这张牌");
+        boolean drawn = player.drawn && index == player.hand.size() - 1;
+        player.hand.remove(index);
         player.drawn = false;
         player.river.add(tile);
         player.oldRiver.add(tile);
@@ -155,16 +178,24 @@ final class HongqueTableFlow {
         lastDiscard = obj("player", game.source, "tile", HongqueTiles.code(tile));
         var event = event("discard", game.source, tile);
         event.addProperty("cut_class", drawn);
+        event.addProperty("local_hand_index", index);
         game.window(LocalMatch.Phase.CLAIM);
         candidates.clear();
+        openingClaims.clear();
+        rons.clear();
+        forcePassed.clear();
+        announced.clear();
+        activeClaim = null;
+        openingClaimTick = game.tick;
+        nextBotCall = 0;
         for (int distance = 1; distance < 4; distance++) {
             int seat = (game.source + distance) % 4;
             var claimant = game.seats.get(seat);
             var choices = claims(claimant, tile, distance);
             if (choices.isEmpty()) continue;
-            candidates.put(claimant, choices);
-            game.ask(claimant, List.of("claim", "pass"), new JsonObject());
+            openingClaims.put(claimant, choices);
         }
+        askClaims(false);
         send(List.of(event));
         if (game.asks.isEmpty()) resolveClaims();
     }
@@ -189,18 +220,14 @@ final class HongqueTableFlow {
     }
 
     private void resolveClaims() {
-        var accepted = game.answers.entrySet().stream()
-                .filter(entry -> str(entry.getValue(), "action", "").equals("claim"))
-                .map(entry -> Map.entry(entry.getKey(), choice(entry.getKey(), entry.getValue())))
-                .sorted(Comparator.<Map.Entry<TablePlayer, Choice>>comparingInt(entry -> entry.getValue().priority()).reversed()
-                        .thenComparingInt(entry -> (game.seats.indexOf(entry.getKey()) - game.source + 4) % 4)).toList();
-        if (accepted.isEmpty()) {
+        if (activeClaim == null) {
             draw((game.source + 1) % 4);
             return;
         }
-        var first = accepted.getFirst();
-        if (first.getValue().plan() != null) {
-            var wins = accepted.stream().filter(entry -> entry.getValue().plan() != null).toList();
+        var first = activeClaim;
+        if (!rons.isEmpty()) {
+            var wins = rons.entrySet().stream().sorted(Comparator.comparingInt(
+                    entry -> Math.floorMod(game.seats.indexOf(entry.getKey()) - game.source, 4))).toList();
             if (str(game.config, "hepai_way", "multi_ron").equals("head_bump")) wins = wins.subList(0, 1);
             finish(wins, true);
             return;
@@ -220,7 +247,56 @@ final class HongqueTableFlow {
         event.addProperty("from_player", game.source);
         event.add("tiles", obj("v", codes(selected.group().tiles())).get("v"));
         event.add("hand_tiles", obj("v", codes(selected.used())).get("v"));
+        event.addProperty("silent", true);
         openHand(List.of(event), false);
+    }
+
+    private void askClaims(boolean recheck) {
+        candidates.clear();
+        for (var entry : openingClaims.entrySet()) {
+            var player = entry.getKey();
+            if (player.name.isEmpty() || forcePassed.contains(player) || rons.containsKey(player)
+                    || activeClaim != null && activeClaim.getKey() == player) continue;
+            var options = entry.getValue().stream().filter(choice -> activeClaim == null
+                    || choice.priority() > activeClaim.getValue().priority()
+                    || choice.plan() != null && activeClaim.getValue().plan() != null).toList();
+            if (!options.isEmpty()) candidates.put(player, options);
+        }
+        // When bots have decisions in the same window, let the weaker application be seen first.
+        var ordered = candidates.keySet().stream().sorted(Comparator.comparingInt(this::botPriority)
+                .thenComparingInt(game.seats::indexOf)).toList();
+        int botOrder = 0;
+        for (var player : ordered) {
+            var ask = obj("is_tactical_recheck", recheck);
+            if (player.bot >= 0) ask.addProperty("bot_claim_order", botOrder++);
+            game.ask(player, List.of("claim", "pass", "force_pass"), ask);
+        }
+        if (!ordered.isEmpty()) {
+            issuedClaimWindows.put(game.tick, Set.copyOf(ordered));
+            if (issuedClaimWindows.size() > 16) issuedClaimWindows.pollFirstEntry();
+        }
+    }
+
+    private int botPriority(TablePlayer player) {
+        var chosen = automatic(player);
+        return str(chosen, "action", "").equals("claim") ? choice(player, chosen).priority() : 0;
+    }
+
+    boolean receiveForcePass(TablePlayer player, int tick) {
+        if (game.phase != LocalMatch.Phase.CLAIM || tick < openingClaimTick || tick > game.tick
+                || !issuedClaimWindows.getOrDefault(tick, Set.of()).contains(player) || rons.containsKey(player)
+                || activeClaim != null && activeClaim.getKey() == player) return false;
+        if (game.asks.containsKey(player)) accept(player, obj("action", "force_pass"), "force_pass");
+        else forcePassed.add(player);
+        return true;
+    }
+
+    boolean obsoleteClaim(TablePlayer player, JsonObject message) {
+        return switch (str(message, "action", "")) {
+            case "claim", "pass", "force_pass" ->
+                    issuedClaimWindows.getOrDefault(num(message, "action_tick", -1), Set.of()).contains(player);
+            default -> false;
+        };
     }
 
     private void draw(int actor) {
@@ -238,16 +314,29 @@ final class HongqueTableFlow {
     }
 
     void accept(TablePlayer p, JsonObject message, String action) {
-        game.consumeClock(p);
         if (game.phase == LocalMatch.Phase.CLAIM) {
-            if (action.equals("claim")) choice(p, message);
+            var selected = action.equals("claim") ? choice(p, message) : null;
+            if (!flag(game.asks.get(p), "is_tactical_recheck", false)) game.consumeClock(p);
+            if (action.equals("force_pass")) forcePassed.add(p);
             game.answered(p, message);
+            if (selected != null) {
+                activeClaim = Map.entry(p, selected);
+                if (selected.plan() != null) rons.put(p, selected);
+                var announcement = event("claim_apply", game.seats.indexOf(p), game.lastTile);
+                announcement.addProperty("kind", selected.kind());
+                announcement.addProperty("from_player", game.source);
+                boolean fresh = !selected.equals(announced.put(p, selected));
+                game.window(LocalMatch.Phase.CLAIM);
+                nextBotCall = game.now() + TimeUnit.MILLISECONDS.toNanos(500);
+                askClaims(true);
+                send(fresh ? List.of(announcement) : List.of());
+            } else game.send(p, update(p, List.of()));
             if (game.asks.isEmpty()) resolveClaims();
-            else game.send(p, update(p, List.of()));
             return;
         }
+        game.consumeClock(p);
         switch (action) {
-            case "discard" -> discard(p, HongqueTiles.id(str(message, "tile", "")));
+            case "discard" -> discard(p, HongqueTiles.id(str(message, "tile", "")), message);
             case "supplement" -> {
                 int tile = game.wall.draw(true);
                 p.supplements++;
@@ -282,8 +371,9 @@ final class HongqueTableFlow {
         var choices = candidates.getOrDefault(p, List.of());
         var win = choices.stream().filter(choice -> choice.plan() != null).findFirst().orElse(null);
         if (game.phase == LocalMatch.Phase.CLAIM) {
+            if (p.bot != 2 && p.bot != 3) return obj("action", "pass");
             if (win != null) return obj("action", "claim", "candidate_id", win.id());
-            if (p.bot == 3 && !choices.isEmpty()) return obj("action", "claim", "candidate_id", choices.getFirst().id());
+            if (!choices.isEmpty()) return obj("action", "claim", "candidate_id", choices.getFirst().id());
             return obj("action", "pass");
         }
         if (win != null) return obj("action", "win", "candidate_id", win.id());
@@ -322,7 +412,7 @@ final class HongqueTableFlow {
             game.adjust(changes);
             settled.add(obj("player", chair, "hand", codes(hand), "winning_tile", HongqueTiles.code(tile),
                     "melds", melds(p), "base", plan.score().base(), "fan_total", plan.score().total(),
-                    "points", plan.score().points(), "score_changes", game.deltaMap(changes),
+                    "points", plan.score().points(), "score_changes", game.deltaMap(changes), "silent", ron,
                     "fans", plan.score().fans().stream().map(fan -> obj("name", fan.name(), "value", fan.value(),
                             "count", fan.count(), "total", fan.value() * fan.count())).toList()));
         }
@@ -333,6 +423,8 @@ final class HongqueTableFlow {
         for (int i = 0; i < game.seats.size(); i++) game.seats.get(i).baseScore = num(before, "" + i, 0);
         game.finishRound(reason, () -> send(motions));
     }
+
+    long nextBotCall() { return nextBotCall; }
 
     private JsonObject kong(TablePlayer p, Kong step) {
         int claimed = claimedTile(p.melds.get(step.index()));

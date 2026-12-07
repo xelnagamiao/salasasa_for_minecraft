@@ -52,6 +52,19 @@ class AccountVaultTest {
         assertEquals(replacement,store.load(SalasasaEnvironment.LOCAL,custom).orElseThrow());
     }
 
+    @Test void officialAccountSurvivesTheHostMoveWithoutSharingItsScopeWithCustomServers() throws Exception {
+        var store = new AccountVault(temp, temp.resolve("os-user/keys"), com.sun.jna.Platform.isWindows());
+        var official = SalasasaEnvironment.OFFICIAL;
+        URI legacy = URI.create("wss://salasasa.cn/game");
+        store.save(official, legacy, one);
+        assertEquals(one, store.load(official, official.gameEndpoint()).orElseThrow());
+        var custom = SalasasaEnvironment.custom("ws.salasasa.cn").orElseThrow();
+        assertTrue(store.load(custom, custom.gameEndpoint()).isEmpty());
+        assertTrue(store.load(official, URI.create("wss://example.org/game")).isEmpty());
+        store.clear(official, official.gameEndpoint());
+        assertTrue(store.load(official, legacy).isEmpty());
+    }
+
     private Path blob() throws IOException {
         try(var files=Files.list(temp.resolve("salasasa/accounts"))) {
             List<Path> blobs=files.toList();

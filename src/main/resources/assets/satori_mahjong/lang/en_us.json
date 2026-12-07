@@ -327,6 +327,7 @@
   "satori.hosted.ai_seat": "This seat is controlled by AI.",
   "salasasa.connection.server_channel_missing": "The mahjong table channel is unavailable on this Minecraft server. Your client has Salasasa for Minecraft %s. Check the server address and ask the server administrator to verify that the matching mod is loaded.",
   "satori.message.mod_update_required": "This Minecraft server requires a matching table mod. Check the mod name and version with the server administrator.",
+  "salasasa.connection.client_mod_required": "This server requires Salasasa for Minecraft.\nInstall mod version %s (Minecraft %s · Fabric) and reconnect.\nGet it from the salasasa.cn homepage or the %s\n1136412504",
   "satori.help.title": "Mahjong rules",
   "satori.help.tab.basics": "Winning",
   "satori.help.tab.play": "Playing",

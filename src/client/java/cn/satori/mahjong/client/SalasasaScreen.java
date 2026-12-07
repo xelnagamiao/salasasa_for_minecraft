@@ -18,8 +18,13 @@ import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.FormattedCharSequence;
 
 import java.util.*;
+
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE;
+import static org.lwjgl.glfw.GLFW.GLFW_KEY_KP_ENTER;
 
 final class SalasasaScreen extends Screen {
     static final WidgetSprites BUTTON_SPRITES = new WidgetSprites(
@@ -31,6 +36,10 @@ final class SalasasaScreen extends Screen {
     private static final List<String> NAMES =
             List.of("国标初级", "国标中级", "国标高级", "国标 · MCRPL", "立直 · 雀魂规", "立直 · 天凤规", "四川 · 标准", "四川 · 换三张血战");
     private static final int SEAT_TITLE_GAP = 3;
+    private static final int NOTICE_BUTTON_HEIGHT = 20;
+    private static final int NOTICE_BOTTOM_PADDING = 8;
+    private static final int NOTICE_LINE_HEIGHT = 12;
+    private static final int NOTICE_PARAGRAPH_GAP = 8;
     final SalasasaClient c;
     private int x, y, w;
     private final RoomRulePicker rulePicker = new RoomRulePicker();
@@ -53,12 +62,63 @@ final class SalasasaScreen extends Screen {
     private boolean voteOpen;
     private boolean riichiAdvancedOpen;
     private boolean leaveConfirmOpen;
+    private Button remoteLobbyNotice;
+    private List<FormattedCharSequence> remoteLobbyNoticeLines = List.of();
+    private List<FormattedCharSequence> remoteLobbyDurationLines = List.of();
+    private int remoteLobbyNoticeWidth, remoteLobbyNoticeTop;
     private long lastEmptyClickAt;
 
     boolean isRiichiAdvancedOpen() { return riichiAdvancedOpen; }
     void toggleRiichiAdvanced() { riichiAdvancedOpen = !riichiAdvancedOpen; }
     void openLeaveConfirm() { leaveConfirmOpen = true; }
     void closeLeaveConfirm() { leaveConfirmOpen = false; }
+
+    boolean remoteLobbyNoticeOpen() { return c.page == ROOMS && remoteLobbyNotice != null; }
+
+    private void dismissRemoteLobbyNotice() {
+        c.acknowledgeRemoteLobbyNotice();
+        rebuildWidgets();
+    }
+
+    private void prepareRemoteLobbyNotice() {
+        remoteLobbyNotice = null;
+        if (!c.needsRemoteLobbyNotice()) return;
+        remoteLobbyNoticeWidth = Math.min(304, width - 24);
+        remoteLobbyNoticeLines = font.split(Component.translatable("salasasa.remote_lobby.welcome_text"),
+                remoteLobbyNoticeWidth - 32);
+        remoteLobbyDurationLines = font.split(Component.translatable("salasasa.remote_lobby.duration_text"),
+                remoteLobbyNoticeWidth - 32);
+        int noticeHeight = 72 + NOTICE_PARAGRAPH_GAP
+                + (remoteLobbyNoticeLines.size() + remoteLobbyDurationLines.size()) * NOTICE_LINE_HEIGHT;
+        remoteLobbyNoticeTop = (height - noticeHeight) / 2;
+        int buttonY = remoteLobbyNoticeTop + noticeHeight - NOTICE_BOTTOM_PADDING - NOTICE_BUTTON_HEIGHT;
+        remoteLobbyNotice = addWidget(Button.builder(Component.translatable("gui.ok"), b -> dismissRemoteLobbyNotice())
+                .bounds((width - 88) / 2, buttonY, 88, NOTICE_BUTTON_HEIGHT)
+                .build());
+        setInitialFocus(remoteLobbyNotice);
+    }
+
+    private void renderRemoteLobbyNotice(GuiGraphics g, int mx, int my, float t) {
+        int left = (width - remoteLobbyNoticeWidth) / 2;
+        int right = left + remoteLobbyNoticeWidth;
+        int top = remoteLobbyNoticeTop, bottom = remoteLobbyNotice.getY() + NOTICE_BUTTON_HEIGHT + NOTICE_BOTTOM_PADDING;
+        g.fill(left - 2, top - 2, right + 2, bottom + 2, 0xff101010);
+        g.fill(left - 1, top - 1, right + 1, bottom + 1, 0xff646464);
+        g.fill(left, top, right, bottom, 0xff242424);
+        g.drawCenteredString(font, Component.translatable("salasasa.remote_lobby.welcome_title"),
+                width / 2, top + 13, 0xffffffff);
+        int durationY = drawNoticeLines(g, remoteLobbyNoticeLines, left + 16, top + 33) + NOTICE_PARAGRAPH_GAP;
+        drawNoticeLines(g, remoteLobbyDurationLines, left + 16, durationY);
+        remoteLobbyNotice.render(g, mx, my, t);
+    }
+
+    private int drawNoticeLines(GuiGraphics g, List<FormattedCharSequence> lines, int x, int y) {
+        for (var line : lines) {
+            g.drawString(font, line, x, y, 0xffdddddd, true);
+            y += NOTICE_LINE_HEIGHT;
+        }
+        return y;
+    }
 
     private int leaveDialogWidth() { return Math.min(width - 24, c.online ? 276 : 196); }
 
@@ -417,6 +477,7 @@ final class SalasasaScreen extends Screen {
             panelTop = y - 22;
             titleY = y - 15;
         }
+        prepareRemoteLobbyNotice();
     }
 
     static String ruleName(JsonObject room) {
@@ -696,21 +757,14 @@ final class SalasasaScreen extends Screen {
         boolean customHepaiOn = hasHepaiLimit && flag(c.settings, "custom_hepai_limit");
 
         var options = new ArrayList<Option>();
-        var excluded = Set.of(
-                "type", "sub_rule", "password", "roomname", "gameround", "local_mode", "max_player",
-                "show_moqie_hint", "use_custom_seed", "custom_hepai_limit", "random_seed", "hepai_limit");
         c.settings
                 .entrySet()
                 .forEach(
                         e -> {
                             String key = e.getKey();
-                            if (excluded.contains(key)) return;
-                            if (!RoomRuleSummary.showsOption(c.settings, key)) return;
+                            if (!RoomRuleSummary.showsEditorOption(c.settings, key)) return;
                             if (key.equals("bot_speed") && (c.online || !flag(c.seat, "created"))) return;
                             if (!c.online && (key.equals("roundTimerValue") || key.equals("stepTimerValue"))) return;
-                            if (LobbyRules.isSichuanPreset(c.preset)
-                                    && Set.of("blood_battle", "real_time", "tactical_grace_seconds").contains(key))
-                                return;
                             if (e.getValue().isJsonPrimitive()) options.add(basicOption(key));
                         });
         // Unity-aligned conditional rows: 复现牌山 -> 随机种子; 修改起和番 -> 起和门槛
@@ -720,7 +774,7 @@ final class SalasasaScreen extends Screen {
             options.add(basicOption("custom_hepai_limit"));
             if (customHepaiOn) options.add(basicOption("hepai_limit"));
         }
-        if (c.settings.has("detailed_config")) {
+        if (str(c.settings, "sub_rule", "").startsWith("riichi/") && c.settings.has("detailed_config")) {
             options.add(new Option(c.settings, RoomRuleGrid.RIICHI_ADVANCED_KEY, tr("salasasa.ui.advanced_settings"), null, null));
             if (riichiAdvancedOpen) {
                 for (var raw : LobbyRules.riichiOptions()) {
@@ -909,7 +963,9 @@ final class SalasasaScreen extends Screen {
                                 "same_rank_pairs",
                                 "four_of_a_kind"
                             };
-                    case "hepai_way" -> new String[] {"head_bump", "multi_ron", "three_ron_abort"};
+                    case "hepai_way" -> c.preset.equals("hongque")
+                            ? new String[] {"multi_ron", "head_bump"}
+                            : new String[] {"head_bump", "multi_ron", "three_ron_abort"};
                     case "bot_speed" -> new String[] {"instant", "fast", "medium", "slow"};
                     default -> null;
                 };
@@ -926,7 +982,10 @@ final class SalasasaScreen extends Screen {
                             tr("salasasa.ui.dragon_pairs_2"), tr("salasasa.ui.seat_and_round_wind_label"), tr("salasasa.ui.terminal_pairs_3"), tr("salasasa.fan.all_simples"), tr("salasasa.ui.no_honors_and_a_missing_suit_label"), tr("salasasa.ui.consecutive_pairs"), tr("salasasa.ui.matching_pairs"), tr("salasasa.fan.tile_hog")
                         };
                     case "bot_speed" -> new String[] {tr("salasasa.ui.instant"), tr("salasasa.ui.fast"), tr("salasasa.ui.medium"), tr("salasasa.ui.slow")};
-                    default -> new String[] {tr("salasasa.ui.head_bump"), tr("salasasa.ui.multiple_discard_winners"), tr("salasasa.ui.triple_ron_draw")};
+                    case "hepai_way" -> c.preset.equals("hongque")
+                            ? new String[] {tr("salasasa.ui.multiple_discard_winners"), tr("salasasa.ui.head_bump")}
+                            : new String[] {tr("salasasa.ui.head_bump"), tr("salasasa.ui.multiple_discard_winners"), tr("salasasa.ui.triple_ron_draw")};
+                    default -> throw new IllegalArgumentException(key);
                 };
         var ids = new JsonArray();
         var names = new JsonArray();
@@ -942,6 +1001,10 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (remoteLobbyNoticeOpen()) {
+            remoteLobbyNotice.mouseClicked(mx, my, button);
+            return true;
+        }
         if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
             super.mouseClicked(mx, my, button);
             return true;
@@ -994,6 +1057,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
+        if (remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
             c.board.scrollResult(vertical);
             return true;
@@ -1006,6 +1070,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
+        if (remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && !c.spectator && button == 0 && c.board.dragHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.drag(my)) return true;
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -1043,6 +1108,11 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (remoteLobbyNoticeOpen()) {
+            if (key == GLFW_KEY_ESCAPE || key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+                dismissRemoteLobbyNotice();
+            return true;
+        }
         if (leaveConfirmOpen) {
             if (key == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE) {
                 leaveConfirmOpen = false;
@@ -1081,7 +1151,8 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public void onClose() {
-        if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
+        if (remoteLobbyNoticeOpen()) dismissRemoteLobbyNotice();
+        else if (c.page == LOGIN || c.page == REGISTER) c.closeAccountPage();
         else if (c.page == RULES) c.show(c.online ? ROOMS : SEAT);
         else if (c.spectator) c.endSpectating();
         else if (c.page == GAME) {
@@ -1104,6 +1175,7 @@ final class SalasasaScreen extends Screen {
 
     @Override
     public void removed() {
+        c.board.cancelHandDrag(true);
         c.board.clearHover();
         c.board.clearDiscardSelection();
         super.removed();
@@ -1273,7 +1345,8 @@ final class SalasasaScreen extends Screen {
                 g.drawString(font, label, x + 3, y + i * 22 + 5, 0xfff3ebdc, false);
             }
         }
-        super.render(g, mx, my, t);
+        boolean noticeOpen = remoteLobbyNoticeOpen();
+        super.render(g, noticeOpen ? -1 : mx, noticeOpen ? -1 : my, t);
         choices.render(g, mx, my, t);
         if (c.page == GAME && !stickerPicker.open()) c.board.renderHints(g, font, width, height, mx, my);
         if (!c.message.isBlank())
@@ -1284,5 +1357,6 @@ final class SalasasaScreen extends Screen {
                     height - 10,
                     0xffffdb99,
                     true);
+        if (noticeOpen) renderRemoteLobbyNotice(g, mx, my, t);
     }
 }

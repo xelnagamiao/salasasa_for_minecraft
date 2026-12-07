@@ -100,6 +100,38 @@ public final class RecordedTable {
         : round(index).getAsJsonArray("action_ticks").get(step - 1).getAsJsonArray();
   }
 
+  public record ActionCue(int seat, String action, String sound) {}
+
+  /** A tactical call step only announces the player's intention. State.apply leaves the tiles intact. */
+  public Optional<ActionCue> actionCue(int index, int step, int turn) {
+    if (step < 1 || step > steps(index)) return Optional.empty();
+    var tick = event(index, step);
+    String kind = str(tick, 0);
+    int seat = switch (kind) {
+      case "ca", "nuki", "riichi" -> num(tick, 1);
+      case "bd", "bh", "p", "cl", "cm", "cr", "g" -> num(tick, 2);
+      default -> turn;
+    };
+    if (seat < 0 || seat >= playerCount) return Optional.empty();
+    String action = kind.equals("ca") ? str(tick, 2) : kind;
+    String sound = switch (action) {
+      case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right",
+          "chi_first", "chi_second", "chi_third" -> "call.chi";
+      case "p", "peng", "peng_first", "peng_second", "peng_third" -> "call.pon";
+      case "g", "gang", "ag", "jg" -> "call.kan";
+      case "hu", "hu_first", "hu_second", "hu_third" -> riichi ? "call.ron" : "call.hu";
+      case "hu_self" -> riichi ? "call.tsumo" : "call.hu";
+      case "bh" -> "call.buhua";
+      case "nuki" -> "call.nuki";
+      case "bd" -> hongque ? "call.bupai" : "tile.draw";
+      case "d", "gd", "nd" -> "tile.draw";
+      case "c" -> "tile.discard";
+      case "riichi" -> "call.reach";
+      default -> "";
+    };
+    return kind.equals("ca") || !sound.isEmpty() ? Optional.of(new ActionCue(seat, action, sound)) : Optional.empty();
+  }
+
   public JsonObject frame(int index, int step, int viewer) {
     JsonObject round = round(index);
     State s = new State(round);

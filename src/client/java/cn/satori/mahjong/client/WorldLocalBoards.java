@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.salasasa.platform.ProjectedWall;
+import cn.salasasa.platform.HongqueWire;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
@@ -25,7 +26,18 @@ import java.util.*;
  */
 final class WorldLocalBoards {
     record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
-                    int[] hover, Map<Integer, List<Integer>> reveals, PlayHints hints) {
+                    int[] hover, int[] revisions, HandDragPreview[] drags,
+                    Map<Integer, List<Integer>> reveals, PlayHints hints) {
+        List<Tile> renderTiles() {
+            long now = System.nanoTime();
+            List<Tile> frame = tiles;
+            for (int seat = 0; seat < drags.length; seat++) {
+                var drag = drags[seat];
+                if (drag.active(now)) frame = drag.apply(frame, seat, handKey(seat, drag.index), true, now);
+            }
+            return frame;
+        }
+
         Tile lightRevealedHand(Tile tile, int viewer) {
             if (!tile.key().startsWith("hand-") || tile.seat() == viewer || !reveals.containsKey(tile.seat())) return tile;
             var hand = reveals.get(tile.seat());
@@ -49,7 +61,13 @@ final class WorldLocalBoards {
 
     static void accept(ResourceKey<Level> dimension, BlockPos pos, JsonObject game) {
         if (game == null || !game.has("players_info")) return;
-        TABLES.put(new Key(dimension, pos.immutable()), build(game));
+        var key = new Key(dimension, pos.immutable());
+        var next = build(game);
+        var previous = TABLES.put(key, next);
+        if (previous != null && next.casual && next.game.equals(previous.game)) {
+            for (int i = 0; i < next.revisions.length; i++)
+                if (next.revisions[i] == previous.revisions[i]) next.drags[i] = previous.drags[i];
+        }
     }
 
     static void clear(ResourceKey<Level> dimension, BlockPos pos) {
@@ -60,7 +78,18 @@ final class WorldLocalBoards {
         var snapshot = TABLES.get(new Key(dimension, pos));
         if (snapshot == null || !snapshot.casual || !snapshot.game.equals(PlayBoard.text(packet, "gamestate_id"))) return;
         int seat = PlayBoard.number(packet, "player_index", -1);
-        if (seat >= 0 && seat < 4) snapshot.hover[seat] = PlayBoard.number(packet, "hand_index", -1);
+        if (seat < 0 || seat >= snapshot.hover.length) return;
+        int index = PlayBoard.number(packet, "hand_index", -1);
+        if (!PlayBoard.text(packet, "type").equals("gamestate/local_drag_tile")) {
+            snapshot.hover[seat] = index;
+            return;
+        }
+        var drag = snapshot.drags[seat];
+        if (index < 0) drag.clear();
+        else if (PlayBoard.number(packet, "revision", -1) == snapshot.revisions[seat])
+            drag.update(index, PlayBoard.number(packet, "slot", -1), snapshot.revisions[seat],
+                    PlayBoard.number(packet, "offset", 0) / 100f, PlayBoard.number(packet, "depth", 0) / 100f,
+                    true, System.nanoTime());
     }
 
     static int hint(ResourceKey<Level> dimension, BlockPos pos, Tile tile) {
@@ -68,9 +97,14 @@ final class WorldLocalBoards {
         if (snapshot == null) return 0;
         int style = snapshot.hints.doraStyle(tile);
         if (!snapshot.casual || !tile.key().startsWith("world-hand-") || tile.face() == 37) return style;
-        int index = snapshot.hover[tile.seat()];
-        return index >= 0 && tile.key().equals("world-hand-" + tile.seat() + "-" + index)
+        var drag = snapshot.drags[tile.seat()];
+        int index = drag.active(System.nanoTime()) ? drag.index : snapshot.hover[tile.seat()];
+        return index >= 0 && tile.key().equals(handKey(tile.seat(), index))
                 ? style | PlayHints.REMOTE_HOVER : style;
+    }
+
+    private static String handKey(int seat, int index) {
+        return "world-hand-" + seat + "-" + index;
     }
 
     static void clearAll() {
@@ -103,6 +137,9 @@ final class WorldLocalBoards {
         JsonObject[] players = new JsonObject[4];
         Map<Integer, List<Integer>> reveals = new HashMap<>();
         int[] hover = {-1, -1, -1, -1};
+        int[] revisions = {-1, -1, -1, -1};
+        var drags = new HandDragPreview[]{new HandDragPreview(), new HandDragPreview(),
+                new HandDragPreview(), new HandDragPreview()};
         for (JsonElement el : j.getAsJsonArray("players_info")) {
             JsonObject p = el.getAsJsonObject();
             int idx = PlayBoard.number(p, "player_index", -1);
@@ -127,16 +164,31 @@ final class WorldLocalBoards {
             if (casual) hover[seat] = PlayBoard.number(p, "hovered_index", -1);
             boolean draw = PlayBoard.bool(p, "has_draw_slot")
                     || (hand.size() == 14 && hand.size() % 3 == 2 && !p.has("has_draw_slot"));
-            for (int i = 0; i < hand.size(); i++) {
+            draw = draw && (!(rule.equals("guobiao") || rule.equals("qingque")) || hand.size() % 3 == 2);
+            var layout = HongqueWire.object(p, "local_hand_layout");
+            List<Integer> order = List.of();
+            if (layout != null) {
+                revisions[seat] = PlayBoard.number(layout, "revision", -1);
+                order = PlayBoard.ints(layout, "order");
+            }
+            if (order.isEmpty()) {
+                var sorted = new ArrayList<Integer>(hand.size());
+                for (int i = 0; i < hand.size(); i++) sorted.add(i);
+                if (casual) sorted.subList(0, Math.max(0, hand.size() - (draw ? 1 : 0)))
+                        .sort(Comparator.comparingInt(i -> PlayBoard.normal(hand.get(i))));
+                order = sorted;
+            }
+            int position = 0;
+            for (int i : order) {
                 int code = hand.get(i);
                 int face = code > 0 ? PlayBoard.face(code) : 37; // 37 = blank white tile for competitive masking
-                boolean drawn = draw && i == hand.size() - 1;
+                boolean drawn = draw && i == hand.size() - 1 && position == hand.size() - 1;
                 // Stand hand tiles upright in both casual (faces visible) and competitive (blank white tiles) modes.
                 list.add(TableLayout.handTile(
-                        "world-hand-" + seat + "-" + i,
+                        handKey(seat, i),
                         seat,
                         face,
-                        i,
+                        position++,
                         1,
                         drawn,
                         PlayBoard.bool(p, "settlement_revealed")));
@@ -219,6 +271,6 @@ final class WorldLocalBoards {
         hints.indicators(dora, j.getAsJsonArray("players_info").size() == 3);
         return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                PlayBoard.text(j, "gamestate_id"), casual, hover, Map.copyOf(reveals), hints);
+                PlayBoard.text(j, "gamestate_id"), casual, hover, revisions, drags, Map.copyOf(reveals), hints);
     }
 }

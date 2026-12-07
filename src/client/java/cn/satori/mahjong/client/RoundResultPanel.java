@@ -60,6 +60,7 @@ final class RoundResultPanel {
     private long revealDelay;
     private long createdAt = System.nanoTime();
     private boolean widgetsRevealed;
+    private boolean winGong;
     private boolean confirmRevealed;
     private int fanPage = -1;
     boolean hidden;
@@ -71,6 +72,7 @@ final class RoundResultPanel {
     boolean needsWidgetRefresh() {
         if (!widgetsRevealed && isReadyToShow()) {
             widgetsRevealed = true;
+            if (winGong) TableCalls.play("ui.win_gong", .75f);
             return true;
         }
         if (widgetsRevealed && !confirmRevealed && revealFinished(System.nanoTime())) {
@@ -81,6 +83,7 @@ final class RoundResultPanel {
     }
 
     void skipAnimation() {
+        winGong = false;
         createdAt = System.nanoTime() - delay() - POPUP_DURATION_NS - drawHold()
                 - (fans.size() + 2L) * FAN_STEP_NS;
     }
@@ -286,6 +289,14 @@ final class RoundResultPanel {
 
         var panel = new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
                 List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner && !check);
+        double score = j.has("hu_score") && !j.get("hu_score").isJsonNull() ? j.get("hu_score").getAsDouble() : 0;
+        panel.winGong = panel.isWin && switch (channel) {
+            case "hongque" -> score >= 30;
+            case "qingque" -> score > 18.5;
+            case "GB" -> score - flowers.size() >= 64;
+            case "riichi" -> fans.stream().anyMatch(fan -> fan.value().contains("役满"));
+            default -> false;
+        };
         if (channel.equals("GB") && !huClass.equals("cuohe"))
             panel.revealedKongs = revealedKongs(j, seatScores);
         panel.draw = draw;

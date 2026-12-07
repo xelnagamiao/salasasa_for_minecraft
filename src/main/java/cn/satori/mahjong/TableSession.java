@@ -917,9 +917,10 @@ public final class TableSession implements AutoCloseable {
             }
             case "worldHover" -> {
                 var packet = e.getAsJsonObject("packet");
+                var seatedPlayers = seated().values();
                 for (UUID observer : nearbyViewVersions.keySet()) {
                     var player = server.getPlayerList().getPlayer(observer);
-                    if (player != null) send(player, "worldHover", packet, false);
+                    if (player != null && !seatedPlayers.contains(player)) send(player, "worldHover", packet, false);
                 }
             }
             case "packet" -> {

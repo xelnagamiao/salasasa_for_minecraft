@@ -11,6 +11,8 @@ final class TablePlayer {
     final int uid;
     int bot;
     int hoveredIndex = -1;
+    long lastDragUpdate = Long.MIN_VALUE;
+    boolean dragging;
     int supplements;
     String name;
     int original, score, missing, baseScore, bank, consecutiveTimeouts;
@@ -24,8 +26,8 @@ final class TablePlayer {
             permanentFuriten,
             wrongWin,
             declareTenpai = true;
-    final List<Integer> hand = new ArrayList<>(),
-            river = new ArrayList<>(),
+    final LocalHand hand = new LocalHand();
+    final List<Integer> river = new ArrayList<>(),
             oldRiver = new ArrayList<>(),
             flowers = new ArrayList<>(),
             history = new ArrayList<>(),
@@ -57,6 +59,8 @@ final class TablePlayer {
         missing = 0;
         supplements = 0;
         hoveredIndex = -1;
+        dragging = false;
+        lastDragUpdate = Long.MIN_VALUE;
         baseScore = score;
         bank = time;
         declareTenpai = true;
@@ -124,6 +128,11 @@ final class TablePlayer {
                         "tag_list",
                         tagList());
         if (own) row.add("hand_tiles", obj("v", hand).get("v"));
+        if (own) row.add("local_hand_layout", handLayout());
         return row;
+    }
+
+    JsonObject handLayout() {
+        return obj("revision", hand.revision(), "order", hand.order());
     }
 }

@@ -262,13 +262,16 @@ final class LobbyLibrary {
   void move(int rounds, int steps) {
     if (rounds != 0 && (round + rounds < 0 || round + rounds >= table.roundCount())) return;
     following = false;
+    int oldStep = step;
+    int turn = client.board.currentTurn();
     if (rounds != 0) {
       round = Math.clamp(round + rounds, 0, table.roundCount() - 1);
       step = 0;
     } else {
       step = Math.clamp(step + steps, 0, table.steps(round));
     }
-    renderFrame();
+    if (renderFrame() && rounds == 0 && step == oldStep + 1)
+      table.actionCue(round, step, turn).ifPresent(client.board::playRecordCue);
     refresh();
   }
 

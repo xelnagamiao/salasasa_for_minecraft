@@ -71,6 +71,14 @@
       }
     ]
   },
+  "call.bupai": {
+    "subtitle": "salasasa.hongque.supplement",
+    "sounds": [{"name": "satori_mahjong:calls/bupai", "preload": true}]
+  },
+  "call.nuki": {
+    "subtitle": "salasasa.sanma.nuki",
+    "sounds": [{"name": "satori_mahjong:calls/nuki", "preload": true}]
+  },
   "call.hu": {
     "subtitle": "satori.call.hu",
     "sounds": [
@@ -103,5 +111,8 @@
         "preload": true
       }
     ]
-  }
+  },
+  "ui.decision": {"sounds": [{"name": "satori_mahjong:ui/decision", "preload": true}]},
+  "ui.match_found": {"sounds": [{"name": "satori_mahjong:ui/match_found", "preload": true}]},
+  "ui.win_gong": {"sounds": [{"name": "satori_mahjong:ui/win_gong", "preload": true}]}
 }

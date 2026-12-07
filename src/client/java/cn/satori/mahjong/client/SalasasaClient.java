@@ -208,17 +208,17 @@ final class SalasasaClient {
 
     private boolean remoteLobbyWelcomed;
 
+    boolean needsRemoteLobbyNotice() {
+        return page == Page.ROOMS && online && userId > 0 && !environment().isLocal() && !remoteLobbyWelcomed;
+    }
+
+    void acknowledgeRemoteLobbyNotice() {
+        remoteLobbyWelcomed = true;
+    }
+
     void show(Page next) {
         page = next;
-        var lobby = new SalasasaScreen(this);
-        if (next == Page.ROOMS && online && userId > 0 && !environment().isLocal() && !remoteLobbyWelcomed) {
-            remoteLobbyWelcomed = true;
-            mc.setScreen(new net.minecraft.client.gui.screens.AlertScreen(
-                    () -> mc.setScreen(lobby),
-                    net.minecraft.network.chat.Component.translatable("salasasa.remote_lobby.welcome_title"),
-                    net.minecraft.network.chat.Component.translatable("salasasa.remote_lobby.welcome_text"),
-                    net.minecraft.network.chat.Component.translatable("gui.ok"), false));
-        } else mc.setScreen(lobby);
+        mc.setScreen(new SalasasaScreen(this));
     }
 
     void openLeaveConfirm() {
