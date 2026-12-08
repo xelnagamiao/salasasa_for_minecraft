@@ -11,7 +11,6 @@ Salasasa for Minecraft 是一款在Minecraft上支持多种麻将规则的麻将
 下载地址：
 
 - Salasasa 官网下载页：[https://salasasa.cn/minecraft-download](https://salasasa.cn/minecraft-download)（Minecraft 1.21.1 Fabric 模组，客户端与服务端通用）
-- GitHub Releases：可在仓库 Releases 页面下载最新版 `.jar` 模组文件或 `.mrpack` 整合包
 
 Mod交流（玩家、腐竹、围观者都欢迎！）：
 
