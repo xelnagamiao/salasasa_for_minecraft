@@ -22,6 +22,7 @@ final class RoomChoiceMenu {
     private Button anchor;
     private int highlighted;
     private int boxX, boxY, boxW, boxH;
+    private int firstVisible, visibleRows;
 
     boolean open() { return anchor != null; }
 
@@ -88,22 +89,27 @@ final class RoomChoiceMenu {
         int width = Math.min(screen.width - 6, Math.max(anchor.getWidth(), choices.stream()
                 .mapToInt(c -> font.width(c.label()) + 14).max().orElse(20)));
         int x = Math.clamp(anchor.getX(), 3, screen.width - width - 3);
-        int height = choices.size() * 20;
-        int y = preferUpward ? anchor.getY() - height - 1 : anchor.getBottom() + 1;
-        if (!preferUpward && y + height > screen.height - 2) y = Math.max(2, anchor.getY() - height - 1);
-        if (preferUpward && y < 2) y = Math.min(screen.height - height - 2, anchor.getBottom() + 1);
+        int below = (screen.height - anchor.getBottom() - 3) / 20;
+        int above = (anchor.getY() - 3) / 20;
+        boolean upward = preferUpward ? above >= choices.size() || above >= below
+                : below < choices.size() && above > below;
+        visibleRows = Math.clamp(upward ? above : below, 1, choices.size());
+        int height = visibleRows * 20;
+        int y = Math.clamp(upward ? anchor.getY() - height - 1 : anchor.getBottom() + 1, 2,
+                Math.max(2, screen.height - height - 2));
         boxX = x;
         boxY = y;
         boxW = width;
         boxH = height;
+        firstVisible = Math.clamp(highlighted - visibleRows + 1, 0, choices.size() - visibleRows);
         for (Choice choice : choices) {
             var b = Button.builder(Component.literal(choice.label()), ignored -> select(screen, choice))
                     .bounds(x, y, width, 19)
                     .build();
             if (items.size() == selected) b.setMessage(Component.literal(choice.label()).withColor(0xffb65c));
             items.add(b);
-            y += 20;
         }
+        setPositions();
         focus(screen);
     }
 
@@ -114,16 +120,37 @@ final class RoomChoiceMenu {
         g.pose().translate(0, 0, 200);
         g.fill(boxX - 2, boxY - 2, boxX + boxW + 2, boxY + boxH + 1, 0xf2111d24);
         g.renderOutline(boxX - 2, boxY - 2, boxW + 4, boxH + 3, 0xffd9a75a);
-        for (int i = 0; i < items.size(); i++) {
+        for (int i = firstVisible; i < firstVisible + visibleRows; i++) {
             var item = items.get(i);
             item.setFocused(i == highlighted);
             item.render(g, mx, my, dt);
+        }
+        if (items.size() > visibleRows) {
+            int thumb = Math.max(6, boxH * visibleRows / items.size());
+            int y = boxY + (boxH - thumb) * firstVisible / (items.size() - visibleRows);
+            g.fill(boxX + boxW, y, boxX + boxW + 1, y + thumb, 0xffd9a75a);
         }
         g.pose().popPose();
     }
 
     void focus(SalasasaScreen screen) {
         if (open()) screen.setFocused(items.get(highlighted));
+    }
+
+    private void setPositions() {
+        for (int i = firstVisible; i < firstVisible + visibleRows; i++)
+            items.get(i).setY(boxY + 20 * (i - firstVisible));
+    }
+
+    boolean scroll(SalasasaScreen screen, double delta) {
+        if (!open()) return false;
+        if (delta != 0) {
+            firstVisible = Math.clamp(firstVisible + (delta < 0 ? 1 : -1), 0, items.size() - visibleRows);
+            highlighted = Math.clamp(highlighted, firstVisible, firstVisible + visibleRows - 1);
+            setPositions();
+            focus(screen);
+        }
+        return true;
     }
 
     private void select(SalasasaScreen screen, Choice choice) {
@@ -141,7 +168,7 @@ final class RoomChoiceMenu {
 
     boolean click(SalasasaScreen screen, double mx, double my, int button) {
         if (!open()) return false;
-        for (Button item : List.copyOf(items)) {
+        for (Button item : List.copyOf(items.subList(firstVisible, firstVisible + visibleRows))) {
             if (button == 0 && item.isMouseOver(mx, my))
                 return item.mouseClicked(mx, my, button);
         }
@@ -157,6 +184,9 @@ final class RoomChoiceMenu {
         else if (key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_DOWN || key == GLFW.GLFW_KEY_TAB) {
             int step = key == GLFW.GLFW_KEY_UP || key == GLFW.GLFW_KEY_TAB && (modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1;
             highlighted = Math.floorMod(highlighted + step, items.size());
+            firstVisible = Math.clamp(firstVisible, Math.max(0, highlighted - visibleRows + 1),
+                    Math.min(highlighted, items.size() - visibleRows));
+            setPositions();
             focus(screen);
         }
         return true;

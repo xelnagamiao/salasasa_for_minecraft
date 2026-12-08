@@ -43,6 +43,8 @@ final class LocalTacticalClaims {
     private final Set<TablePlayer> forced = new HashSet<>(), locked = new HashSet<>();
     private final Set<Move> announced = new HashSet<>();
     private Move lead;
+    private TablePlayer jingdiao;
+    private long jingdiaoDeadline;
     private Stage stage;
     private int openingTick;
     private ScheduledFuture<?> callback;
@@ -68,6 +70,8 @@ final class LocalTacticalClaims {
         callback = null;
         stage = null;
         lead = null;
+        jingdiao = null;
+        jingdiaoDeadline = 0;
         opening.clear();
         forced.clear();
         locked.clear();
@@ -91,6 +95,16 @@ final class LocalTacticalClaims {
             if (locked.contains(player)) return true;
             forced.add(player);
             queued.remove(player);
+        } else if (move.action().equals("nc_jingdiao") && (lead == null || !lead.ron())) {
+            game.indicatorFlow.declare(player);
+            jingdiao = player;
+            jingdiaoDeadline = game.now() + TimeUnit.SECONDS.toNanos(graceSeconds());
+            locked.add(player);
+            queued.remove(player);
+            game.claimDelivery.flush();
+            stage = Stage.ANNOUNCED;
+            if (callback != null) callback.cancel(false);
+            schedule(0);
         } else if (move.rank() > 0) queued.put(player, move);
         game.answered(player, message);
         game.deadlines.remove(player);
@@ -168,11 +182,14 @@ final class LocalTacticalClaims {
         Map<TablePlayer, List<String>> out = new LinkedHashMap<>();
         for (var entry : opening.entrySet()) {
             TablePlayer player = entry.getKey();
-            if (player == lead.player || player.name.isEmpty() || forced.contains(player) || locked.contains(player))
+            if (lead != null && player == lead.player || player.name.isEmpty() || forced.contains(player) || locked.contains(player))
                 continue;
             var choices = new ArrayList<String>();
             for (String action : LocalMatch.choices(entry.getValue())) {
-                if (new Move(player, obj("action", action)).rank() > lead.rank())
+                int rank = new Move(player, obj("action", action)).rank();
+                boolean closerEqualClaim = jingdiao != null && lead != null && rank == lead.rank()
+                        && rank == 2 && distance(new Move(player, entry.getValue())) < distance(lead);
+                if ((jingdiao == null || rank >= 2) && (rank > (lead == null ? 0 : lead.rank()) || closerEqualClaim))
                     choices.add(action);
             }
             if (!choices.isEmpty()) {
@@ -276,11 +293,19 @@ final class LocalTacticalClaims {
     }
 
     int graceSeconds() {
-        return Math.max(1, num(game.config, "tactical_grace_seconds", 5));
+        return Math.max(1, num(game.config, "tactical_grace_seconds", game.rule.equals("nanchang") ? 3 : 5));
     }
 
     private void finish() {
         cancelOutstanding();
+        if (jingdiao != null && lead == null) {
+            long remaining = jingdiaoDeadline - game.now();
+            if (remaining > 0) {
+                stage = Stage.RECHECK;
+                schedule(Math.ceilDiv(remaining, TimeUnit.MILLISECONDS.toNanos(1)));
+                return;
+            }
+        }
         stage = null;
         for (var entry : opening.entrySet()) {
             TablePlayer p = entry.getKey();

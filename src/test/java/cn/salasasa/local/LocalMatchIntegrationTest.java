@@ -31,7 +31,14 @@ class LocalMatchIntegrationTest {
                 "sichuan",
                 "sichuan_doubles",
                 "sichuan_xueliu_exchange",
-                "sichuan_exchange"
+                "sichuan_exchange",
+                "classical",
+                "zhongyong",
+                "hongzhong",
+                "shanghai",
+                "beijing",
+                "nanchang",
+                "wuhan"
             })
     void mixedSeatsFinishWithoutExternalServices(String preset) throws Exception {
         var inbox = new LinkedBlockingQueue<JsonObject>();
@@ -142,7 +149,7 @@ class LocalMatchIntegrationTest {
                         || LocalMatch.choices(ask).isEmpty()) continue;
                 var options = LocalMatch.choices(ask);
                 String channel = RuleCatalog.requirePreset(preset).channel();
-                String prefix = "gamestate/" + (channel.equals("riichi") ? "riichi" : "GB") + "/";
+                String prefix = "gamestate/" + RuleCatalog.actionChannel(channel) + "/";
                 if (seatCount == 3) assertTrue(options.stream().noneMatch(option -> option.startsWith("chi_")));
                 var reply =
                         obj(
@@ -171,7 +178,7 @@ class LocalMatchIntegrationTest {
                     reply.addProperty(
                             "targetTile",
                             hands.stream()
-                                    .filter(t -> t >= 51 && t <= 58)
+                                    .filter(t -> preset.equals("shanghai") ? ShanghaiScoring.flower(t) : t >= 51 && t <= 58)
                                     .findFirst()
                                     .orElseThrow());
                 } else if (options.contains("nuki")) {
@@ -188,7 +195,11 @@ class LocalMatchIntegrationTest {
                     reply.addProperty("type", prefix + "cut_tile");
                     reply.addProperty("TileId", hands.get(index));
                     reply.addProperty("cutIndex", index);
-                } else reply.addProperty("action", options.contains("pass") ? "pass" : "ready");
+                } else if (options.contains("pass")) reply.addProperty("action", "pass");
+                else if (options.contains("nc_draw")) reply.addProperty("action", "nc_draw");
+                else if (options.stream().anyMatch(a -> a.startsWith("hu_")))
+                    reply.addProperty("action", options.stream().filter(a -> a.startsWith("hu_")).findFirst().orElseThrow());
+                else reply.addProperty("action", "ready");
                 host.action(human, reply);
             }
         }

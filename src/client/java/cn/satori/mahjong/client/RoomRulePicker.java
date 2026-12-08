@@ -14,7 +14,7 @@ import net.minecraft.network.chat.Component;
 
 /** The rule family and variant identify the game. Presets configure that game. */
 final class RoomRulePicker {
-    private static final List<String> FAMILIES = List.of("guobiao", "riichi", "sichuan", "qingque", "hongque");
+    private static final List<String> BUILTIN_FAMILIES = List.of("guobiao", "riichi", "sichuan", "qingque", "hongque");
     private static final List<String> GB = List.of("beginner", "intermediate", "advanced", "mcrpl");
     private static final List<String> YONMA = List.of("majsoul", "tenhou", "mleague");
     private static final List<String> SANMA = List.of("riichi_sanma", "sanma_tenhou");
@@ -30,15 +30,22 @@ final class RoomRulePicker {
     void populate(SalasasaScreen screen, Font font, int x, int y, int width) {
         this.x = x;
         top = y;
-        int family = FAMILIES.indexOf(RuleCatalog.requirePreset(screen.c.preset).roomRule());
+        var groups = new ArrayList<>(List.of(GB, YONMA, SICHUAN, List.of("qingque"), List.of("hongque")));
+        var familyIds = new ArrayList<>(BUILTIN_FAMILIES);
+        for (var spec : RuleCatalog.all()) {
+            if (BUILTIN_FAMILIES.contains(spec.roomRule())) continue;
+            if (!(screen.c.online ? RuleCatalog.supportsOnlinePreset(spec) : spec.hasLocalEngine())) continue;
+            familyIds.add(spec.roomRule());
+            groups.add(List.of(spec.preset()));
+        }
+        int family = familyIds.indexOf(RuleCatalog.requirePreset(screen.c.preset).roomRule());
         if (family < 0) family = 0;
         boolean sanma = RuleCatalog.seatCountForPreset(screen.c.preset) == 3;
-        var groups = List.of(GB, YONMA, SICHUAN, List.of("qingque"), List.of("hongque"));
         var group = groups.get(family);
         var families = new ArrayList<RoomChoiceMenu.Choice>();
         for (int i = 0; i < groups.size(); i++) {
             String next = groups.get(i).getFirst();
-            families.add(new RoomChoiceMenu.Choice(familyLabel(i), () -> {
+            families.add(new RoomChoiceMenu.Choice(familyLabel(familyIds.get(i)), () -> {
                 if (!group.contains(next)) screen.applyRulePreset(next, false);
             }));
         }
@@ -56,8 +63,8 @@ final class RoomRulePicker {
         int subDropW = dropTotal - famDropW;
 
         int famDropX = x + famLabelW;
-        screen.choices.button(screen, families.get(family).label(), family >= 3 ? familyLabel(family)
-                        : tr("salasasa.form.short_" + FAMILIES.get(family)),
+        screen.choices.button(screen, families.get(family).label(), family >= 3 ? families.get(family).label()
+                        : tr("salasasa.form.short_" + familyIds.get(family)),
                 famDropX, y, famDropW, families, family);
 
         subLabelX = famDropX + famDropW + gap;
@@ -132,9 +139,8 @@ final class RoomRulePicker {
         return tr("salasasa.form." + (sanma ? (index == 0 ? "majsoul" : "tenhou") : preset));
     }
 
-    private static String familyLabel(int family) {
-        String name = FAMILIES.get(family);
-        return tr((family >= 3 ? "salasasa.ranked." : "salasasa.rule.") + name);
+    private static String familyLabel(String name) {
+        return tr((name.equals("qingque") || name.equals("hongque") ? "salasasa.ranked." : "salasasa.rule.") + name);
     }
 
     void updateTierColors(JsonObject settings) {

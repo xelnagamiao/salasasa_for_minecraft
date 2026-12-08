@@ -73,6 +73,76 @@ class LocalTacticalClaimsTest {
         table.seats.get(seat).hand.addAll(List.of(tiles));
     }
 
+    @Test
+    void nanchangPublishesDeclarationButWithholdsTheNextDrawThroughItsResponseWindow() throws Exception {
+        setup("nanchang", -1, true);
+        int jing = table.indicatorFlow.special();
+        var declared = table.seats.get(1);
+        for (int face : List.of(11, 21, 31, 41, 42, 43).stream()
+                .filter(t -> !table.indicatorFlow.isJing(t)).limit(4).toList())
+            hand(1, face, face, face);
+        hand(1, jing);
+        assertTrue(table.indicatorFlow.canDeclare(declared));
+        table.window(LocalMatch.Phase.CLAIM);
+        table.source = 0;
+        table.lastTile = 19;
+        table.ask(declared, List.of("nc_jingdiao", "pass"), obj("cut_tile", 19));
+        table.tacticalClaims.open();
+        int before = table.wall.remaining();
+        table.tacticalClaims.receive(declared, obj("action", "nc_jingdiao"));
+        assertTrue(table.indicatorFlow.locked(declared));
+        assertFalse(table.indicatorFlow.info(table.seats.get(0)).has("self_reserved_jing"));
+        assertEquals(jing, num(table.indicatorFlow.info(declared), "self_reserved_jing", -1));
+        loop.advance(loop.now + TimeUnit.MILLISECONDS.toNanos(2999));
+        assertEquals(before, table.wall.remaining(), "No replacement or draw can be sent during the declaration hold");
+        loop.advance(loop.now + TimeUnit.MILLISECONDS.toNanos(1));
+        assertEquals(before - 1, table.wall.remaining());
+        assertTrue(declared.drawn);
+        assertTrue(LocalMatch.choices(table.asks.get(declared)).contains("hu_self"));
+    }
+
+    // Salasasa 09fec452, game_wuhan/test_claim_clock.py.
+    @Test
+    void wuhanPungClosesTheLowerChowWindowBeforeTheOtherPlayerAnswers() throws Exception {
+        setup("wuhan", -1, false);
+        var chow = table.seats.get(1);
+        var pung = table.seats.get(2);
+        prepareWuhanClaim(chow, pung, "chi_right");
+        table.wuhanFlow.receiveClaim(pung, obj("action", "peng"));
+        assertEquals(2, table.turn);
+        assertEquals(1, pung.melds.size());
+        assertTrue(chow.melds.isEmpty());
+        assertFalse(table.asks.containsKey(chow));
+    }
+
+    @Test
+    void wuhanAllowsAClaimToBeWithdrawnWhileAWinningResponseCanStillChangeTheResult() throws Exception {
+        setup("wuhan", -1, false);
+        var potentialWinner = table.seats.get(1);
+        var pung = table.seats.get(2);
+        prepareWuhanClaim(potentialWinner, pung, "hu_first");
+        table.wuhanFlow.receiveClaim(pung, obj("action", "peng"));
+        assertTrue(table.asks.containsKey(pung));
+        table.wuhanFlow.receiveClaim(pung, obj("action", "pass"));
+        table.wuhanFlow.receiveClaim(potentialWinner, obj("action", "pass"));
+        assertEquals(1, table.turn);
+        assertTrue(potentialWinner.drawn);
+        assertTrue(pung.melds.isEmpty());
+    }
+
+    private void prepareWuhanClaim(TablePlayer first, TablePlayer second, String firstAction) {
+        table.source = table.turn = 0;
+        table.lastTile = 11;
+        table.seats.getFirst().river.add(11);
+        table.seats.getFirst().sideways.add(false);
+        hand(1, 12, 13, 16);
+        hand(2, 11, 11, 24);
+        table.window(LocalMatch.Phase.CLAIM);
+        table.wuhanFlow.openClaims();
+        table.ask(first, List.of(firstAction, "pass"), obj("cut_tile", 11));
+        table.ask(second, List.of("peng", "pass"), obj("cut_tile", 11));
+    }
+
     private void waiting(int seat) {
         hand(seat, 11, 11, 12, 12, 13, 13, 14, 14, 16, 16, 17, 17, 15);
     }

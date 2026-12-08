@@ -8,6 +8,24 @@ import org.junit.jupiter.api.Test;
 
 class RecordedTableTest {
   @Test
+  void wuhanRecordUsesTheSameWallCountThroughTheIndicatorKongAndSeaBottom() {
+    var data = JsonParser.parseString("""
+        {"game_title":{"rule":"wuhan","sub_rule":"wuhan/mil2025"},"game_round":{"round_index_0":{
+          "p0_tiles":[11],"p1_tiles":[],"p2_tiles":[],"p3_tiles":[],
+          "tiles_list":[12,13,14,15,16,17,18,19,21,22,23,24,25,26,27,28],
+          "wuhan_info":{"skins":[45],"sea":false},"action_ticks":[["wuhan","indicator",12],
+          ["wuhan","state",{"indicator":12,"joker":13,"skins":[11,12,45],"sea":false}],
+          ["gd",27],["wuhan","sea",14],["d",13],["d",14],["d",15],["d",16]]}}}
+        """).getAsJsonObject();
+    var record = new RecordedTable("wuhan", data);
+    int[] remaining = {6, 5, 5, 5, 4, 3, 2, 1, 0};
+    for (int i = 0; i < remaining.length; i++)
+      assertEquals(remaining[i], record.frame(0, i, 0).getAsJsonObject("game_info").get("tile_count").getAsInt());
+    var mid = record.frame(0, 2, 0).getAsJsonObject("game_info").getAsJsonObject("wuhan_info");
+    assertEquals(List.of(13), RegionalGamePackets.jokerFaces("wuhan", mid));
+  }
+
+  @Test
   void hongqueReplayAnnouncesUnexecutedClaimsWithoutChangingTheTable() {
     var data = JsonParser.parseString("""
         {"game_title":{"rule":"hongque","sub_rule":"hongque/v1.6"},"game_round":{"round_index_0":{

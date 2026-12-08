@@ -94,18 +94,15 @@ final class TableCenterRenderer {
         pose.pushPose();
         pose.mulPose(Axis.YP.rotationDegrees(center.displaySeat(center.viewer()) * 90));
         boolean guobiao = center.ruleMode().equals("guobiao");
+        String hand = switch (center.ruleMode()) {
+            case "sichuan", "nanchang", "wuhan" -> tr("salasasa.center.hand", center.matchRound());
+            case "hongzhong", "shanghai" -> tr("salasasa.center.numbered_round", center.matchRound());
+            case "guobiao" -> tr("salasasa.center.wind_hand", wind(center.roundWind()),
+                    wind(Math.floorMod(center.round() - 1, 4)));
+            default -> tr("salasasa.center.riichi_hand", wind(center.roundWind()), center.round());
+        };
         text(
-                center.ruleMode().equals("sichuan")
-                        ? tr("salasasa.center.hand", center.matchRound())
-                        : guobiao
-                                ? tr(
-                                        "salasasa.center.wind_hand",
-                                        wind(center.roundWind()),
-                                        wind(Math.floorMod(center.round() - 1, 4)))
-                                : tr(
-                                        "salasasa.center.riichi_hand",
-                                        wind(center.roundWind()),
-                                        center.round()),
+                hand,
                 0,
                 -40,
                 guobiao ? 48 : 52,

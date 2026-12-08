@@ -91,7 +91,28 @@ final class FanValueLookup {
     static FanEntry format(String channel, String rawName) {
         if (rawName == null || rawName.isBlank()) return new FanEntry("", "");
         String trimmed = rawName.trim();
+        var parts = trimmed.split("\\|", 4);
+        if (parts.length == 4 && (parts[0].equals("BJ") || parts[0].equals("NC")))
+            return new FanEntry(parts[3], parts[1] + parts[2]);
         if (channel.equals("qingque")) return new FanEntry(trimmed, cn.salasasa.platform.PlatformText.tr("salasasa.qingque.calculated"));
+        if (channel.equals("classical")) return classical(trimmed);
+        if (channel.equals("hongzhong")) return new FanEntry(trimmed, switch (trimmed) {
+            case "平和" -> "0番";
+            case "无红中", "大对子", "一条龙", "杠上花" -> "1番";
+            case "七对子", "清一色" -> "2番";
+            case "龙七对" -> "3番";
+            default -> "";
+        });
+        if (channel.equals("shanghai")) return new FanEntry(trimmed, switch (trimmed) {
+            case "门清", "大吊车", "混一色", "碰碰和", "杠开", "抢杠" -> "1番";
+            case "清一色" -> "2番";
+            default -> "";
+        });
+        if (channel.equals("wuhan")) return new FanEntry(trimmed, switch (trimmed) {
+            case "硬和" -> "1番";
+            case "风一色" -> "金顶";
+            default -> "3番 / +1番";
+        });
         int mult = 1;
         String baseName = trimmed;
 
@@ -131,6 +152,42 @@ final class FanValueLookup {
             return new FanEntry(displayName, total >= 26 ? "双倍役满" : "役满");
         }
         return new FanEntry(displayName, total + "番");
+    }
+
+    static FanEntry classicalFu(String label) {
+        String[] parts = label.split("\\*", 2);
+        int multiplier = 1;
+        if (parts.length == 2) {
+            try {
+                multiplier = Integer.parseInt(parts[1].strip());
+            } catch (NumberFormatException ignored) {
+                return new FanEntry(label, "");
+            }
+        }
+        String base = parts[0];
+        int unit = switch (base) {
+            case "和牌" -> 10;
+            case "自摸", "边嵌吊", "刻子", "番牌对" -> 2;
+            case "暗刻", "幺九刻" -> 4;
+            case "明杠", "幺九暗刻", "番牌刻" -> 8;
+            case "暗杠", "幺九明杠", "番牌暗刻" -> 16;
+            case "幺九暗杠", "番牌明杠" -> 32;
+            case "番牌暗杠" -> 64;
+            default -> 0;
+        };
+        String title = base.equals("刻子") ? "数牌刻" + (multiplier > 1 ? "*" + multiplier : "") : label;
+        return new FanEntry(title, unit == 0 ? "" : cn.salasasa.platform.PlatformText.tr("salasasa.regional.fu", unit * multiplier));
+    }
+
+    private static FanEntry classical(String name) {
+        String value = switch (name) {
+            case "混一色", "鸾凤和鸣", "岭上开花", "海底捞月", "金鸡夺食" -> "1翻";
+            case "小三元" -> "2翻";
+            case "清一色", "字一色" -> "3翻";
+            case "大三元", "大四喜", "小四喜", "天和", "地和", "九莲宝灯", "国士无双" -> "满贯";
+            default -> "";
+        };
+        return new FanEntry(name, value);
     }
 
     private static String normalizeName(String channel, String name) {

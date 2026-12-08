@@ -156,8 +156,38 @@ public final class LobbyRules {
             case "qingque" -> createQingque("Minecraft");
             case "hongque" -> createHongque("Minecraft");
             case "riichi" -> createRiichi("Minecraft", preset.equals("riichi_sanma") ? "sanma_majsoul" : preset);
-            default -> throw new IllegalArgumentException("未知规则预设：" + preset);
+            default -> createRegional("Minecraft", spec);
         };
+    }
+
+    private static JsonObject createRegional(String name, RuleCatalog.Spec spec) {
+        var room = common(spec.createType(), name);
+        String rule = spec.roomRule();
+        room.addProperty("rule", rule);
+        room.addProperty("sub_rule", spec.subRule());
+        room.addProperty("gameround", 4);
+        room.addProperty("roundTimerValue", 20);
+        room.addProperty("stepTimerValue", 5);
+        room.addProperty("tips", true);
+        switch (rule) {
+            case "zhongyong" -> {
+                room.addProperty("tactical_call", false);
+                room.addProperty("claim_protection", true);
+            }
+            case "nanchang" -> {
+                room.addProperty("tactical_call", true);
+                var detail = new JsonObject();
+                detail.addProperty("rule_version", "mil-nanchang-2026");
+                room.add("detailed_config", detail);
+            }
+            case "wuhan" -> {
+                var detail = new JsonObject();
+                detail.addProperty("rule_version", "mil2025");
+                room.add("detailed_config", detail);
+            }
+            default -> { /* The corresponding server validators fill the fixed profile. */ }
+        }
+        return room;
     }
 
     /** Resolve the physical table's saved settings against the same presets used in the lobby. */

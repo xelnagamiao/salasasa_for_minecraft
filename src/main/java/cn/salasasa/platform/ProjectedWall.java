@@ -11,7 +11,8 @@ public final class ProjectedWall {
 
         public static Replacement forRule(String roomRule, int players) {
             return switch (roomRule) {
-                case "GB", "guobiao", "qingque", "hongque" -> PAIRED_TAIL;
+                case "GB", "guobiao", "qingque", "hongque", "classical", "zhongyong",
+                        "hongzhong", "nanchang", "beijing", "shanghai", "wuhan" -> PAIRED_TAIL;
                 case "riichi" -> players == 3 ? SANMA_RINSHAN : RINSHAN;
                 case "sichuan" -> FRONT;
                 default -> throw new IllegalArgumentException("Unsupported wall rule " + roomRule);
@@ -26,6 +27,13 @@ public final class ProjectedWall {
                 case FRONT -> 0;
             };
         }
+    }
+
+    public static int reservedTiles(String rule) {
+        return switch (rule) {
+            case "riichi", "classical", "zhongyong" -> 14;
+            default -> 0;
+        };
     }
 
     private final List<Integer> slots = new ArrayList<>(136);

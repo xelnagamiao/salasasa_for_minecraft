@@ -1,5 +1,6 @@
 package cn.salasasa.local;
 
+import cn.salasasa.local.ScoringMeld.Kind;
 import cn.salasasa.local.shape.HandShape;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -40,12 +41,6 @@ final class QingqueScoring {
         TWO_SHORT_STRAIGHTS
     }
 
-    enum Kind { SEQUENCE, TRIPLET, KONG }
-    record Meld(int tile, Kind kind, boolean concealed) {
-        int suit() { return tile / 10; }
-        int rank() { return rankOf(tile); }
-    }
-
     private static final Map<String, Double> CACHE = loadCache();
     private static final JsonObject DISPLAY = loadResource("qingque-fan-display.json");
 
@@ -53,11 +48,11 @@ final class QingqueScoring {
 
     record Evaluation(double fan, List<String> names) {}
 
-    static double fan(List<Integer> rest, List<Meld> declared, int winningTile, int seatWind, boolean selfDraw) {
+    static double fan(List<Integer> rest, List<ScoringMeld> declared, int winningTile, int seatWind, boolean selfDraw) {
         return evaluate(rest, declared, winningTile, seatWind, selfDraw, EnumSet.noneOf(Fan.class)).fan();
     }
 
-    static JsonObject score(JsonObject context, List<Meld> declared) {
+    static JsonObject score(JsonObject context, List<ScoringMeld> declared) {
         if (declared == null) return Wire.obj("win", false, "legal", false, "fan", 0, "names", List.of());
         boolean selfDraw = Wire.flag(context, "self", false);
         var occasion = EnumSet.noneOf(Fan.class);
@@ -72,7 +67,7 @@ final class QingqueScoring {
                 "base", (int) Math.rint(result.fan() * result.fan()), "names", result.names());
     }
 
-    private static Evaluation evaluate(List<Integer> rest, List<Meld> declared, int winningTile,
+    private static Evaluation evaluate(List<Integer> rest, List<ScoringMeld> declared, int winningTile,
             int seatWind, boolean selfDraw, EnumSet<Fan> occasion) {
         var closed = new ArrayList<>(rest);
         closed.add(winningTile);
@@ -92,11 +87,11 @@ final class QingqueScoring {
         if (declared.isEmpty() && HandShape.sevenPairs(counts, true)) best = hand.evaluate(List.of(), 0, true);
         for (var division : HandShape.divisions(counts, declared.size(), true)) {
             var groups = new ArrayList<>(declared);
-            var concealed = new ArrayList<Meld>();
+            var concealed = new ArrayList<ScoringMeld>();
             for (var group : division.groups()) {
                 int tile = group.tile();
-                if (group.sequence()) concealed.add(new Meld(tile + 1, Kind.SEQUENCE, false));
-                else concealed.add(new Meld(tile, Kind.TRIPLET,
+                if (group.sequence()) concealed.add(new ScoringMeld(tile + 1, Kind.SEQUENCE, false));
+                else concealed.add(new ScoringMeld(tile, Kind.TRIPLET,
                         selfDraw || tile != winningTile || counts[HandShape.index(tile)] == 4));
             }
             concealed.sort(java.util.Comparator.comparingInt(
@@ -166,7 +161,7 @@ final class QingqueScoring {
         }
     }
 
-    private record Hand(int[] counts, int winning, int wind, List<Meld> declared) {
+    private record Hand(int[] counts, int winning, int wind, List<ScoringMeld> declared) {
         int count(int tile) {
             int index = HandShape.index(tile);
             return index >= 0 ? counts[index] : 0;
@@ -182,10 +177,10 @@ final class QingqueScoring {
             return fans;
         }
 
-        Fans evaluate(List<Meld> groups, int pair, boolean sevenPairs) {
+        Fans evaluate(List<ScoringMeld> groups, int pair, boolean sevenPairs) {
             var fans = new Fans();
             fans.set(Fan.SEVEN_PAIRS, sevenPairs);
-            fans.set(Fan.CONCEALED_HAND, declared.stream().allMatch(Meld::concealed));
+            fans.set(Fan.CONCEALED_HAND, declared.stream().allMatch(ScoringMeld::concealed));
             int kongs = 0, concealedKongs = 0, concealedTriplets = 0, sequences = 0;
             for (var meld : groups) {
                 switch (meld.kind()) {
@@ -275,7 +270,7 @@ final class QingqueScoring {
             fans.set(Fan.FAN_TILE_1P, groups >= 1);
         }
 
-        private void numberFans(Fans fans, List<Meld> groups, int pair, boolean sevenPairs, int kongs) {
+        private void numberFans(Fans fans, List<ScoringMeld> groups, int pair, boolean sevenPairs, int kongs) {
             int ranks = 0;
             int[] suits = new int[5];
             int winds = 0, dragons = 0;
@@ -333,7 +328,7 @@ final class QingqueScoring {
             return true;
         }
 
-        private boolean connected(List<Meld> groups, int pair, boolean sevenPairs) {
+        private boolean connected(List<ScoringMeld> groups, int pair, boolean sevenPairs) {
             int[] ranks = new int[10];
             if (sevenPairs) {
                 for (int rank = 1; rank <= 9; rank++)
@@ -360,7 +355,7 @@ final class QingqueScoring {
             return used == last - first + 1;
         }
 
-        private boolean reflected(List<Meld> groups, boolean sevenPairs, int axis, int fixedSuit) {
+        private boolean reflected(List<ScoringMeld> groups, boolean sevenPairs, int axis, int fixedSuit) {
             if (sevenPairs) {
                 for (int i = 0; i < 27; i++) {
                     if (counts[i] == 0) continue;
@@ -412,7 +407,7 @@ final class QingqueScoring {
         }
     }
 
-    private static void meldFans(Fans fans, List<Meld> groups) {
+    private static void meldFans(Fans fans, List<ScoringMeld> groups) {
         int[] sequenceRanks = new int[4], tripletRanks = new int[4];
         int equivalent = 0, mixedTripletPairs = 0, meldSuits = 0;
         for (int i = 0; i < groups.size(); i++) {
@@ -451,7 +446,7 @@ final class QingqueScoring {
                         && a.suit() == b.suit() && Math.abs(a.rank() - b.rank()) == 3, false));
     }
 
-    private static boolean groupPairs(List<Meld> groups, java.util.function.BiPredicate<Meld, Meld> matches,
+    private static boolean groupPairs(List<ScoringMeld> groups, java.util.function.BiPredicate<ScoringMeld, ScoringMeld> matches,
                                       boolean selfMatch) {
         boolean[] used = new boolean[groups.size()];
         for (int i = 0; i < groups.size(); i++) {
@@ -468,7 +463,7 @@ final class QingqueScoring {
         return groups.size() == 4;
     }
 
-    private static boolean sameType(Meld a, Meld b) {
+    private static boolean sameType(ScoringMeld a, ScoringMeld b) {
         return (a.kind() == Kind.SEQUENCE) == (b.kind() == Kind.SEQUENCE);
     }
 

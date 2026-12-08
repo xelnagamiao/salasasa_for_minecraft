@@ -54,6 +54,10 @@ final class RoundResultPanel {
     final boolean isWin;
     private Map<Integer, List<Integer>> waits = Map.of();
     private List<RevealedKongs> revealedKongs = List.of();
+    private List<Integer> birds = List.of();
+    private int birdHits;
+    private record FuTotal(String player, int total, List<String> names) {}
+    private List<FuTotal> fuTotals = List.of();
     private boolean draw, penalty, staged, finalStep;
     private boolean refund;
     private int focus = -1;
@@ -86,6 +90,10 @@ final class RoundResultPanel {
         winGong = false;
         createdAt = System.nanoTime() - delay() - POPUP_DURATION_NS - drawHold()
                 - (fans.size() + 2L) * FAN_STEP_NS;
+    }
+
+    void deferForTable(long additionalDelay) {
+        createdAt += additionalDelay;
     }
 
     private long delay() {
@@ -173,6 +181,10 @@ final class RoundResultPanel {
 
         String channel = sichuan ? "sichuan" : board.resultChannel();
         List<FanValueLookup.FanEntry> fans = new ArrayList<>();
+        var classicalFu = cn.salasasa.platform.HongqueWire.object(j, "classical_fu_types");
+        if (channel.equals("classical") && hasWinner && classicalFu != null)
+            for (String label : PlayBoard.strings(classicalFu, Integer.toString(winner)))
+                fans.add(FanValueLookup.classicalFu(label));
         for (String f : PlayBoard.strings(j, "hu_fan")) {
             fans.add(FanValueLookup.format(channel, board.handPattern(f)));
         }
@@ -195,7 +207,15 @@ final class RoundResultPanel {
                 summary += "  " + PlayBoard.number(j, "hu_score", 0) + net.minecraft.client.resources.language.I18n.get("salasasa.ui.points_unit");
             }
         } else if (j.has("hu_score") && hasWinner) {
-            summary = tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
+            int score = PlayBoard.number(j, "hu_score", 0);
+            summary = switch (channel) {
+                case "classical" -> tr("salasasa.regional.fu", score);
+                case "hongzhong" -> tr("salasasa.regional.hongzhong_score", score, 1 << Math.clamp(score, 0, 4));
+                case "beijing", "shanghai" -> tr("salasasa.regional.base_points", score);
+                case "nanchang", "zhongyong" -> tr("salasasa.regional.win_points", score);
+                case "wuhan" -> tr("salasasa.regional.wuhan_minimum", score);
+                default -> tr("salasasa.score.guobiao", PlayBoard.text(j, "hu_score"));
+            };
             if (channel.equals("qingque")) {
                 var scoreChanges = j.getAsJsonObject("score_changes");
                 if (scoreChanges != null) {
@@ -289,6 +309,21 @@ final class RoundResultPanel {
 
         var panel = new RoundResultPanel(heading, summary, channel, board.viewer, hand, melds, winTile, flowers,
                 List.copyOf(dora), List.copyOf(uraDora), fans, seatScores, hasWinner && !check);
+        var totals = cn.salasasa.platform.HongqueWire.object(j, "classical_fu");
+        if (channel.equals("classical") && totals != null) {
+            var rows = new ArrayList<FuTotal>();
+            for (var seat : seatScores) {
+                String key = Integer.toString(seat.seat());
+                var names = classicalFu == null ? List.<String>of() : PlayBoard.strings(classicalFu, key);
+                if (totals.has(key)) rows.add(new FuTotal(seat.name(), PlayBoard.number(totals, key, 0), names));
+            }
+            panel.fuTotals = List.copyOf(rows);
+        }
+        var hongzhong = cn.salasasa.platform.HongqueWire.object(j, "hongzhong_info");
+        if (hongzhong != null) {
+            panel.birds = PlayBoard.ints(hongzhong, "bird_tiles");
+            panel.birdHits = PlayBoard.number(hongzhong, "bird_hits", 0);
+        }
         double score = j.has("hu_score") && !j.get("hu_score").isJsonNull() ? j.get("hu_score").getAsDouble() : 0;
         panel.winGong = panel.isWin && switch (channel) {
             case "hongque" -> score >= 30;
@@ -369,7 +404,8 @@ final class RoundResultPanel {
     private int settlementDetailsHeight() {
         // The section starts 2 px above y and leaves 4 px before the following content.
         int fanHeight = fans.isEmpty() ? 0 : fanBackgroundHeight(Math.min(FANS_PER_PAGE, fans.size())) + 2;
-        int sideHeight = showIndicators() ? 47 : kongCheckHeight();
+        int sideHeight = !fuTotals.isEmpty() ? 18 + 22 * fuTotals.size()
+                : showIndicators() || !birds.isEmpty() ? 47 : kongCheckHeight();
         return Math.max(fanHeight, sideHeight);
     }
 
@@ -612,7 +648,7 @@ final class RoundResultPanel {
                 }
             }
         }
-        if (indicators || !revealedKongs.isEmpty()) {
+        if (indicators || !birds.isEmpty() || !revealedKongs.isEmpty() || !fuTotals.isEmpty()) {
             g.fill(sideX, y - 2, right, y + height - 4, 0xff1e3444);
             if (indicators) {
                 int groupWidth = (sideWidth - 13) / 2;
@@ -620,9 +656,32 @@ final class RoundResultPanel {
                 renderIndicators(g, font, dora, tr("salasasa.ui.dora_prefix"), 0xffb8d4dc, x, y + 4, groupWidth);
                 renderIndicators(g, font, uraDora, tr("salasasa.ui.ura_dora_prefix"), 0xffd7b8ff,
                         x + groupWidth + 3, y + 4, groupWidth);
+            } else if (!birds.isEmpty()) {
+                g.drawString(font, fitText(font, tr("salasasa.regional.birds", birdHits), sideWidth - 10),
+                        sideX + 5, y + 4, 0xffeed5a1, false);
+                for (int i = 0; i < birds.size(); i++)
+                    GuiTile.draw(g, PlayBoard.face(birds.get(i)), sideX + 5 + i * 16, y + 19, 14, 19);
+            } else if (!fuTotals.isEmpty()) {
+                renderFuTotals(g, font, sideX + 5, right - 5, y + 3, sincePopup);
             } else {
                 renderRevealedKongs(g, font, sideX + 5, right - 5, y + 4);
             }
+        }
+    }
+
+    private void renderFuTotals(GuiGraphics g, Font font, int left, int right, int y, long elapsed) {
+        g.drawString(font, tr("salasasa.regional.shuhewei"), left, y, 0xffeed5a1, false);
+        int row = y + 13;
+        for (int i = 0; i < fuTotals.size(); i++) {
+            if (elapsed < (i + 1L) * FAN_STEP_NS) break;
+            var entry = fuTotals.get(i);
+            String total = tr("salasasa.regional.fu", entry.total());
+            int width = font.width(total);
+            g.drawString(font, fitText(font, entry.player(), right - left - width - 4), left, row, 0xfff3eee4, false);
+            g.drawString(font, total, right - width, row, 0xffffc468, false);
+            if (!entry.names().isEmpty())
+                g.drawString(font, fitText(font, String.join(" · ", entry.names()), right - left), left, row + 9, 0xffafc5d3, false);
+            row += 22;
         }
     }
 

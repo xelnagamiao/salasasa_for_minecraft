@@ -3,7 +3,6 @@ package cn.salasasa.platform;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 /** Messages accepted by the game WebSocket. Passwords are transient form inputs. */
@@ -187,10 +186,7 @@ public final class SalasasaProtocol {
     }
 
     private static JsonObject game(String channel, String event, String id, Integer actionTick) {
-        // Salasasa uses its common GB action endpoint for Sichuan input, and Sichuan for broadcasts.
-        if ("sichuan".equals(channel)) channel = "GB";
-        if (!Set.of("GB", "riichi").contains(channel)) throw new IllegalArgumentException("未知操作通道");
-        JsonObject j = message("gamestate/" + channel + "/" + event);
+        JsonObject j = message("gamestate/" + RuleCatalog.actionChannel(channel) + "/" + event);
         j.addProperty("gamestate_id", id);
         if (actionTick != null) j.addProperty("action_tick", actionTick);
         return j;

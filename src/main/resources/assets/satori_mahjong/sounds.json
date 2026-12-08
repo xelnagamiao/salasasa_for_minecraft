@@ -79,6 +79,14 @@
     "subtitle": "salasasa.sanma.nuki",
     "sounds": [{"name": "satori_mahjong:calls/nuki", "preload": true}]
   },
+  "call.tianting": {
+    "subtitle": "salasasa.regional.beijing_ready",
+    "sounds": [{"name": "satori_mahjong:calls/tianting", "preload": true}]
+  },
+  "call.ting": {
+    "subtitle": "salasasa.regional.shanghai_ready",
+    "sounds": [{"name": "satori_mahjong:calls/ting", "preload": true}]
+  },
   "call.hu": {
     "subtitle": "satori.call.hu",
     "sounds": [

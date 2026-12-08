@@ -18,7 +18,30 @@ final class LocalScoring {
             case "riichi" -> Riichi.score(context);
             case "sichuan" -> Sichuan.score(context);
             case "qingque" -> QingqueScoring.score(context,
-                    qingqueMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
+                    scoringMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
+            case "classical" -> ClassicalScoring.score(context,
+                    scoringMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
+            case "zhongyong" -> {
+                var exposed = new ArrayList<Integer>();
+                yield ZhongyongScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed), exposed);
+            }
+            case "hongzhong" -> {
+                var exposed = new ArrayList<Integer>();
+                yield HongzhongScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed), exposed);
+            }
+            case "shanghai" -> {
+                var exposed = new ArrayList<Integer>();
+                yield ShanghaiScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed), exposed);
+            }
+            case "nanchang" -> {
+                var exposed = new ArrayList<Integer>();
+                yield NanchangScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed, true), exposed);
+            }
+            case "beijing" -> {
+                var exposed = new ArrayList<Integer>();
+                yield BeijingScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), exposed), exposed);
+            }
+            case "wuhan" -> WuhanScoring.score(context, scoringMelds(context.getAsJsonArray("melds"), new ArrayList<>()));
             default -> throw new IllegalArgumentException("Unknown rule " + rule);
         };
     }
@@ -40,6 +63,7 @@ final class LocalScoring {
             var rows = new JsonArray();
             var context = request.deepCopy();
             context.add("hand", obj("v", rest).get("v"));
+            if (rule.equals("shanghai")) context.addProperty("preview", true);
             for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
                 for (int n = 1; n <= (suit == 4 ? 7 : 9); n++) {
                     if (sanma && suit == 1 && n > 1 && n < 9) continue;
@@ -57,11 +81,11 @@ final class LocalScoring {
                     context.addProperty("winning", tile);
                     context.addProperty("self", false);
                     var ron = score(rule, context);
-                    if (!flag(ron, "win", false)) continue;
+                    context.addProperty("self", true);
+                    var tsumo = score(rule, context);
+                    if (!flag(ron, "win", false) && !flag(tsumo, "win", false)) continue;
                     var row = obj("tile", tile);
                     if (flag(request, "fan", false)) {
-                        context.addProperty("self", true);
-                        var tsumo = score(rule, context);
                         int a = flag(ron, "legal", false) ? num(ron, "fan", 0) : 0,
                                 b = flag(tsumo, "legal", false) ? num(tsumo, "fan", 0) : 0;
                         row.addProperty("ron", a);
@@ -100,8 +124,12 @@ final class LocalScoring {
         return result;
     }
 
-    private static List<QingqueScoring.Meld> qingqueMelds(JsonArray melds, List<Integer> declaredTiles) {
-        var declared = new ArrayList<QingqueScoring.Meld>();
+    static List<ScoringMeld> scoringMelds(JsonArray melds, List<Integer> declaredTiles) {
+        return scoringMelds(melds, declaredTiles, false);
+    }
+
+    static List<ScoringMeld> scoringMelds(JsonArray melds, List<Integer> declaredTiles, boolean honorChows) {
+        var declared = new ArrayList<ScoringMeld>();
         if (melds != null) for (var entry : melds) {
             if (!entry.isJsonArray()) return null;
             var mask = entry.getAsJsonArray();
@@ -117,11 +145,13 @@ final class LocalScoring {
             tiles.sort(null);
             int first = tiles.getFirst(), last = tiles.getLast();
             if (first == last) {
-                var kind = tiles.size() == 4 ? QingqueScoring.Kind.KONG : QingqueScoring.Kind.TRIPLET;
-                declared.add(new QingqueScoring.Meld(first, kind, concealed));
+                var kind = tiles.size() == 4 ? ScoringMeld.Kind.KONG : ScoringMeld.Kind.TRIPLET;
+                declared.add(new ScoringMeld(first, kind, concealed));
             } else if (tiles.size() == 3 && last < 40 && first / 10 == last / 10
                     && tiles.get(1) == first + 1 && last == first + 2) {
-                declared.add(new QingqueScoring.Meld(first + 1, QingqueScoring.Kind.SEQUENCE, false));
+                declared.add(new ScoringMeld(first + 1, ScoringMeld.Kind.SEQUENCE, false));
+            } else if (honorChows && WildcardShapes.isHonorChow(tiles)) {
+                declared.add(new ScoringMeld(tiles.get(1), ScoringMeld.Kind.SEQUENCE, false, List.copyOf(tiles)));
             } else return null;
             declaredTiles.addAll(tiles);
         }
@@ -132,7 +162,7 @@ final class LocalScoring {
     static JsonObject qingqueWaits(List<Integer> hand, JsonArray melds, JsonObject request) {
         var result = new JsonObject();
         var declaredTiles = new ArrayList<Integer>();
-        var declared = qingqueMelds(melds, declaredTiles);
+        var declared = scoringMelds(melds, declaredTiles);
         if (declared == null) return result;
         boolean showFan = flag(request, "fan", false);
         int wind = 41 + Math.clamp(num(request, "seatWind", 0), 0, 3);

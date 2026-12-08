@@ -12,6 +12,7 @@ final class PlayHints {
     static final int NONE = 0, GRAY = 1, DORA = 2, POINTER = 4, MATCH = 8, RED = 16, DIM = 32, REMOTE_HOVER = 64;
     private final Set<String> drawnDiscards = new HashSet<>();
     private final Set<Integer> doraFaces = new HashSet<>();
+    private final Set<Integer> regionalFaces = new HashSet<>();
     private final Set<String> tenhouBright = new HashSet<>();
     private final Set<String> tenhouRed = new HashSet<>();
     private final String[] remoteHovers = new String[4];
@@ -27,6 +28,7 @@ final class PlayHints {
         doraEnabled =
                 flag(game, "dora_tips", true)
                         && "riichi".equals(SalasasaClient.str(game, "room_rule", ""));
+        regionalFaces.clear();
         grayEnabled = flag(game, "show_moqie_hint", false);
         red = flag(game, "red_dora", true);
         Arrays.fill(remoteHovers, null);
@@ -57,8 +59,14 @@ final class PlayHints {
 
     int doraStyle(Tile tile) {
         int face = tile.face();
-        if (!doraEnabled || face < 0 || face > 36 || tile.faceDownMeld() && tile.canPeek()) return NONE;
-        return doraFaces.contains(normalizedFace(face)) || red && face >= 34 ? DORA : NONE;
+        if (face < 0 || face > 36 || tile.faceDownMeld() && tile.canPeek()) return NONE;
+        if (regionalFaces.contains(normalizedFace(face))) return DORA;
+        return doraEnabled && (doraFaces.contains(normalizedFace(face)) || red && face >= 34) ? DORA : NONE;
+    }
+
+    void regionalFaces(List<Integer> faces) {
+        regionalFaces.clear();
+        faces.stream().map(PlayBoard::face).forEach(regionalFaces::add);
     }
 
     void discard(int seat, int index, boolean drawn) {

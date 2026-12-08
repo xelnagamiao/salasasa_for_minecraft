@@ -226,7 +226,7 @@ final class WorldLocalBoards {
             if (rule.equals("sichuan") && p.has("blood_hu_tile"))
                 list.add(SalasasaTableLayout.sichuanWinTile(seat, flowers.size(),
                         PlayBoard.face(PlayBoard.number(p, "blood_hu_tile", 0)), PlayBoard.bool(p, "blood_hu_zimo")));
-            if (stick) {
+            if (stick && rule.equals("riichi")) {
                 list.add(TableLayout.riichiStick("world-stick-" + seat, seat));
             }
             if (!displaySeats.isEmpty())
@@ -234,7 +234,9 @@ final class WorldLocalBoards {
                     list.set(i, TableLayout.rotateSeat(list.get(i), displaySeats.get(seat)));
         }
         // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
-        int wallCount = Math.clamp(remaining + (rule.equals("riichi") ? 14 : 0), 0, 136);
+        var wuhan = cn.salasasa.platform.RegionalGamePackets.info(j, "wuhan");
+        int reserve = wuhan == null ? ProjectedWall.reservedTiles(rule) : PlayBoard.number(wuhan, "wall_reserve", 10);
+        int wallCount = Math.clamp(remaining + reserve, 0, 136);
         int completedKans = 0;
         for (JsonObject p : players) {
             if (p == null) continue;
@@ -269,6 +271,8 @@ final class WorldLocalBoards {
         var hints = new PlayHints();
         hints.snapshot(j);
         hints.indicators(dora, j.getAsJsonArray("players_info").size() == 3);
+        hints.regionalFaces(cn.salasasa.platform.RegionalGamePackets.jokerFaces(rule,
+                cn.salasasa.platform.RegionalGamePackets.info(j, rule)));
         return new Snapshot(List.copyOf(list), PlayBoard.bool(j, "hand_only") ? null : center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
                 PlayBoard.text(j, "gamestate_id"), casual, hover, revisions, drags, Map.copyOf(reveals), hints);

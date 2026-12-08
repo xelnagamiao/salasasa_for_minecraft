@@ -65,6 +65,7 @@ public final class Verify1211Capture implements ClientModInitializer {
     private SettlementAndStickCapture settlementCapture;
     private LocalSanmaCapture sanmaCapture;
     private LocalVariantCapture variantCapture;
+    private RegionalWireCapture regionalWireCapture;
     private DiscardAndWinCapture discardCapture;
     private LocalHandDragCapture handDragCapture;
     private RuleParityCapture ruleParityCapture;
@@ -224,6 +225,12 @@ public final class Verify1211Capture implements ClientModInitializer {
                     if (localVariant != null) {
                         variantCapture = new LocalVariantCapture(localVariant, this::snap);
                         step = 210;
+                        break;
+                    }
+                    String regionalWire = System.getProperty("salasasa.verifyRegionalWire");
+                    if (regionalWire != null) {
+                        regionalWireCapture = new RegionalWireCapture(java.nio.file.Path.of(regionalWire), this::snap);
+                        step = 217;
                         break;
                     }
                     if (Boolean.getBoolean("salasasa.verifyDiscardAndWin")) {
@@ -1019,6 +1026,13 @@ public final class Verify1211Capture implements ClientModInitializer {
                 case 210 -> {
                     if (variantCapture.tick(mc)) {
                         LOG.info("VERIFY_LOCAL_VARIANT_PASSED shotsTaken={}", shotsTaken);
+                        waitTicks = 10;
+                        step = 14;
+                    }
+                }
+                case 217 -> {
+                    if (regionalWireCapture.tick(mc)) {
+                        LOG.info("VERIFY_REGIONAL_WIRE_PASSED shotsTaken={}", shotsTaken);
                         waitTicks = 10;
                         step = 14;
                     }

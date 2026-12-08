@@ -18,7 +18,8 @@ class LocalRoomSettingsTest {
         assertThrows(IllegalArgumentException.class, () -> LocalRoomSettings.botSpeed("turbo"));
     }
     @Test void acceptsEveryUneditedCreationFormAndPreservesSettings() {
-        for (String preset : List.of("beginner","intermediate","advanced","majsoul","tenhou","sichuan","sichuan_exchange")) {
+        for (String preset : List.of("beginner", "intermediate", "advanced", "majsoul", "tenhou", "sichuan",
+                "sichuan_exchange", "classical", "zhongyong", "hongzhong", "nanchang", "beijing", "shanghai", "wuhan")) {
             var form = LobbyRules.tableConfig(preset, new JsonObject());
             form.addProperty("roomname","同桌练习");
             form.addProperty("stepTimerValue", 9);

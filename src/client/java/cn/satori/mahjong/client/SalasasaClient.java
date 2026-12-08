@@ -630,6 +630,7 @@ final class SalasasaClient {
     }
 
     void onGame(JsonObject j) {
+        j = cn.salasasa.platform.RegionalGamePackets.forPresentation(j);
         var hongque = HongqueWire.object(j, "hongque_state");
         boolean hongqueSnapshot = hongque != null && hongque.has("players");
         if (board.active && !j.has("game_info") && !hongqueSnapshot && j.has("gamestate_id")

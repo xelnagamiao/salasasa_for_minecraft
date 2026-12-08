@@ -34,22 +34,35 @@ public final class RuleCatalog {
                     new Spec("qingque", "qingque", "qingque/standard", "room/create_Qingque_room", "qingque", 4, true, false, false),
                     new Spec("hongque", "hongque", "hongque/v1.6", "room/create_Hongque_room", "hongque", 4, true, false, false),
                     new Spec("riichi_sanma", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, true, false, true),
-                    new Spec("sanma_tenhou", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, true, false, true));
+                    new Spec("sanma_tenhou", "riichi", "riichi/sanma", "room/create_Riichi_room", "riichi", 3, true, false, true),
+                    regional("classical", "standard", "Classical", true, false),
+                    regional("zhongyong", "standard", "Zhongyong", true, false),
+                    regional("hongzhong", "mil2024", "Hongzhong", true, false),
+                    regional("nanchang", "mil2026", "Nanchang", true, false),
+                    regional("beijing", "chipengti", "Beijing", true, false),
+                    regional("shanghai", "qiaoma", "Shanghai", true, true),
+                    regional("wuhan", "mil2025", "Wuhan", true, false));
 
     private static final Map<String, Spec> BY_PRESET;
     private static final Map<String, Set<String>> ONLINE_SUB_RULES =
-            Map.of(
-                    "guobiao", Set.of("", "guobiao/standard"),
-                    "qingque", Set.of("", "qingque/standard"),
-                    "hongque", Set.of("hongque/v1.6"),
-                    "sichuan",
-                            Set.of(
+            Map.ofEntries(
+                    Map.entry("guobiao", Set.of("", "guobiao/standard")),
+                    Map.entry("qingque", Set.of("", "qingque/standard")),
+                    Map.entry("hongque", Set.of("hongque/v1.6")),
+                    Map.entry("sichuan", Set.of(
                                     "",
                                     "sichuan/standard",
                                     "sichuan/xuezhan_exchange",
                                     "sichuan/xueliu_exchange",
-                                    "sichuan/doubles"),
-                    "riichi", Set.of("", "riichi/standard", "riichi/sanma"));
+                                    "sichuan/doubles")),
+                    Map.entry("riichi", Set.of("", "riichi/standard", "riichi/sanma")),
+                    Map.entry("classical", Set.of("classical/standard")),
+                    Map.entry("zhongyong", Set.of("zhongyong/standard")),
+                    Map.entry("hongzhong", Set.of("hongzhong/mil2024")),
+                    Map.entry("nanchang", Set.of("nanchang/mil2026")),
+                    Map.entry("beijing", Set.of("beijing/chipengti")),
+                    Map.entry("shanghai", Set.of("shanghai/qiaoma")),
+                    Map.entry("wuhan", Set.of("wuhan/mil2025")));
 
     static {
         Map<String, Spec> map = new LinkedHashMap<>();
@@ -58,6 +71,20 @@ public final class RuleCatalog {
     }
 
     private RuleCatalog() {}
+
+    private static Spec regional(String rule, String profile, String createName, boolean local, boolean flowers) {
+        return new Spec(rule, rule, rule + "/" + profile,
+                "room/create_" + createName + "_room", rule, 4, local, flowers, false);
+    }
+
+    /** Display and local engine rules use their own IDs, even when the server shares an input route. */
+    public static String actionChannel(String rule) {
+        return switch (rule) {
+            case "guobiao", "qingque", "sichuan", "classical", "shanghai" -> "GB";
+            case "GB", "riichi", "zhongyong", "hongzhong", "nanchang", "beijing", "wuhan" -> rule;
+            default -> throw new IllegalArgumentException("未知操作通道：" + rule);
+        };
+    }
 
     public static List<Spec> all() {
         return SPECS;
@@ -104,6 +131,10 @@ public final class RuleCatalog {
         int seats = seatCountForRoom(rule, sub);
         return !room.has("max_player") || !room.get("max_player").isJsonPrimitive()
                 || room.get("max_player").getAsInt() == seats;
+    }
+
+    public static boolean supportsOnlinePreset(Spec spec) {
+        return ONLINE_SUB_RULES.getOrDefault(spec.roomRule(), Set.of()).contains(spec.subRule());
     }
 
     private static String string(JsonObject o, String key) {

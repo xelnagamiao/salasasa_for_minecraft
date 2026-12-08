@@ -190,6 +190,21 @@ class TableAnimationTest {
     }
 
     @Test
+    void aRegionalResultKeepsRecentMotionAndStartsFromTheNewestStateWhenTheBacklogIsStale() {
+        var scene = new TableScene();
+        scene.update(view(1), new JsonArray(), 0);
+        var draw = events("[{\"type\":\"tsumo\",\"actor\":0}]");
+        scene.append(view(2), draw, 1);
+        assertTrue(scene.prepareSettlement(2) > 0);
+        assertTrue(scene.animating(2));
+        for (int i = 3; i <= 24; i++) scene.append(view(i), draw, 2);
+        assertEquals(0, scene.prepareSettlement(3));
+        assertFalse(scene.animating(3));
+        assertEquals(TableScene.layout(view(24)), scene.sample(3));
+        assertTrue(scene.sounds(0, 12_000_000_000L).stream().noneMatch(sound -> sound.at() > 3));
+    }
+
+    @Test
     void settledSamplesReuseImmutableGeometryAndUpdatesStillAdvance() {
         var scene = new TableScene();
         scene.update(view(1), new JsonArray(), 0);

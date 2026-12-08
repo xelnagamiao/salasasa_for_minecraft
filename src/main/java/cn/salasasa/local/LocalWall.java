@@ -1,12 +1,14 @@
 package cn.salasasa.local;
 
 import java.util.*;
+import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.ProjectedWall.Replacement;
 
 final class LocalWall {
     final List<Integer> tiles = new ArrayList<>();
     final List<Integer> dora = new ArrayList<>(), ura = new ArrayList<>();
-    private final boolean riichi, sichuan;
+    private final boolean riichi;
+    private int reservedTiles;
     private final Replacement replacementRule;
     private int replacements;
     private int indicators = 1;
@@ -17,7 +19,8 @@ final class LocalWall {
 
     LocalWall(String rule, int players, boolean flowers, boolean red, TableRandom random) {
         riichi = rule.equals("riichi");
-        sichuan = rule.equals("sichuan");
+        boolean sichuan = rule.equals("sichuan");
+        reservedTiles = ProjectedWall.reservedTiles(rule);
         replacementRule = Replacement.forRule(rule, players);
         if (rule.equals("hongque")) {
             for (int colour = 0; colour < 14; colour++)
@@ -28,9 +31,16 @@ final class LocalWall {
         }
         for (int suit = 1; suit <= (sichuan ? 3 : 4); suit++)
             for (int rank = 1; rank <= (suit == 4 ? 7 : 9); rank++)
-                if (players != 3 || suit != 1 || rank == 1 || rank == 9)
+                if ((!rule.equals("hongzhong") || suit <= 3 || rank == 5)
+                        && (players != 3 || suit != 1 || rank == 1 || rank == 9))
                     tiles.addAll(Collections.nCopies(4, 10 * suit + rank));
         if (flowers && !riichi && !sichuan) for (int tile = 51; tile <= 58; tile++) tiles.add(tile);
+        if (rule.equals("beijing") || rule.equals("nanchang") || rule.equals("hongzhong") || rule.equals("wuhan")
+                || rule.equals("shanghai")) {
+            var ordered = tiles.stream().filter(tile -> tile <= 47).distinct().toList();
+            tiles.removeIf(tile -> tile <= 47);
+            for (int i = 0; i < 4; i++) tiles.addAll(i * ordered.size(), ordered);
+        }
         if (riichi && red)
             for (int i = players == 3 ? 2 : 1; i <= 3; i++) {
                 tiles.remove(Integer.valueOf(i * 10 + 5));
@@ -45,7 +55,11 @@ final class LocalWall {
     }
 
     int remaining() {
-        return tiles.size() - (riichi ? 14 : 0);
+        return tiles.size() - reservedTiles;
+    }
+
+    void reserve(int tiles) {
+        reservedTiles = tiles;
     }
 
     int draw(boolean replacement) {

@@ -9,6 +9,7 @@ import java.util.*;
  */
 public final class RecordedTable {
   private final String id;
+  private final String rule;
   private final JsonObject title;
   private final TreeMap<Integer, JsonObject> rounds = new TreeMap<>();
   private final boolean riichi, blood, hongque;
@@ -17,7 +18,7 @@ public final class RecordedTable {
   public RecordedTable(String id, JsonObject payload) {
     this.id = id;
     title = payload.getAsJsonObject("game_title");
-    String rule = title.get("rule").getAsString();
+    rule = title.get("rule").getAsString();
     riichi = rule.equals("riichi");
     hongque = rule.equals("hongque");
     var subRule = title.get("sub_rule");
@@ -174,11 +175,15 @@ public final class RecordedTable {
     info.addProperty("action_tick", step);
     info.addProperty("view_player_index", viewer);
     info.addProperty("current_player_index", s.turn);
-    info.addProperty("tile_count", s.remaining);
+    info.addProperty("tile_count", Math.max(0, s.remaining - s.wuhanReserve));
     info.addProperty("riichi_sticks", s.sticks);
     info.addProperty(
         "honba", round.has("riichi") ? integer(round.getAsJsonObject("riichi"), "honba", 0) : 0);
     info.add("dora_indicators", array(s.dora));
+    if (s.regionalInfo != null) {
+      if (rule.equals("wuhan")) s.regionalInfo.addProperty("wall_reserve", s.wuhanReserve);
+      info.add(rule + "_info", s.regionalInfo);
+    }
     var players = new JsonArray();
     for (int orig = 0; orig < playerCount; orig++) {
       int seat = order[orig];
@@ -229,6 +234,10 @@ public final class RecordedTable {
       for (int i = 0; i < scores.length; i++) {
         if (order[i] == num(a, 1)) scores[i] -= 1000;
       }
+    if ((kind.equals("beijing") || kind.equals("nanchang")) && str(a, 1).equals("state") && a.size() > 3) {
+      int[] absolute = ints(a.get(3));
+      if (absolute.length == scores.length) for (int i = 0; i < scores.length; i++) scores[i] = absolute[order[i]];
+    }
     if (idx >= 0 && idx < a.size() && a.get(idx).isJsonArray()) {
       int[] delta = ints(a.get(idx));
       if (delta.length == scores.length) for (int i = 0; i < scores.length; i++) scores[i] += delta[order[i]];
@@ -251,14 +260,22 @@ public final class RecordedTable {
   private final class State {
     final Hand[] seats = {new Hand(), new Hand(), new Hand(), new Hand()};
     final List<Integer> dora = new ArrayList<>();
+    JsonObject regionalInfo;
+    int wuhanReserve;
     int turn, lastDiscard = -1, lastWinnable, lastKong = -1, remaining, sticks, initialSticks;
 
     State(JsonObject round) {
       turn = integer(round, "start_player_index", 0);
       var wall = round.getAsJsonArray("tiles_list");
-      remaining = wall == null ? 0 : wall.size();
+      remaining = wall == null ? 0 : Math.max(0, wall.size() - ProjectedWall.reservedTiles(rule));
+      regionalInfo = switch (rule) {
+        case "beijing", "nanchang" -> HongqueWire.object(round, rule);
+        case "wuhan" -> HongqueWire.object(round, "wuhan_info");
+        default -> null;
+      };
+      if (regionalInfo != null) regionalInfo = regionalInfo.deepCopy();
+      if (rule.equals("wuhan")) wuhanReserve = 10;
       if (riichi) {
-        remaining = Math.max(0, remaining - 14);
         var field = round.getAsJsonObject("riichi");
         int marker = field == null ? 0 : integer(field, "dora_marker", 0);
         if (marker >= 10) dora.add(marker);
@@ -288,12 +305,15 @@ public final class RecordedTable {
       int tile = num(a, 1);
       Hand h = seats[turn];
       switch (kind) {
+        case "beijing", "nanchang", "wuhan" -> applyRegional(a, kind);
         case "reset" -> turn = tile;
         case "bd", "d", "gd", "nd" -> {
           if (kind.equals("bd")) turn = num(a, 2);
           seats[turn].hand.add(tile);
           seats[turn].draw = true;
           remaining = Math.max(0, remaining - 1);
+          if (kind.equals("gd") && rule.equals("wuhan") && !flag(regionalInfo, "sea"))
+            wuhanReserve = wuhanReserve == 10 ? 9 : 10;
         }
         case "c" -> {
           remove(h.hand, tile, str(a, 2).equals("T"));
@@ -440,6 +460,30 @@ public final class RecordedTable {
       }
     }
 
+    private void applyRegional(JsonArray action, String kind) {
+      if (!rule.equals(kind)) return;
+      String operation = str(action, 1);
+      if (operation.equals("state") && action.size() > 2 && action.get(2).isJsonObject()) {
+        var state = action.get(2).getAsJsonObject();
+        if (kind.equals("wuhan") && !flag(regionalInfo, "sea") && flag(state, "sea"))
+          wuhanReserve = Math.max(0, remaining - 4);
+        regionalInfo = state.deepCopy();
+      } else if (kind.equals("wuhan") && operation.equals("sea")) {
+        if (regionalInfo == null) regionalInfo = new JsonObject();
+        regionalInfo.addProperty("sea", true);
+        wuhanReserve = Math.max(0, num(action, 2) - 4);
+      } else if (kind.equals("wuhan") && operation.equals("indicator")) {
+        if (regionalInfo == null) regionalInfo = new JsonObject();
+        regionalInfo.addProperty("indicator", num(action, 2));
+        remaining = Math.max(0, remaining - 1);
+      } else if (kind.equals("nanchang") && operation.equals("meld") && action.size() > 3
+          && action.get(3).isJsonArray()) {
+        int seat = num(action, 2);
+        if (seat >= 0 && seat < playerCount && !seats[seat].melds.isEmpty())
+          seats[seat].melds.set(seats[seat].melds.size() - 1, action.get(3));
+      }
+    }
+
     private void extendHongqueMeld(JsonArray tick, Hand hand, int tile) {
       int meldIndex = tick.size() > 3 && numeric(tick.get(3)) ? num(tick, 3) : -1;
       if (meldIndex < 0 || meldIndex >= hand.melds.size())
@@ -493,7 +537,7 @@ public final class RecordedTable {
   }
 
   private static boolean flag(JsonObject j, String key) {
-    return j.has(key) && !j.get(key).isJsonNull() && j.get(key).getAsBoolean();
+    return j != null && j.has(key) && !j.get(key).isJsonNull() && j.get(key).getAsBoolean();
   }
 
   private static boolean numeric(JsonElement v) {

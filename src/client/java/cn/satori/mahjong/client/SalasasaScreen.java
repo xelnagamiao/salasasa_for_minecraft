@@ -502,7 +502,8 @@ final class SalasasaScreen extends Screen {
             return tr("salasasa.ranked.sanma") + " · " + tr("salasasa.form."
                     + (preset.equals("sanma_tenhou") ? "tenhou" : "majsoul"));
         int index = KEYS.indexOf(preset);
-        return index < 0 ? preset : PlatformText.label(NAMES.get(index));
+        if (index >= 0) return PlatformText.label(NAMES.get(index));
+        return RuleCatalog.byPreset(preset).map(spec -> tr("salasasa.rule." + spec.roomRule())).orElse(preset);
     }
 
     private boolean inRoom() {
@@ -1062,7 +1063,7 @@ final class SalasasaScreen extends Screen {
             c.board.scrollResult(vertical);
             return true;
         }
-        if (choices.open()) return true;
+        if (choices.scroll(this, vertical)) return true;
         if (c.page == ROOMS && roomBrowser.scroll(mx, my, vertical)) return true;
         if (c.page == RULES && ruleGrid.scroll(mx, my, vertical)) return true;
         return super.mouseScrolled(mx, my, horizontal, vertical);

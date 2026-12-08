@@ -33,6 +33,46 @@ class LocalRoundParityTest {
     }
 
     @Test
+    void shanghaiSettlesTwoWinningSeatsInSeparateReadyWindows() {
+        var game = table("shanghai", obj("gameround", 1));
+        var winnerOne = game.seats.get(1);
+        var winnerTwo = game.seats.get(2);
+        for (var winner : List.of(winnerOne, winnerTwo)) {
+            winner.hand.clear();
+            winner.hand.addAll(List.of(11,12,13,21,22,23,31,32,33,17,18,19,44));
+            winner.flowers.clear();
+            winner.riichi = true;
+        }
+        game.turn = game.source = 3;
+        game.called = true;
+        game.win(List.of(winnerOne, winnerTwo), 44, 3);
+        assertEquals(LocalMatch.Phase.READY, game.phase);
+        assertEquals(1, game.settlements.size());
+        var first = game.settlements.getFirst().getAsJsonObject("show_result_info");
+        assertTrue(flag(first, "multi_ron", false));
+        assertFalse(flag(first, "recycle_discard", true));
+        assertEquals(1, num(first, "hepai_player_index", -1));
+        assertEquals(0, winnerTwo.score);
+        String firstResultId = game.resultId;
+
+        for (var player : List.copyOf(game.asks.keySet())) {
+            game.action(player.id, obj("type", "gamestate/GB/send_action", "action", "ready", "gamestate_id", game.id,
+                    "action_tick", game.tick, "settlement_id", firstResultId));
+        }
+
+        assertEquals(LocalMatch.Phase.READY, game.phase);
+        assertNotEquals(firstResultId, game.resultId);
+        assertEquals(2, game.settlements.size());
+        var second = game.settlements.getLast().getAsJsonObject("show_result_info");
+        assertTrue(flag(second, "multi_ron", false));
+        assertTrue(flag(second, "recycle_discard", false));
+        assertEquals(2, num(second, "hepai_player_index", -1));
+        assertTrue(winnerTwo.score > 0);
+        assertEquals(3, game.firstNextDealer);
+        assertEquals(1, winnerOne.history.size());
+    }
+
+    @Test
     void guobiaoRevealsOnlyConcealedKongsAtSettlement() {
         var game = table("beginner", obj("use_flowers", false));
         var observer = game.seats.getFirst();

@@ -336,6 +336,18 @@ public final class TableScene {
         sounds.removeIf(sound -> sound.at() > now);
     }
 
+    /** Leave up to two seconds of live motion ahead of the settlement, even after a burst of bot moves. */
+    public long prepareSettlement(long now) {
+        advance(now);
+        if (queue.isEmpty()) return 0L;
+        long priorEnd = queue.getLast().motion().endsAt();
+        if (priorEnd - now <= 2_200_000_000L) return priorEnd - now;
+        advance(priorEnd);
+        firstDiscard = null;
+        sounds.removeIf(sound -> sound.at() > now);
+        return 0L;
+    }
+
     // An instant bot can claim the dealer's discard before the client paints even one
     // frame. Keep just that public projection while the network and animation queue advance.
     private Frame visibleFrame(long now) {
