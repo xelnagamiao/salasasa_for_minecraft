@@ -71,10 +71,13 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
             require(png.length > 16 && png[1..3] == [80, 78, 71], "turtle sticker ${index} is missing valid PNG data")
         }
         ['satori_mahjong', 'salasasa_for_minecraft'].each { name ->
-            def source = digest(read("assets/${name}/lang/zh_cn.json"))
+            def chinese = read("assets/${name}/lang/zh_cn.json")
+            def source = digest(chinese)
             ['zh_hk','zh_tw'].each { alias ->
                 require(source == digest(read("assets/${name}/lang/${alias}.json")), "missing Chinese strings in ${name}/${alias}")
             }
+            def japanese = parseJson(read("assets/${name}/lang/ja_jp.json"))
+            require(japanese.keySet() == parseJson(chinese).keySet(), "missing Japanese strings in ${name}")
         }
         String tableId = 'satori_mahjong:table'
         String stairTag = '#salasasa_for_minecraft:table_stairs'
@@ -110,7 +113,7 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
             require(!entries.contains("assets/satori_mahjong/${directoryName}/control.json".toString()),
                 "removed console resource still packaged: ${directoryName}/control.json")
         }
-        ['en_us', 'zh_cn', 'zh_hk', 'zh_tw'].each { language ->
+        ['en_us', 'ja_jp', 'zh_cn', 'zh_hk', 'zh_tw'].each { language ->
             def translations = parseJson(read("assets/satori_mahjong/lang/${language}.json"))
             require(translations['salasasa.connection.server_channel_missing']?.contains('%s') &&
                 !translations.values().any { it.contains('20261016g') || it.contains('SatoriController') },

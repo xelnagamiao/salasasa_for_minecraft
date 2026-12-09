@@ -3,6 +3,9 @@ package cn.satori.mahjong.client;
 import static cn.salasasa.platform.PlatformText.tr;
 
 import cn.salasasa.platform.LobbyRules;
+import cn.salasasa.platform.SalasasaProtocol;
+import cn.salasasa.platform.RuleCatalog;
+import com.google.gson.JsonParser;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +30,7 @@ final class LocalVariantCapture {
         if (++ticks > 3600) throw new IllegalStateException(preset + " did not reach a result: " + client.message);
         if (hold > 0) { hold--; return false; }
         if (!(mc.screen instanceof SalasasaScreen screen)) return false;
+        if (Boolean.getBoolean("salasasa.verifyNanchangOnline")) return onlineNanchang(mc, screen);
         switch (stage) {
             case 0 -> {
                 client.preset = "beginner";
@@ -127,6 +131,62 @@ final class LocalVariantCapture {
             }
             default -> throw new IllegalStateException();
         }
+        return false;
+    }
+
+    private boolean onlineNanchang(Minecraft mc, SalasasaScreen screen) {
+        switch (stage) {
+            case 0 -> client.authenticate(SalasasaProtocol.login("NanchangQA", "fixture"));
+            case 1 -> {
+                if (client.userId <= 0) return false;
+                // The isolated QA endpoint is a loopback address, with the usual lobby notice dismissed.
+                client.acknowledgeRemoteLobbyNotice();
+                client.command("online");
+            }
+            case 2 -> {
+                if (client.page != SalasasaClient.Page.ROOMS) return false;
+                if (!press(screen, tr("salasasa.rooms.create"))) return false;
+            }
+            case 3 -> {
+                screen.applyRulePreset("nanchang_standard", false);
+                hold = 5;
+            }
+            case 4 -> {
+                snap.accept(mc, "06-online-rules");
+                if (!press(screen, tr("salasasa.ui.create_room"))) throw new AssertionError("Could not create the room");
+            }
+            case 5 -> {
+                if (client.page != SalasasaClient.Page.ROOM) return false;
+                if (!RuleCatalog.NANCHANG_STANDARD.equals(SalasasaClient.str(client.room, "sub_rule", "")))
+                    throw new AssertionError("Server returned the wrong room rule");
+                snap.accept(mc, "07-online-room");
+                client.send(JsonParser.parseString("{\"type\":\"qa/start\"}").getAsJsonObject());
+            }
+            case 6 -> {
+                if (!client.board.active) return false;
+                client.send(JsonParser.parseString("{\"type\":\"qa/draw\"}").getAsJsonObject());
+                hold = 25;
+            }
+            case 7 -> {
+                String label = tr("salasasa.fan.self_drawn");
+                if (screen.children().stream().noneMatch(widget -> widget instanceof Button b
+                        && b.active && b.getMessage().getString().equals(label))) return false;
+                snap.accept(mc, "08-online-turn");
+                press(screen, label);
+                hold = 22;
+            }
+            case 8 -> {
+                if (!client.board.hasBlockingResultOverlay()) return false;
+                hold = 32;
+            }
+            case 9 -> {
+                snap.accept(mc, "09-online-settlement");
+                client.send(JsonParser.parseString("{\"type\":\"qa/done\"}").getAsJsonObject());
+                return true;
+            }
+            default -> throw new IllegalStateException();
+        }
+        stage++;
         return false;
     }
 

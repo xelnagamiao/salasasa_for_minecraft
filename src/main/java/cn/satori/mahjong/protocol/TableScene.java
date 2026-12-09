@@ -186,6 +186,7 @@ public final class TableScene {
 
     private final Deque<Frame> queue = new ArrayDeque<>();
     private final Deque<Sound> sounds = new ArrayDeque<>();
+    private final TableAnnouncements announcements = new TableAnnouncements();
     private long soundSerial;
     private boolean live, waitingForFirstDiscard, firstDiscardPassed;
     private Frame firstDiscard;
@@ -233,6 +234,7 @@ public final class TableScene {
         if (gameId.equals(game)
                 && (nextVersion < version || nextVersion == version && !events.isEmpty())) return;
         if (!gameId.equals(game) || snapshot) {
+            announcements.clear();
             firstDiscard = null;
             firstDiscardPassed = false;
             firstDiscardShownAt = Long.MIN_VALUE;
@@ -291,6 +293,7 @@ public final class TableScene {
                 }
             }
             var transition = new TableTransition(target, next, events, start, wall);
+            transition.announcements().forEach(announcements::add);
             for (var sound : transition.sounds())
                 sounds.add(new Sound(++soundSerial, sound.name(), sound.actor(), sound.at()));
             Frame frame = new Frame(
@@ -334,6 +337,7 @@ public final class TableScene {
         if (queue.stream().anyMatch(frame -> frame.motion().hasProtectedPresentation())) return;
         advance(end);
         sounds.removeIf(sound -> sound.at() > now);
+        announcements.discardFuture(now);
     }
 
     /** Leave up to two seconds of live motion ahead of the settlement, even after a burst of bot moves. */
@@ -345,6 +349,7 @@ public final class TableScene {
         advance(priorEnd);
         firstDiscard = null;
         sounds.removeIf(sound -> sound.at() > now);
+        announcements.discardFuture(now);
         return 0L;
     }
 
@@ -496,6 +501,8 @@ public final class TableScene {
     }
 
     public record Call(long id, String voice, int actor) {}
+
+    public List<TableAnnouncements.Call> announcements(long now) { return announcements.visible(now); }
 
     public record Sound(long id, String name, int actor, long at) {}
 

@@ -2,6 +2,7 @@ package cn.salasasa.local;
 
 import static cn.salasasa.local.Wire.*;
 
+import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -16,6 +17,7 @@ import java.util.Set;
 final class IndicatorTableFlow {
     private final LocalMatch table;
     final boolean beijing;
+    final boolean nanchangStandard;
     private final List<Integer> dice = new ArrayList<>(), jingDice = new ArrayList<>();
     private final Set<TablePlayer> tianting = new HashSet<>(), discardedHun = new HashSet<>();
     private final Map<TablePlayer, Integer> reserved = new HashMap<>();
@@ -25,9 +27,10 @@ final class IndicatorTableFlow {
     private boolean openingDecision, pendingSupplement;
     private int indicator, indicatorIndex;
 
-    IndicatorTableFlow(LocalMatch table, boolean beijing) {
+    IndicatorTableFlow(LocalMatch table, RuleCatalog.Spec spec) {
         this.table = table;
-        this.beijing = beijing;
+        beijing = spec.roomRule().equals("beijing");
+        nanchangStandard = spec.subRule().equals(RuleCatalog.NANCHANG_STANDARD);
     }
 
     void roll(TableRandom random) {
@@ -95,6 +98,7 @@ final class IndicatorTableFlow {
             info.add("tian_ting", obj("v", table.seats.stream().map(tianting::contains).toList()).get("v"));
             info.add("discarded_hun", obj("v", table.seats.stream().map(discardedHun::contains).toList()).get("v"));
         } else {
+            info.addProperty("rule_version", nanchangStandard ? "nanchang-standard" : "mil-nanchang-2026");
             info.addProperty("secondary", special());
             info.addProperty("indicator_index", indicatorIndex);
             info.add("jing_dice", obj("v", jingDice).get("v"));
@@ -130,7 +134,7 @@ final class IndicatorTableFlow {
         int fan = effective(player, evaluation, false);
         if (fan <= missed.getOrDefault(player, -1)) return false;
         if (num(evaluation, "fixed", 0) != 0 || !canDeclare(player)) return true;
-        int floor = 6;
+        int floor = Integer.MAX_VALUE;
         int seat = table.seats.indexOf(player);
         for (int i = 0; i < 34; i++) {
             var candidate = table.context(player, cn.salasasa.local.shape.HandShape.tile(i), false);
@@ -138,14 +142,17 @@ final class IndicatorTableFlow {
             candidate.addProperty("heaven", false);
             candidate.addProperty("earth", false);
             var score = LocalScoring.score("nanchang", candidate);
-            if (flag(score, "win", false)) floor = Math.min(floor, Math.min(6, num(score, "fan", 0) + (seat == 0 ? 1 : 0)));
+            if (flag(score, "win", false))
+                floor = Math.min(floor, NanchangScoring.cappedFan(num(score, "fan", 0) + (seat == 0 ? 1 : 0), nanchangStandard));
         }
-        return Math.min(6, num(evaluation, "fan", 0) + (seat == 0 ? 1 : 0)) > floor;
+        return NanchangScoring.cappedFan(num(evaluation, "fan", 0) + (seat == 0 ? 1 : 0), nanchangStandard)
+                > (floor == Integer.MAX_VALUE ? 6 : floor);
     }
 
     private int effective(TablePlayer player, JsonObject quote, boolean self) {
-        return num(quote, "fixed", 0) > 0 ? 12 : Math.min(12, num(quote, "fan", 0) * 2
-                + (table.seats.getFirst() == player ? 2 : 0) + (self || table.source == 0 ? 1 : 0));
+        int doubledFan = num(quote, "fan", 0) * 2
+                + (table.seats.getFirst() == player ? 2 : 0) + (self || table.source == 0 ? 1 : 0);
+        return num(quote, "fixed", 0) > 0 ? 12 : nanchangStandard ? doubledFan : Math.min(12, doubledFan);
     }
 
     void didNotWin(TablePlayer player, int tile, boolean self) {
@@ -337,13 +344,20 @@ final class IndicatorTableFlow {
                 "kong_changes", kongChanges, "changes", adjustments, "kong", kongs);
         var result = obj("hu_class", reason, "hepai_player_index", seat, "score_changes",
                 table.deltaMap(adjustments), infoKey(), info(null));
+        if (nanchangStandard) result.addProperty("next_status",
+                table.round == 4 * table.maxRound && seat > 0 ? "match_end" : "round_end_by_ready");
         result.getAsJsonObject(infoKey()).add("ledger", ledger);
         if (winner != null) {
             var hand = new ArrayList<>(winner.hand);
             if (from >= 0) hand.add(tile);
             result.add("hepai_player_hand", obj("v", hand).get("v"));
             result.add("hepai_player_combination_mask", obj("v", winner.melds).get("v"));
-            result.add("hu_fan", evaluation.get("names"));
+            if (nanchangStandard) {
+                String unit = num(evaluation, "fixed", 0) == 0 ? "番" : "分";
+                var entries = evaluation.getAsJsonObject("fan_values").entrySet().stream()
+                        .map(entry -> "NC|" + entry.getValue().getAsInt() + "|" + unit + "|" + entry.getKey()).toList();
+                result.add("hu_fan", obj("v", entries).get("v"));
+            } else result.add("hu_fan", evaluation.get("names"));
             result.addProperty("hu_score", num(evaluation, "base", 0));
             result.addProperty("hepai_tile", tile);
             result.addProperty("ron_discarder_index", from);

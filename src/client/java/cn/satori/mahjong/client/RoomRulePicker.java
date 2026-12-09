@@ -25,7 +25,7 @@ final class RoomRulePicker {
     private static final List<JsonObject> TIER_DEFAULTS = GB.stream().map(t -> LobbyRules.createGuobiao("", t, "dongfeng")).toList();
     private final List<Button> tierButtons = new ArrayList<>();
     private int x, subLabelX, top, contentX, contentWidth;
-    private boolean sidebar;
+    private boolean sidebar, fixedLength;
 
     void populate(SalasasaScreen screen, Font font, int x, int y, int width) {
         this.x = x;
@@ -35,10 +35,15 @@ final class RoomRulePicker {
         for (var spec : RuleCatalog.all()) {
             if (BUILTIN_FAMILIES.contains(spec.roomRule())) continue;
             if (!(screen.c.online ? RuleCatalog.supportsOnlinePreset(spec) : spec.hasLocalEngine())) continue;
-            familyIds.add(spec.roomRule());
-            groups.add(List.of(spec.preset()));
+            int existing = familyIds.indexOf(spec.roomRule());
+            if (existing < 0) {
+                familyIds.add(spec.roomRule());
+                groups.add(new ArrayList<>(List.of(spec.preset())));
+            } else groups.get(existing).add(spec.preset());
         }
-        int family = familyIds.indexOf(RuleCatalog.requirePreset(screen.c.preset).roomRule());
+        var spec = RuleCatalog.requirePreset(screen.c.preset);
+        fixedLength = RuleCatalog.NANCHANG_STANDARD.equals(spec.subRule());
+        int family = familyIds.indexOf(spec.roomRule());
         if (family < 0) family = 0;
         boolean sanma = RuleCatalog.seatCountForPreset(screen.c.preset) == 3;
         var group = groups.get(family);
@@ -69,7 +74,7 @@ final class RoomRulePicker {
 
         subLabelX = famDropX + famDropW + gap;
         int subDropX = subLabelX + subLabelW;
-        if (family == 2) {
+        if (group.size() > 1 && family >= 2) {
             var variants = group.stream().map(p -> new RoomChoiceMenu.Choice(SalasasaScreen.presetName(p),
                     () -> { if (!p.equals(screen.c.preset)) screen.applyRulePreset(p, true); })).toList();
             int active = Math.max(0, group.indexOf(screen.c.preset));
@@ -111,6 +116,7 @@ final class RoomRulePicker {
             }
             updateTierColors(screen.c.settings);
         }
+        if (fixedLength) return;
         int lengthRowY = y + 24;
         int lengthX = contentX + font.width(tr("salasasa.form.length")) + 6;
         int available = x + width - lengthX;
@@ -155,19 +161,19 @@ final class RoomRulePicker {
     }
 
     int roomNameX() { return contentX; }
-    int roomNameY() { return top + 46; }
+    int roomNameY() { return top + (fixedLength ? 24 : 46); }
     int roomNameWidth() { return contentWidth; }
 
     int optionsX() { return contentX; }
     int optionsWidth() { return contentWidth; }
-    int optionsY() { return top + 70; }
+    int optionsY() { return roomNameY() + 24; }
 
     void render(GuiGraphics g, Font font) {
         int ink = 0xffdce8e4;
         g.drawString(font, tr("salasasa.form.family"), x + 1, top + 5, ink, false);
         g.drawString(font, tr("salasasa.form.variant"), subLabelX + 1, top + 5, ink, false);
         if (sidebar) g.drawString(font, tr("salasasa.form.presets"), x + 1, top + 25, ink, false);
-        g.drawString(font, tr("salasasa.form.length"), contentX, top + 29, ink, false);
-        g.drawString(font, tr("salasasa.ui.room_name"), contentX, top + 51, ink, false);
+        if (!fixedLength) g.drawString(font, tr("salasasa.form.length"), contentX, top + 29, ink, false);
+        g.drawString(font, tr("salasasa.ui.room_name"), contentX, roomNameY() + 5, ink, false);
     }
 }

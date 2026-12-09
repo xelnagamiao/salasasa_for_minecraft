@@ -1,5 +1,6 @@
 package cn.satori.mahjong.protocol;
 
+import cn.salasasa.platform.TableActionCatalog;
 import cn.satori.mahjong.protocol.TableScene.Tile;
 
 import com.google.gson.*;
@@ -29,6 +30,7 @@ final class TableTransition {
     private final List<Path> paths = new ArrayList<>();
     private final List<Tile> removed = new ArrayList<>();
     private final List<Cue> cues = new ArrayList<>();
+    private final List<TableAnnouncements.Call> announcements = new ArrayList<>();
     private final Set<String> changedTiles = new HashSet<>();
     private final long start;
     private final float duration;
@@ -71,6 +73,12 @@ final class TableTransition {
                         default -> 0;
                     };
             if (length == 0) continue;
+            if (event.has("announcement") && !(event.has("silent") && event.get("silent").getAsBoolean())) {
+                var action = TableActionCatalog.resolve(event.get("announcement").getAsString());
+                if (action != null && event.has("actor"))
+                    announcements.add(new TableAnnouncements.Call(event.get("actor").getAsInt(), action,
+                            start + Math.round(time * 1_000_000_000.0)));
+            }
             cues.add(
                     new Cue(
                             type,
@@ -236,6 +244,8 @@ final class TableTransition {
         return ease(raw / .24f) * (1 - ease((raw - .72f) / .28f));
     }
 
+    List<TableAnnouncements.Call> announcements() { return announcements; }
+
     List<TableScene.Sound> sounds() {
         var sounds = new ArrayList<TableScene.Sound>();
         for (Cue cue : cues) {
@@ -263,7 +273,7 @@ final class TableTransition {
                                 "call." + (cue.actor == cue.target ? "tsumo" : "ron");
                         default -> "";
                     };
-            if (!name.isEmpty()) {
+            if (!name.isEmpty() && !name.equals("none")) {
                 float delay = name.startsWith("tile.") ? .132f : 0;
                 sounds.add(
                         new TableScene.Sound(

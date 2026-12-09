@@ -9,8 +9,12 @@ import cn.salasasa.platform.BoardPerspective;
 import cn.salasasa.platform.HongqueTiles;
 import cn.salasasa.platform.HongqueWire;
 import cn.salasasa.platform.RecordedTable;
+import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaProtocol;
+import cn.salasasa.platform.TableActionCatalog;
+import cn.salasasa.platform.TableCallSound;
 import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.TableAnnouncements;
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableOrientation;
 import cn.satori.mahjong.protocol.TableScene;
@@ -86,8 +90,6 @@ final class PlayBoard {
     private long lastDragPacket;
     private final HandDragPreview handDrag = new HandDragPreview();
     private final boolean[] mutedStickers = new boolean[4];
-    private final String[] callLabels = new String[4];
-    private final long[] callLabelUntil = new long[4];
     private int seatMenuOpen = -1;
     private long lastCountdownSecond = -1;
     private int lastDecisionSoundTick = -1;
@@ -241,6 +243,7 @@ final class PlayBoard {
     }
 
     void clear() {
+        clearRecordCues();
         stickers.clear();
         hongqueVersion = hongqueEvent = hongqueResultRound = -1;
         clearRound();
@@ -269,7 +272,6 @@ final class PlayBoard {
         id = "";
         options = List.of();
         status = "";
-        Arrays.fill(callLabelUntil, 0);
         result = "";
         resultId = "";
         roundResult = null;
@@ -506,18 +508,12 @@ final class PlayBoard {
             }
             if (bool(action, "is_claim")) {
                 for (String operation : strings(action, "action_list")) {
-                    String voice = recordClaimVoice(operation);
-                    if (operation.equals("nuki")) voice = "call.nuki";
-                    if (operation.startsWith("hu_") && channel.equals("riichi")) voice = "call.ron";
-                    if (!voice.isEmpty()) cueVoice(events, actor, voice);
-                    showCallLabel(actor, operation);
+                    if (!bool(action, "silent")) cueCall(events, actor, actionVisual(operation));
                 }
             } else
                 for (String operation : strings(action, "action_list")) {
-                    if (operation.equals("tianting") || operation.equals("nc_jingdiao")) {
-                        cueVoice(events, actor, operation.equals("tianting") ? "call.tianting" : "call.ting");
-                        showCallLabel(actor, operation);
-                    }
+                    if (!bool(action, "silent") && (operation.equals("tianting") || operation.equals("nc_jingdiao")))
+                        cueCall(events, actor, actionVisual(operation));
                     String event =
                             switch (operation) {
                                 case "cut", "riichi_cut" -> "dahai";
@@ -533,8 +529,10 @@ final class PlayBoard {
                                 default -> null;
                             };
                     if (operation.equals("riichi_cut")) {
-                        if (channel.equals("shanghai")) cueVoice(events, actor, "call.ting");
-                        else cue(events, "reach", actor, -1);
+                        if (!bool(action, "silent")) {
+                            if (channel.equals("shanghai")) cueCall(events, actor, actionVisual(operation));
+                            else markCall(cue(events, "reach", actor, -1), actionVisual(operation));
+                        }
                     }
                     if (event != null) {
                         JsonObject e =
@@ -544,9 +542,7 @@ final class PlayBoard {
                                         number(action, "action_player", -1),
                                         number(action, "cut_from_player", -1));
                         if (bool(action, "silent")) e.addProperty("silent", true);
-                        if (operation.equals("nuki")) e.addProperty("voice", "call.nuki");
-                        if (channel.equals("wuhan") && operation.equals("buhua"))
-                            e.addProperty("voice", "call.kan");
+                        markCall(e, actionVisual(operation));
                         if (event.equals("dahai")) {
                             int discardActor = number(action, "action_player", -1);
                             lastDiscardSeat = discardActor;
@@ -854,7 +850,7 @@ final class PlayBoard {
                                 channel.equals("sichuan") ? seats[i].won : seats[i].revealed));
             return new TableCenter(
                             viewer,
-                            channel.equals("GB") ? "guobiao" : channel,
+                            channel.equals("GB") ? "guobiao" : standardNanchang() ? RuleCatalog.NANCHANG_STANDARD : channel,
                             sichuan.phase,
                             round,
                             Math.floorMod(Math.max(0, round - 1) / playerCount, 4),
@@ -970,8 +966,7 @@ final class PlayBoard {
                 remaining = Math.max(0, remaining - 1);
                 turn = actor;
                 if (kind.equals("supplement")) {
-                    cue(cues, "bupai", actor, -1);
-                    showCallLabel(actor, "bd");
+                    markCall(cue(cues, "bupai", actor, -1), TableActionCatalog.SUPPLEMENT);
                     status = player.displayName() + " " + tr("salasasa.hongque.supplement");
                 }
                 var draw = cue(cues, "tsumo", actor, -1);
@@ -1019,18 +1014,16 @@ final class PlayBoard {
                 }
                 var meld = cue(cues, extend ? "kakan" : kind.equals("triplet") ? "pon" : "chi", actor, from);
                 meld.addProperty("vertical_claim_face", tile);
-                meld.addProperty("silent", bool(event, "silent") || kind.equals("rainbow") || kind.equals("double"));
+                var action = actionVisual(kind);
+                if (bool(event, "silent")) meld.addProperty("silent", true);
+                else if (action == TableActionCatalog.RAINBOW || action == TableActionCatalog.DOUBLE) {
+                    markCall(meld, action);
+                    meld.addProperty("voice", "none");
+                } else markCall(meld, action);
             }
             case "claim_apply" -> {
                 String claim = text(event, "kind");
-                String motion = switch (claim) {
-                    case "win" -> "hu";
-                    case "triplet" -> "pon";
-                    case "sequence" -> "chi";
-                    default -> "";
-                };
-                if (!motion.isEmpty()) cueVoice(cues, actor, "call." + motion);
-                showCallLabel(actor, claim);
+                if (!bool(event, "silent")) cueCall(cues, actor, actionVisual(claim));
                 status = player.displayName() + " " + switch (claim) {
                     case "win" -> title("hu_first");
                     case "triplet" -> title("peng");
@@ -1114,13 +1107,16 @@ final class PlayBoard {
                 default -> "claim";
             })) continue;
             var tiles = intsOf(HongqueTiles.ids(HongqueWire.array(candidate, "tiles")));
-            result.add(new Choice(tr("salasasa.hongque." + kind),
-                    () -> submit(HongqueWire.action(id, tick, action, null, candidateId, null)), tiles));
+            var visual = kind.equals("win") && handAsk ? TableActionCatalog.TSUMO : actionVisual(kind);
+            var style = TableActionButtonStyle.forAction(visual);
+            String caption = style == null ? tr("salasasa.hongque." + kind) : style.caption();
+            result.add(new Choice(caption,
+                    () -> submit(HongqueWire.action(id, tick, action, null, candidateId, null)), tiles, visual));
         }
-        if (options.contains("pass")) result.add(new Choice(title("pass"), () -> submit(HongqueWire.action(id, tick, "pass", null, null, null))));
+        if (options.contains("pass")) result.add(actionChoice("pass", () -> submit(HongqueWire.action(id, tick, "pass", null, null, null))));
         if (options.contains("force_pass") && PlayPreferences.showGiveUpButton())
-            result.add(new Choice(title("force_pass"), () -> submit(HongqueWire.action(id, tick, "force_pass", null, null, null))));
-        if (options.contains("nuki")) result.add(new Choice(tr("salasasa.hongque.supplement"), () -> respond("supplement", 0, 0, null)));
+            result.add(actionChoice("force_pass", () -> submit(HongqueWire.action(id, tick, "force_pass", null, null, null))));
+        if (options.contains("nuki")) result.add(actionChoice("supplement", () -> respond("supplement", 0, 0, null)));
         return result;
     }
 
@@ -1161,48 +1157,47 @@ final class PlayBoard {
         }
     }
 
-    void playRecordCue(RecordedTable.ActionCue move) {
-        showCallLabel(move.seat(), move.action());
-        if (!move.sound().isEmpty()) {
-            JsonArray events = new JsonArray();
-            cueVoice(events, move.seat(), move.sound());
-            updateScene(projectedCenter(), events, scene.now(), false);
+    private TableScene recordCues = new TableScene();
+    private long recordCueVersion;
+
+    void clearRecordCues() {
+        recordCues = new TableScene();
+        recordCueVersion = 0;
+    }
+
+    TableScene soundScene() { return client.library.table == null ? scene : recordCues; }
+
+    List<TableAnnouncements.Call> visibleCalls(long now) { return soundScene().announcements(now); }
+
+    void playRecordCues(List<RecordedTable.ActionCue> moves) {
+        if (moves.isEmpty()) return;
+        JsonArray events = new JsonArray();
+        for (var move : moves) {
+            var playback = cue(events, "voice", move.seat(), -1);
+            markCall(playback, actionVisual(move.action()));
+            if (!move.sound().isEmpty()) playback.addProperty("voice", move.sound());
         }
+        long now = recordCues.now();
+        recordCues.sample(now);
+        recordCues.updateProjected(UUID.nameUUIDFromBytes(id.getBytes(StandardCharsets.UTF_8)),
+                ++recordCueVersion, List.of(), null, null, null, events, now, false);
     }
 
     int currentTurn() { return turn; }
 
-    private void showCallLabel(int actor, String action) {
-        if (actor < 0 || actor >= playerCount) return;
-        String label = switch (action) {
-            case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right", "chi_first", "chi_second", "chi_third",
-                    "sequence" -> title("chi_mid");
-            case "p", "peng", "peng_first", "peng_second", "peng_third", "triplet" -> title("peng");
-            case "g", "gang", "ag", "jg" -> title("gang");
-            case "hu", "hu_self", "hu_first", "hu_second", "hu_third", "win" -> title("hu_first");
-            case "bd" -> channel.equals("hongque") ? tr("salasasa.hongque.supplement") : "";
-            case "rainbow", "double", "hong_first", "hong_second", "hong_third" ->
-                    tr(action.equals("double") ? "salasasa.hongque.double" : "salasasa.hongque.rainbow");
-            case "nuki", "riichi" -> title(action);
-            case "tianting", "nc_jingdiao" -> title(action);
-            case "bh" -> title("buhua");
-            default -> "";
-        };
-        if (!label.isEmpty()) {
-            callLabels[actor] = label;
-            callLabelUntil[actor] = scene.now() + 750_000_000L;
-        }
+    private TableActionCatalog actionVisual(String action) {
+        return TableActionCatalog.resolve(action, channel);
     }
 
-    static String recordClaimVoice(String operation) {
-        return switch (operation) {
-            case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right",
-                    "chi_first", "chi_second", "chi_third" -> "call.chi";
-            case "p", "peng", "peng_first", "peng_second", "peng_third" -> "call.pon";
-            case "g", "gang" -> "call.kan";
-            case "hu", "hu_first", "hu_second", "hu_third" -> "call.hu";
-            default -> "";
-        };
+    private void markCall(JsonObject event, TableActionCatalog action) {
+        if (TableCallStyle.forAction(action) == null) return;
+        event.addProperty("announcement", action.name());
+        String voice = TableCallSound.voice(action, channel);
+        if (!voice.isEmpty()) event.addProperty("voice", voice);
+    }
+
+    private void cueCall(JsonArray events, int actor, TableActionCatalog action) {
+        if (TableCallStyle.forAction(action) != null) markCall(cue(events, "voice", actor, -1), action);
     }
 
     private void revealSettlementHands(JsonObject hands, JsonArray cues) {
@@ -2015,10 +2010,20 @@ final class PlayBoard {
                         resultId.isEmpty() ? null : resultId));
     }
 
-    private record Choice(String title, Runnable press, List<Integer> tiles) {
+    private record Choice(String title, Runnable press, List<Integer> tiles, TableActionCatalog visual) {
         Choice(String title, Runnable press) {
-            this(title, press, List.of());
+            this(title, press, List.of(), null);
         }
+
+        Choice(String title, Runnable press, TableActionCatalog visual) {
+            this(title, press, List.of(), visual);
+        }
+    }
+
+    private Choice actionChoice(String word, Runnable press) {
+        var visual = actionVisual(word);
+        var style = TableActionButtonStyle.forAction(visual);
+        return new Choice(style == null ? title(word) : style.caption(), press, visual);
     }
 
     private record ChiOption(String opt, int combo, List<Integer> pair, List<Integer> displayTiles) {}
@@ -2223,14 +2228,14 @@ final class PlayBoard {
             chiChoices.add(new Choice(pairStr, () -> {
                 choosingChi = false;
                 respond(co.opt(), target, co.combo(), co.pair().isEmpty() ? null : co.pair());
-            }, visualTiles));
+            }, visualTiles, TableActionCatalog.CHI));
         }
         if (choosingChi && chiChoices.size() > 1) {
             out.addAll(chiChoices);
             out.add(new Choice(tr("salasasa.ui.cancel"), () -> {
                 choosingChi = false;
                 client.update();
-            }));
+            }, TableActionCatalog.CANCEL));
             return out;
         }
         boolean chiEmitted = false;
@@ -2240,9 +2245,9 @@ final class PlayBoard {
                 if (!chiEmitted && !chiChoices.isEmpty()) {
                     chiEmitted = true;
                     if (chiChoices.size() == 1) {
-                        out.add(new Choice(tr("salasasa.library.cl"), chiChoices.getFirst().press()));
+                        out.add(actionChoice(opt, chiChoices.getFirst().press()));
                     } else {
-                        out.add(new Choice(tr("salasasa.library.cl"), () -> {
+                        out.add(actionChoice(opt, () -> {
                             choosingChi = true;
                             client.update();
                         }));
@@ -2254,7 +2259,7 @@ final class PlayBoard {
                 case "cut" -> {}
                 case "force_pass" -> {
                     if (PlayPreferences.showGiveUpButton())
-                        out.add(new Choice(title(opt), () -> respond(opt, target, 0, null)));
+                        out.add(actionChoice(opt, () -> respond(opt, target, 0, null)));
                 }
                 case "dingque" -> {
                     for (int i = 1; i <= 3; i++) {
@@ -2280,7 +2285,7 @@ final class PlayBoard {
                                             TableCenter center = scene.center(now);
                                             if (center != null) updateScene(center, new JsonArray(), now, false);
                                             client.update();
-                                        }));
+                                        }, choosingRiichi ? TableActionCatalog.CANCEL : actionVisual(opt)));
                 case "angang", "jiagang" -> {
                     Set<Integer> candidates = new LinkedHashSet<>();
                     JsonObject declared = ask.getAsJsonObject("kong_candidates");
@@ -2302,14 +2307,14 @@ final class PlayBoard {
                                 candidates.add(val);
                         }
                     for (int t : candidates)
-                        out.add(new Choice(title(opt) + label(t), () -> respond(opt, t, 0, null)));
+                        out.add(new Choice(title(opt) + " " + label(t), () -> respond(opt, t, 0, null), actionVisual(opt)));
                 }
                 case "buhua" -> {
                     for (int t : new LinkedHashSet<>(s.hand))
                         if (flowerTile(t))
-                            out.add(new Choice(tr("salasasa.ui.flw") + label(t), () -> respond(opt, t, 0, null)));
+                            out.add(new Choice(tr("salasasa.ui.flw") + label(t), () -> respond(opt, t, 0, null), actionVisual(opt)));
                 }
-                default -> out.add(new Choice(title(opt), () -> respond(opt, target, 0, null)));
+                default -> out.add(actionChoice(opt, () -> respond(opt, target, 0, null)));
             }
         }
         if (channel.equals("riichi")
@@ -2787,8 +2792,10 @@ final class PlayBoard {
                         @Override
                         protected void renderWidget(GuiGraphics g, int mx, int my, float dt) {
                             boolean hov = isHoveredOrFocused();
+                            var style = TableActionButtonStyle.forAction(item.visual());
+                            int accent = style == null ? 0xffc468 : style.accent();
                             g.fill(getX() - 1, getY() - 1, getX() + getWidth() + 1, getY() + getHeight() + 1,
-                                    hov ? 0xffffc468 : 0xff466273);
+                                    (hov ? 0xff000000 : 0x99000000) | accent);
                             g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(),
                                     hov ? 0xf0253a4a : 0xee16242e);
                             int tw = 16;
@@ -2811,7 +2818,7 @@ final class PlayBoard {
                             net.minecraft.network.chat.Component.literal(item.title())));
                     screen.widget(cardBtn);
                 } else {
-                    var cancelBtn = screen.button(item.title(), bx, cy + 5, 52, item.press());
+                    var cancelBtn = actionButton(screen, item, bx, cy + 5, 52);
                     cancelBtn.active = pausedAt == 0;
                 }
             }
@@ -2823,14 +2830,19 @@ final class PlayBoard {
             for (int i = 0; i < choices.size(); i++) {
                 Choice item = choices.get(i);
                 int n = Math.min(cols, choices.size() - (i / cols) * cols);
-                screen.button(
-                        item.title(),
-                        left + (available - n * 65) / 2 + (i % cols) * 65,
-                        screen.height - 47 - (i / cols) * 21,
-                        64,
-                        item.press()).active = pausedAt == 0;
+                actionButton(screen, item, left + (available - n * 65) / 2 + (i % cols) * 65,
+                        screen.height - 47 - (i / cols) * 21, 64).active = pausedAt == 0;
             }
         }
+    }
+
+    private static net.minecraft.client.gui.components.Button actionButton(SalasasaScreen screen, Choice item,
+                                                                           int x, int y, int width) {
+        var style = TableActionButtonStyle.forAction(item.visual());
+        if (style == null) return screen.button(item.title(), x, y, width, item.press());
+        var button = style.createButton(item.title(), x, y, width, item.press());
+        screen.widget(button);
+        return button;
     }
 
     private boolean maySeeWaits() {
@@ -2940,7 +2952,7 @@ final class PlayBoard {
             client.update();
         }
         if (roundResult != null && roundResult.needsWidgetRefresh()) client.update();
-        calls.tick(scene, true);
+        calls.tick(soundScene(), true);
         if (client.online && actionDeadline > 0 && !options.isEmpty()) {
             long sec = Math.max(0, (actionDeadline - actionClockNow() + 999999999L) / 1000000000L);
             // Casual mode uses 0 or a 24h sentinel timer (no time limit), so don't display countdown.
@@ -2966,6 +2978,7 @@ final class PlayBoard {
             }
         }
         var visibleCenter = scene.center(scene.now());
+        TableCallHud.renderBoard(g, font, width, height, this, client.pos);
         g.drawString(font, roundCaption(visibleCenter), 8, 7, -1);
         renderSeats(g, font, width, height, mouseX, mouseY);
         if (!teamScore.isEmpty()) {
@@ -3016,21 +3029,27 @@ final class PlayBoard {
         };
         int displayRound = visibleCenter == null ? round : visibleCenter.matchRound();
         int displayRemaining = visibleCenter == null ? remaining : visibleCenter.remaining();
-        if (channel.equals("wuhan") || channel.equals("nanchang")) {
+        boolean standardNanchang = standardNanchang();
+        if (channel.equals("wuhan") || channel.equals("nanchang") && !standardNanchang) {
             String heading = tr("salasasa.hud.regional_round", tr(rule), displayRound, maxRound * playerCount, displayRemaining);
             return channel.equals("wuhan") && bool(regionalInfo, "sea")
                     ? heading + " · " + tr("salasasa.regional.sea") : heading;
         }
-        if (channel.equals("riichi") && displayRound > 0) {
+        if ((channel.equals("riichi") || standardNanchang) && displayRound > 0) {
             int windIndex = visibleCenter == null ? (displayRound - 1) / playerCount % 4 : visibleCenter.roundWind();
             int handNumber = visibleCenter == null ? (displayRound - 1) % playerCount + 1 : visibleCenter.round();
             String wind = tr("salasasa.hud.riichi_wind." + windIndex);
             String number = tr("salasasa.hud.riichi_hand." + handNumber);
-            return tr("salasasa.hud.riichi_round", tr(rule), wind, number, displayRemaining);
+            return tr("salasasa.hud.riichi_round",
+                    tr(standardNanchang ? "salasasa.rule.nanchang.standard" : rule), wind, number, displayRemaining);
         }
         int total = maxRound * (channel.equals("hongque") ? 1 : playerCount);
         return tr("salasasa.hud.round", tr(rule),
                 unlimited ? Integer.toString(displayRound) : displayRound + "/" + total, displayRemaining);
+    }
+
+    private boolean standardNanchang() {
+        return channel.equals("nanchang") && text(regionalInfo, "rule_version").equals("nanchang-standard");
     }
 
     private void updateRegionalInfo(JsonObject frame, JsonArray events) {
@@ -3145,12 +3164,6 @@ final class PlayBoard {
             }
             var slot = scoreSlot(i, width, height);
             SeatCompass.score(g, font, slot, name, value, i == turn, i == viewer);
-            if (scene.now() < callLabelUntil[i]) {
-                int labelWidth = font.width(callLabels[i]) + 10;
-                int labelX = slot.x() + (slot.width() - labelWidth) / 2, labelY = Math.max(2, slot.y() - 17);
-                g.fill(labelX, labelY, labelX + labelWidth, labelY + 15, 0xe0182228);
-                g.drawCenteredString(font, callLabels[i], labelX + labelWidth / 2, labelY + 4, 0xffffdc86);
-            }
             boolean hovered = allowHover
                     && mouseX >= slot.x() && mouseX <= slot.x() + slot.width()
                     && mouseY >= slot.y() && mouseY <= slot.y() + 24;

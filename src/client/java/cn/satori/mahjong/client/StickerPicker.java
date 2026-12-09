@@ -24,7 +24,8 @@ final class StickerPicker {
             return;
         }
         String label = Component.translatable("salasasa.sticker.open").getString();
-        // Compact slim vertical 2-character button: "表" on top, "情" below
+        String compact = Component.translatable("salasasa.sticker.short").getString();
+        // The compact text fits the narrow vertical button and the tooltip uses the full label.
         int btnW = 16;
         int btnH = 26;
         int anchorY = Math.max(58, screen.height - 101);
@@ -40,11 +41,11 @@ final class StickerPicker {
                         getX(), getY(), getWidth(), getHeight());
                 var font = Minecraft.getInstance().font;
                 int color = isHoveredOrFocused() ? 0xffffe29c : 0xffffffff;
-                if (label.length() >= 2) {
-                    g.drawCenteredString(font, label.substring(0, 1), getX() + getWidth() / 2, getY() + 3, color);
-                    g.drawCenteredString(font, label.substring(1, 2), getX() + getWidth() / 2, getY() + 14, color);
+                if (compact.length() == 2) {
+                    g.drawCenteredString(font, compact.substring(0, 1), getX() + getWidth() / 2, getY() + 3, color);
+                    g.drawCenteredString(font, compact.substring(1), getX() + getWidth() / 2, getY() + 14, color);
                 } else {
-                    g.drawCenteredString(font, label, getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, color);
+                    g.drawCenteredString(font, compact, getX() + getWidth() / 2, getY() + (getHeight() - 8) / 2, color);
                 }
             }
         };

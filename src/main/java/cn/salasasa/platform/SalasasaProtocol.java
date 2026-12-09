@@ -47,6 +47,10 @@ public final class SalasasaProtocol {
         return j;
     }
 
+    public static JsonObject syncMyRoom() {
+        return message("room/sync_my_room");
+    }
+
     private static JsonObject room(String type, String id, Long revision) {
         JsonObject j = message("room/" + type);
         j.addProperty("room_id", id);
@@ -233,6 +237,23 @@ public final class SalasasaProtocol {
         JsonObject j = message("reconnect_response");
         j.addProperty("reconnect", accept);
         return j;
+    }
+
+    public static JsonObject resyncGame(String gameId) {
+        JsonObject request = message("resync_gamestate");
+        request.addProperty("gamestate_id", gameId);
+        return request;
+    }
+
+    public static boolean isGameSnapshot(JsonObject packet) {
+        if (!packet.has("type") || !packet.get("type").isJsonPrimitive()) return false;
+        String type = packet.get("type").getAsString();
+        if (!type.endsWith("/game_start") && !type.endsWith("/reconnect")) return false;
+        var info = HongqueWire.object(packet, "game_info");
+        var hongque = HongqueWire.object(packet, "hongque_state");
+        return info != null || hongque != null && hongque.has("players")
+                && hongque.has("sync_mode") && hongque.get("sync_mode").isJsonPrimitive()
+                && "reconnect".equals(hongque.get("sync_mode").getAsString());
     }
 }
 

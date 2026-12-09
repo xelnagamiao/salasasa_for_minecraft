@@ -13,6 +13,7 @@ import cn.salasasa.local.sichuan.Sichuan;
 import cn.salasasa.local.sichuan.SichuanSettlement;
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.RuleCatalog;
+import cn.salasasa.platform.PublicTableCall;
 import cn.salasasa.platform.TurtleSticker;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 
@@ -146,7 +147,7 @@ final class LocalMatch {
         hongzhongFlow = rule.equals("hongzhong") ? new HongzhongTableFlow(this) : null;
         shanghaiFlow = rule.equals("shanghai") ? new ShanghaiTableFlow(this) : null;
         indicatorFlow = rule.equals("beijing") || rule.equals("nanchang")
-                ? new IndicatorTableFlow(this, rule.equals("beijing")) : null;
+                ? new IndicatorTableFlow(this, spec) : null;
         wuhanFlow = rule.equals("wuhan") ? new WuhanTableFlow(this) : null;
         zhongyong = rule.equals("zhongyong");
         sichuan = rule.equals("sichuan");
@@ -192,7 +193,8 @@ final class LocalMatch {
                 });
         if (seats.stream().noneMatch(p -> p.bot < 0))
             throw new IllegalArgumentException("至少需要一位真人玩家");
-        if (!hongque) Collections.rotate(seats, -new TableRandom(seed).below(playerCount));
+        if (indicatorFlow != null && indicatorFlow.nanchangStandard) new TableRandom(seed).shuffle(seats);
+        else if (!hongque) Collections.rotate(seats, -new TableRandom(seed).below(playerCount));
         for (int i = 0; i < playerCount; i++) seats.get(i).original = i;
     }
 
@@ -309,6 +311,11 @@ final class LocalMatch {
     void broadcast(JsonObject packet) {
         for (var p : seats) send(p, packet);
         emitWorldView();
+        PublicTableCall.fromAction(packet.getAsJsonObject("do_action_info"), rule).forEach(this::emitWorldCall);
+    }
+
+    void emitWorldCall(PublicTableCall call) {
+        output.accept(obj("event", "worldCall", "packet", call.payload()));
     }
 
     /** Public bystander projection synced to all nearby players on the server. */
@@ -1735,6 +1742,7 @@ final class LocalMatch {
         for (int i = 0; i < seats.size(); i++)
             send(seats.get(i), packet("do_action", "do_action_info", i == actor ? info : others));
         emitWorldView();
+        PublicTableCall.fromAction(info, rule).forEach(this::emitWorldCall);
     }
 
     static void addHandProjection(JsonObject packet, TablePlayer player) {
@@ -2943,14 +2951,14 @@ final class LocalMatch {
             round = num(next, "round", round + 1);
             honba = num(next, "honba", 0);
         } else if (indicatorFlow != null) {
-            boolean repeat = indicatorFlow.beijing && lastWinner == 0;
+            boolean repeat = indicatorFlow.nanchangStandard ? lastWinner <= 0 : indicatorFlow.beijing && lastWinner == 0;
             if (!repeat) {
                 if (round >= 4 * maxRound) {
                     end();
                     return;
                 }
                 round++;
-                int next = indicatorFlow.beijing ? 1 : lastWinner;
+                int next = indicatorFlow.beijing || indicatorFlow.nanchangStandard ? 1 : lastWinner;
                 if (next > 0) Collections.rotate(seats, -next);
             }
         } else if (hongzhongFlow != null || shanghaiFlow != null) {
@@ -3028,15 +3036,16 @@ final class LocalMatch {
                         .sorted(Comparator.comparingInt((TablePlayer s) -> s.score).reversed())
                         .toList();
         int teamWinner = doubles ? winningSichuanTeam() : -1;
+        boolean competitionRanking = exchange || indicatorFlow != null && indicatorFlow.nanchangStandard;
         for (int rank = 0; rank < playerCount; rank++) {
             var p = sorted.get(rank);
             int place =
                     doubles ? (teamWinner < 0 || seats.indexOf(p) % 2 == teamWinner ? 1 : 2)
-                    : exchange
+                    : competitionRanking
                             ? 1 + (int) entry.stream().filter(s -> s.score > p.score).count()
                             : rank + 1;
             int ties = (int) entry.stream().filter(s -> s.score == p.score).count();
-            double competition = exchange ? 5 - place - (ties - 1) * 0.5 : 0;
+            double competition = competitionRanking ? 5 - place - (ties - 1) * 0.5 : 0;
             var row =
                     obj(
                             "user_id",
@@ -3054,7 +3063,7 @@ final class LocalMatch {
                                     ? competition
                                     : pts.get(p.original).getAsDouble()
                                             - riichiFlow.resultPenalty(p));
-            if (exchange) row.addProperty("competition_points", competition);
+            if (competitionRanking) row.addProperty("competition_points", competition);
             if (doubles) row.addProperty("team_id", seats.indexOf(p) % 2);
             standings.add("" + seats.indexOf(p), row);
         }

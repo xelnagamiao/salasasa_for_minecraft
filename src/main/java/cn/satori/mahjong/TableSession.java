@@ -3,6 +3,8 @@ package cn.satori.mahjong;
 import cn.salasasa.local.LocalRulesHost;
 import cn.salasasa.platform.LobbyRules;
 import cn.salasasa.platform.RuleCatalog;
+import cn.salasasa.platform.TableActionCatalog;
+import cn.salasasa.platform.PublicTableCall;
 import cn.satori.mahjong.protocol.TableOrientation;
 
 import com.google.gson.*;
@@ -265,6 +267,11 @@ public final class TableSession implements AutoCloseable {
                 case "notice" -> {
                     var requester = displayRequester == null ? null : level.getServer().getPlayerList().getPlayer(displayRequester);
                     if (requester != null) requester.displayClientMessage(Component.literal(packet.get("message").getAsString()), true);
+                }
+                case "call" -> {
+                    int actor = packet.get("actor").getAsInt();
+                    var call = PublicTableCall.meld(actor, TableActionCatalog.resolve(packet.get("action").getAsString()));
+                    if (call != null) broadcastWorldCall(call.payload());
                 }
             }
         });
@@ -923,6 +930,15 @@ public final class TableSession implements AutoCloseable {
                     if (player != null && !seatedPlayers.contains(player)) send(player, "worldHover", packet, false);
                 }
             }
+            case "worldCall" -> {
+                if (lastWorldView == null) break;
+                var call = e.getAsJsonObject("packet");
+                int actor = call.get("actor").getAsInt();
+                if (!physicalChairs.isEmpty() && actor >= physicalChairs.size()) break;
+                if (!physicalChairs.isEmpty()) call.addProperty("actor", TableOrientation.cloudSeat(physicalChairs.get(actor)));
+                call.addProperty("chair_offset", sceneChairOffset);
+                broadcastWorldCall(call);
+            }
             case "packet" -> {
                 UUID id = UUID.fromString(e.get("player").getAsString());
                 var p = server.getPlayerList().getPlayer(id);
@@ -953,6 +969,15 @@ public final class TableSession implements AutoCloseable {
         var chairs = new JsonArray();
         physicalChairs.forEach(chairs::add);
         snapshot.add("physical_chairs", chairs);
+    }
+
+    private void broadcastWorldCall(JsonObject call) {
+        if (!(table.getLevel() instanceof ServerLevel level)) return;
+        var seatedPlayers = new HashSet<>(seated().values());
+        var center = table.getBlockPos().getCenter();
+        for (ServerPlayer player : level.players())
+            if (!seatedPlayers.contains(player) && player.distanceToSqr(center) <= 16.0 * 16.0)
+                send(player, "worldCall", call, false);
     }
 
     /** Outside-table right-click on a bot chair only removes its occupant. */

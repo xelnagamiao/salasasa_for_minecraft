@@ -1,9 +1,10 @@
 VOICEVOX:四国めたん
 
-bupai.ogg and nuki.ogg: VOICEVOX:四国めたん, ノーマル (style 2), VOICEVOX Core 0.17.1.
-Kana: bupai ブウパ'イ, nuki ヌ'キ. Speed 1.1, leading silence 35 ms, trailing silence 60 ms.
-tianting.ogg and ting.ogg: same model and settings; kana ティエンティ'ン and ティ'ン.
-SatoriMahjong calls: chi, pon, kan, reach, ron, tsumo, ryukyoku, buhua, hu.
+buhua, bupai, nuki, ting: VOICEVOX:四国めたん, ノーマル (style 2),
+VOICEVOX Core 0.17.1, speed 1.1, leading silence 35 ms, trailing silence 60 ms.
+Kana: buhua ホカ', bupai ホジュウハ'イ, nuki ペ'イ, ting テンパ'イ.
+tianting.ogg retains the original VOICEVOX Core 0.17.0 recording; kana ティエンティ'ン.
+SatoriMahjong calls: chi, pon, kan, reach, ron, tsumo, ryukyoku, hu.
 Synthesized with VOICEVOX Core 0.17.0, voicevox_vvm 0.16.4 / 0.vvm, normal style 2.
 Approved light profile: natural speed, individual phoneme timing, restrained pitch,
 gentle frequency shaping, short fades and active RMS normalization.

@@ -152,9 +152,9 @@ public final class ActivePublicReturn {
             proof.addProperty("clickedOwnChair", true);
             return true;
         }
-        if (c.page == SalasasaClient.Page.RECONNECT && !reconnectClicked && mc.screen instanceof SalasasaScreen screen) {
+        if (c.hasReturnOffer() && !reconnectClicked && mc.screen instanceof SalasasaScreen screen) {
             reconnectClicked = true;
-            MixedPeerHarness.click(screen, net.minecraft.network.chat.Component.translatable("salasasa.ui.rejoin_match").getString());
+            MixedPeerHarness.click(screen, net.minecraft.network.chat.Component.translatable("salasasa.rejoin.resume").getString());
             return true;
         }
         if (c.page != SalasasaClient.Page.GAME || !c.board.active || !(mc.player.getVehicle() instanceof TableSeatEntity)) return true;

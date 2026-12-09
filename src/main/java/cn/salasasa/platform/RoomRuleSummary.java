@@ -48,6 +48,7 @@ public final class RoomRuleSummary {
             case "riichi" -> Set.of("claim_protection", "dora_tips", "open_cuohe", "starting_score",
                     "red_dora", "allow_kuikae", "open_xiru", "open_tobi", "hepai_way").contains(key);
             case "sichuan", "qingque" -> Set.of("claim_protection", "tactical_call").contains(key);
+            case "nanchang" -> key.equals("tactical_call");
             case "hongque" -> key.equals("hepai_way");
             default -> false;
         };
@@ -99,7 +100,8 @@ public final class RoomRuleSummary {
         String v = raw.getAsString();
         return switch (key) {
             case "hepai_limit" -> LobbyRules.jinluoEnabled(config) ? v + " 番" : v;
-            case "game_round" -> switch (v) { case "1" -> "东风"; case "2" -> "半庄"; case "4" -> "全庄"; default -> v + " 圈"; };
+            case "game_round" -> RuleCatalog.NANCHANG_STANDARD.equals(text(config, "sub_rule")) ? "四圈"
+                    : switch (v) { case "1" -> "东风"; case "2" -> "半庄"; case "4" -> "全庄"; default -> v + " 圈"; };
             case "round_timer", "step_timer", "tactical_grace_seconds" -> v + " 秒";
             case "random_seed" -> {
                 boolean fixed = config.has("is_player_set_random_seed")

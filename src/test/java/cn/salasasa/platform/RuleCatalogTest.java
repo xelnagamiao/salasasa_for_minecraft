@@ -41,6 +41,25 @@ final class RuleCatalogTest {
     }
 
     @Test
+    void nanchangStandardUsesItsOwnFixedProfile() {
+        var spec = RuleCatalog.requirePreset("nanchang_standard");
+        assertTrue(spec.hasLocalEngine());
+        assertTrue(RuleCatalog.supportsOnlinePreset(spec));
+        var draft = LobbyRules.defaults("nanchang", "dongfeng");
+        draft.addProperty("gameround", 1);
+        var standard = LobbyRules.tableConfig(spec.preset(), draft);
+        assertEquals("room/create_Nanchang_room", standard.get("type").getAsString());
+        assertEquals(RuleCatalog.NANCHANG_STANDARD, standard.get("sub_rule").getAsString());
+        assertEquals("nanchang-standard", standard.getAsJsonObject("detailed_config").get("rule_version").getAsString());
+        assertEquals(4, standard.get("gameround").getAsInt());
+        assertEquals(1, LobbyRules.tableConfig("nanchang", draft).get("gameround").getAsInt());
+        standard.addProperty("room_rule", "nanchang");
+        assertTrue(RuleCatalog.supportsOnlineRoom(standard));
+        standard.addProperty("max_player", 3);
+        assertFalse(RuleCatalog.supportsOnlineRoom(standard));
+    }
+
+    @Test
     void onlineRoomSupportMatchesPlatformRulesAndSeats() {
         JsonObject qingque = new JsonObject();
         qingque.addProperty("room_rule", "qingque");

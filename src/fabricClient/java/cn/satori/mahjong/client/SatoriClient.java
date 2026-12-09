@@ -90,7 +90,10 @@ public final class SatoriClient implements ClientModInitializer {
                 });
         BlockEntityRenderers.register(SatoriMahjong.tableEntityType(), TableRenderer::new);
         net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback.EVENT.register(
-                (graphics, tickCounter) -> OutsideChairBotScreen.renderHint(graphics));
+                (graphics, tickCounter) -> {
+                    TableCallHud.renderNearby(graphics);
+                    OutsideChairBotScreen.renderHint(graphics);
+                });
         ClientPlayNetworking.registerGlobalReceiver(
                 TablePackets.Open.TYPE, (packet, context) -> TABLES.open(packet));
         ClientPlayNetworking.registerGlobalReceiver(

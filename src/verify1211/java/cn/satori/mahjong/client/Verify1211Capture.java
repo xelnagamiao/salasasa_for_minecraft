@@ -69,9 +69,14 @@ public final class Verify1211Capture implements ClientModInitializer {
     private DiscardAndWinCapture discardCapture;
     private LocalHandDragCapture handDragCapture;
     private RuleParityCapture ruleParityCapture;
+    private TableCallCapture tableCallCapture;
 
     @Override
     public void onInitializeClient() {
+        if (System.getProperty("salasasa.verifyReconnect") != null) {
+            OnlineReconnectCapture.start();
+            return;
+        }
         if (System.getProperty("salasasa.handDragWitness") != null) {
             var witness = new HandDragWitnessCapture();
             ClientTickEvents.END_CLIENT_TICK.register(witness::tick);
@@ -247,6 +252,11 @@ public final class Verify1211Capture implements ClientModInitializer {
                         snap(mc, "player-group");
                         settlementCapture = new SettlementAndStickCapture(c);
                         step = 208;
+                        break;
+                    }
+                    if (Boolean.getBoolean("salasasa.verifyTableCalls")) {
+                        tableCallCapture = new TableCallCapture(this::snap);
+                        step = 218;
                         break;
                     }
                     if (Boolean.getBoolean("salasasa.verifyDoraSweep")) {
@@ -1036,6 +1046,9 @@ public final class Verify1211Capture implements ClientModInitializer {
                         waitTicks = 10;
                         step = 14;
                     }
+                }
+                case 218 -> {
+                    if (tableCallCapture.tick(mc)) step = 99;
                 }
                 case 211 -> {
                     if (discardCapture.tick(mc)) {

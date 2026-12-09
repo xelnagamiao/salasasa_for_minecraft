@@ -1,10 +1,13 @@
 package cn.satori.mahjong.client;
 
+import cn.salasasa.platform.TableActionCatalog;
+import cn.salasasa.platform.PublicTableCall;
 import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.HongqueWire;
 import cn.satori.mahjong.TableBlockEntity;
 import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.satori.mahjong.protocol.TableCenter;
+import cn.satori.mahjong.protocol.TableAnnouncements;
 import cn.satori.mahjong.protocol.TableLayout;
 import cn.satori.mahjong.protocol.TableOrientation;
 import cn.satori.mahjong.protocol.TableScene.Tile;
@@ -56,6 +59,9 @@ final class WorldLocalBoards {
     private record Key(ResourceKey<Level> dimension, BlockPos pos) {}
 
     private static final Map<Key, Snapshot> TABLES = new HashMap<>();
+    private record Calls(TableAnnouncements timeline, float rotation) {}
+    record NearbyCall(BlockPos pos, float rotation, TableAnnouncements.Call call) {}
+    private static final Map<Key, Calls> CALLS = new HashMap<>();
 
     private WorldLocalBoards() {}
 
@@ -71,7 +77,32 @@ final class WorldLocalBoards {
     }
 
     static void clear(ResourceKey<Level> dimension, BlockPos pos) {
-        TABLES.remove(new Key(dimension, pos.immutable()));
+        var key = new Key(dimension, pos.immutable());
+        TABLES.remove(key);
+        CALLS.remove(key);
+    }
+
+    static void announce(ResourceKey<Level> dimension, BlockPos pos, JsonObject packet) {
+        if (packet == null) return;
+        int actor = PlayBoard.number(packet, "actor", -1);
+        var action = TableActionCatalog.resolve(PlayBoard.text(packet, "action"));
+        if (PublicTableCall.meld(actor, action) == null) return;
+        var key = new Key(dimension, pos.immutable());
+        float rotation = TableOrientation.sceneDegrees(0, PlayBoard.number(packet, "chair_offset", 0));
+        var calls = CALLS.computeIfAbsent(key, k -> new Calls(new TableAnnouncements(), rotation));
+        calls.timeline().add(new TableAnnouncements.Call(actor, action, System.nanoTime()));
+        if (calls.rotation() != rotation) CALLS.put(key, new Calls(calls.timeline(), rotation));
+    }
+
+    static List<NearbyCall> activeCalls(ResourceKey<Level> dimension, long now) {
+        var result = new ArrayList<NearbyCall>();
+        CALLS.entrySet().removeIf(entry -> {
+            var calls = entry.getValue().timeline().visible(now);
+            if (entry.getKey().dimension().equals(dimension))
+                for (var call : calls) result.add(new NearbyCall(entry.getKey().pos(), entry.getValue().rotation(), call));
+            return calls.isEmpty();
+        });
+        return result;
     }
 
     static void hover(ResourceKey<Level> dimension, BlockPos pos, JsonObject packet) {
@@ -109,6 +140,7 @@ final class WorldLocalBoards {
 
     static void clearAll() {
         TABLES.clear();
+        CALLS.clear();
     }
 
     static Snapshot forTable(TableBlockEntity table) {
@@ -259,7 +291,9 @@ final class WorldLocalBoards {
         }
         TableCenter center = new TableCenter(
                 0,
-                rule.equals("GB") ? "guobiao" : rule,
+                rule.equals("GB") ? "guobiao" : PlayBoard.text(j, "sub_rule")
+                        .equals(cn.salasasa.platform.RuleCatalog.NANCHANG_STANDARD)
+                        ? cn.salasasa.platform.RuleCatalog.NANCHANG_STANDARD : rule,
                 "",
                 round,
                 Math.floorMod(Math.max(0, round - 1) / playersCount, 4),

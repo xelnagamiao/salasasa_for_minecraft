@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.resources.language.I18n;
 
 final class RuleParityCapture {
     private final BiConsumer<Minecraft, String> snap;
@@ -17,6 +18,7 @@ final class RuleParityCapture {
     private long start;
     private int stage;
     private boolean committed;
+    private boolean japaneseSupplementCaptured;
 
     RuleParityCapture(BiConsumer<Minecraft, String> snap) { this.snap = snap; }
 
@@ -35,6 +37,13 @@ final class RuleParityCapture {
             return false;
         }
         long millis = (System.nanoTime() - start) / 1_000_000L;
+        if (stage == 3 && millis >= 4_850 && !japaneseSupplementCaptured
+                && "ja_jp".equals(mc.options.languageCode)) {
+            if (!I18n.get("salasasa.hongque.supplement").equals("補充牌"))
+                throw new IllegalStateException("Minecraft did not load the Japanese supplement label");
+            snap.accept(mc, "supplement");
+            japaneseSupplementCaptured = true;
+        }
         if (stage == 1 && millis >= 2_300) {
             snap.accept(mc, "rules");
             client.online = false;

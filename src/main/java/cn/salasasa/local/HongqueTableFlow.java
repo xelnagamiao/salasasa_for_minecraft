@@ -121,6 +121,10 @@ final class HongqueTableFlow {
         }
         for (var p : game.seats) game.send(p, update(p, events));
         game.emitWorldView();
+        for (var event : events) {
+            var call = cn.salasasa.platform.PublicTableCall.fromHongque(event);
+            if (call != null) game.emitWorldCall(call);
+        }
     }
 
     private void openHand(List<JsonObject> events, boolean opening) {

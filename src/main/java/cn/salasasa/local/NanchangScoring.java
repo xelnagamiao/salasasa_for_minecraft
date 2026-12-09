@@ -4,6 +4,7 @@ import static cn.salasasa.local.Wire.*;
 
 import cn.salasasa.local.ScoringMeld.Kind;
 import cn.salasasa.local.shape.HandShape;
+import cn.salasasa.platform.RuleCatalog;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
-/** Default MIL 2026 geometry and win scoring, including physical-versus-wild jing. */
+/** Shared Nanchang hand shapes and profile-specific win scoring. */
 final class NanchangScoring {
     enum Shape { ALL_TRIPLETS, SEVEN_PAIRS, STANDARD, THIRTEEN_LAN }
     private static final int[] SPACED = spacedPatterns();
@@ -42,6 +43,7 @@ final class NanchangScoring {
         }
         var jing = jing(indicator);
         boolean self = flag(context, "self", false);
+        boolean standard = RuleCatalog.NANCHANG_STANDARD.equals(str(context, "sub_rule", ""));
         var forms = shapes(hand, melds, jing, self ? 0 : tile);
         if (forms.isEmpty()) return invalid;
         boolean heaven = flag(context, "heaven", false);
@@ -51,22 +53,26 @@ final class NanchangScoring {
         int payer = self ? -1 : num(context, "payer", (player + 3) % 4);
         if (heaven || earth) {
             boolean pureWait = heaven
-                    ? hand.stream().distinct().filter(t -> !jing.contains(t)).anyMatch(t -> {
+                    ? hand.stream().distinct().filter(t -> standard ? jing.contains(t) : !jing.contains(t)).anyMatch(t -> {
                         var ready = new ArrayList<>(hand);
                         ready.remove(t);
                         return !jingdiao(ready, melds, jing).isEmpty();
                     })
                     : !jingdiao(before, melds, jing).isEmpty();
             int amount = pureWait ? 40 : 20;
-            return quote(0, 1, payments(player, dealer, payer, 0, 0, false, amount),
-                    List.of((heaven ? "天和" : "地和") + (pureWait ? "精吊" : "")), amount);
+            String name = (heaven ? "天和" : "地和") + (pureWait ? "精吊" : "");
+            var result = quote(0, 1, payments(player, dealer, payer, 0, 0, false, amount), List.of(name), amount);
+            result.add("fan_values", obj(name, amount));
+            return result;
         }
         var natural = shapes(hand, melds, Set.of(), 0);
         var keys = new LinkedHashMap<String, Integer>();
         var discarded = context.has("own_discards") ? ints(context.getAsJsonArray("own_discards")) : List.<Integer>of();
-        for (int spent : discarded) {
-            if (spent == indicator) keys.merge("正精", 2, Integer::sum);
-            else if (jing.contains(spent)) keys.merge("副精", 1, Integer::sum);
+        if (!standard) {
+            for (int spent : discarded) {
+                if (spent == indicator) keys.merge("正精", 2, Integer::sum);
+                else if (jing.contains(spent)) keys.merge("副精", 1, Integer::sum);
+            }
         }
         if (self && flag(context, "kongDraw", false)) keys.put("杠开", 1);
         var declared = self && flag(context, "jingdiao", false)
@@ -82,7 +88,7 @@ final class NanchangScoring {
             int german = 0;
             if (hard) {
                 fans.put(rivals ? "德国" : "德中德", rivals ? 1 : 2);
-                german = rivals ? 5 : 10;
+                german = standard || rivals ? 5 : 10;
             }
             switch (shape) {
                 case ALL_TRIPLETS -> fans.put("大七对", 2);
@@ -93,9 +99,11 @@ final class NanchangScoring {
                 }
                 default -> {}
             }
+            if (standard && fans.isEmpty()) fans.put("平和", 0);
             int fan = fans.values().stream().mapToInt(Integer::intValue).sum();
-            int[] deltas = payments(player, dealer, payer, fan, german, !declared.isEmpty(), 0);
-            var result = quote(fan, fan, deltas, new ArrayList<>(fans.keySet()), 0);
+            int[] deltas = payments(player, dealer, payer, fan, german, !declared.isEmpty(), 0, standard);
+            var result = quote(fan, standard ? 1 : fan, deltas, new ArrayList<>(fans.keySet()), 0);
+            result.add("fan_values", obj("values", fans).get("values"));
             if (best == null || deltas[player] > num(best, "points", 0)
                     || deltas[player] == num(best, "points", 0) && fan >= num(best, "fan", 0)) {
                 result.addProperty("points", deltas[player]);
@@ -160,15 +168,23 @@ final class NanchangScoring {
     }
 
     static int[] payments(int winner, int dealer, int payer, int fan, int german, boolean jingdiao, int fixed) {
+        return payments(winner, dealer, payer, fan, german, jingdiao, fixed, false);
+    }
+
+    private static int[] payments(int winner, int dealer, int payer, int fan, int german,
+            boolean jingdiao, int fixed, boolean standard) {
         var deltas = new int[4];
         for (int i = 0; i < 4; i++) {
             if (i == winner) continue;
             int effective = fan + (payer < 0 ? 1 : 0) + (winner == dealer || i == dealer ? 1 : 0) + (i == payer ? 1 : 0);
-            int bonus = payer < 0 || i == payer ? german + (jingdiao ? 5 : 0) : 0;
-            int value = fixed > 0 ? fixed : (1 << Math.min(6, effective)) + bonus;
+            int extra = standard && (german != 0 || jingdiao) ? 5 : german + (jingdiao ? 5 : 0);
+            int bonus = payer < 0 || i == payer ? extra : 0;
+            int value = fixed > 0 ? fixed : (1 << cappedFan(effective, standard)) + bonus;
             deltas[i] -= value;
             deltas[winner] += value;
         }
         return deltas;
     }
+
+    static int cappedFan(int fan, boolean standard) { return standard ? fan : Math.min(6, fan); }
 }

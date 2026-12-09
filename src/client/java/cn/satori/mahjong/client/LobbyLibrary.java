@@ -214,7 +214,7 @@ final class LobbyLibrary {
         case "spectator/record_update" -> {
           if (table != null) {
             table.update(data.getAsJsonArray());
-            if (following) latest();
+            if (following) followUpdate();
             else refresh();
           }
         }
@@ -241,6 +241,7 @@ final class LobbyLibrary {
       }
     }
     table = new RecordedTable(id, body);
+    client.board.clearRecordCues();
     auto = false;
     following = live;
     status = Component.empty();
@@ -251,11 +252,22 @@ final class LobbyLibrary {
   }
 
   void latest() {
+    client.board.clearRecordCues();
     round = table.roundCount() - 1;
     step = table.steps(round);
     following = true;
     auto = false;
     renderFrame();
+    refresh();
+  }
+
+  private void followUpdate() {
+    int previousRound = round, previousStep = step;
+    round = table.roundCount() - 1;
+    step = table.steps(round);
+    if (round != previousRound) client.board.clearRecordCues();
+    if (renderFrame())
+      client.board.playRecordCues(table.watchCalls(round, round == previousRound ? previousStep + 1 : 1, step));
     refresh();
   }
 
@@ -270,12 +282,15 @@ final class LobbyLibrary {
     } else {
       step = Math.clamp(step + steps, 0, table.steps(round));
     }
-    if (renderFrame() && rounds == 0 && step == oldStep + 1)
-      table.actionCue(round, step, turn).ifPresent(client.board::playRecordCue);
+    boolean next = rounds == 0 && step == oldStep + 1;
+    if (!next && (rounds != 0 || step != oldStep)) client.board.clearRecordCues();
+    if (renderFrame() && next)
+      table.actionCue(round, step, turn).ifPresent(cue -> client.board.playRecordCues(List.of(cue)));
     refresh();
   }
 
   void viewpoint(int player) {
+    client.board.clearRecordCues();
     viewer = player;
     renderFrame();
     refresh();

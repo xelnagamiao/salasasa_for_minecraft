@@ -115,22 +115,28 @@ public final class RecordedTable {
     };
     if (seat < 0 || seat >= playerCount) return Optional.empty();
     String action = kind.equals("ca") ? str(tick, 2) : kind;
-    String sound = switch (action) {
-      case "cl", "cm", "cr", "chi_left", "chi_mid", "chi_right",
-          "chi_first", "chi_second", "chi_third" -> "call.chi";
-      case "p", "peng", "peng_first", "peng_second", "peng_third" -> "call.pon";
-      case "g", "gang", "ag", "jg" -> "call.kan";
-      case "hu", "hu_first", "hu_second", "hu_third" -> riichi ? "call.ron" : "call.hu";
-      case "hu_self" -> riichi ? "call.tsumo" : "call.hu";
-      case "bh" -> "call.buhua";
-      case "nuki" -> "call.nuki";
-      case "bd" -> hongque ? "call.bupai" : "tile.draw";
+    var presentation = TableActionCatalog.resolve(action, rule);
+    String sound = presentation != null ? TableCallSound.voice(presentation, rule) : switch (action) {
+      case "bd" -> "tile.draw";
       case "d", "gd", "nd" -> "tile.draw";
       case "c" -> "tile.discard";
-      case "riichi" -> "call.reach";
       default -> "";
     };
-    return kind.equals("ca") || !sound.isEmpty() ? Optional.of(new ActionCue(seat, action, sound)) : Optional.empty();
+    return presentation != null || !sound.isEmpty()
+        ? Optional.of(new ActionCue(seat, action, sound)) : Optional.empty();
+  }
+
+  /** One pass over a released watch update so ordered announcements can be played together. */
+  public List<ActionCue> watchCalls(int index, int fromStep, int toStep) {
+    var round = round(index);
+    var state = new State(round);
+    var calls = new ArrayList<ActionCue>();
+    for (int step = 1; step <= toStep; step++) {
+      if (step >= fromStep) actionCue(index, step, state.turn)
+          .filter(cue -> TableActionCatalog.resolve(cue.action(), rule) != null).ifPresent(calls::add);
+      state.apply(event(index, step));
+    }
+    return calls;
   }
 
   public JsonObject frame(int index, int step, int viewer) {

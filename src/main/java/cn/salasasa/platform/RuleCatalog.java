@@ -7,6 +7,7 @@ import java.util.*;
 
 /** Declarative catalog of supported presets and online room rules. */
 public final class RuleCatalog {
+    public static final String NANCHANG_STANDARD = "nanchang/standard";
     public record Spec(
             String preset,
             String roomRule,
@@ -39,6 +40,8 @@ public final class RuleCatalog {
                     regional("zhongyong", "standard", "Zhongyong", true, false),
                     regional("hongzhong", "mil2024", "Hongzhong", true, false),
                     regional("nanchang", "mil2026", "Nanchang", true, false),
+                    new Spec("nanchang_standard", "nanchang", NANCHANG_STANDARD,
+                            "room/create_Nanchang_room", "nanchang", 4, true, false, false),
                     regional("beijing", "chipengti", "Beijing", true, false),
                     regional("shanghai", "qiaoma", "Shanghai", true, true),
                     regional("wuhan", "mil2025", "Wuhan", true, false));
@@ -59,7 +62,7 @@ public final class RuleCatalog {
                     Map.entry("classical", Set.of("classical/standard")),
                     Map.entry("zhongyong", Set.of("zhongyong/standard")),
                     Map.entry("hongzhong", Set.of("hongzhong/mil2024")),
-                    Map.entry("nanchang", Set.of("nanchang/mil2026")),
+                    Map.entry("nanchang", Set.of("nanchang/mil2026", NANCHANG_STANDARD)),
                     Map.entry("beijing", Set.of("beijing/chipengti")),
                     Map.entry("shanghai", Set.of("shanghai/qiaoma")),
                     Map.entry("wuhan", Set.of("wuhan/mil2025")));

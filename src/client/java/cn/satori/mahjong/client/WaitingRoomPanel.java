@@ -176,7 +176,7 @@ final class WaitingRoomPanel {
                 publish.setTooltip(Tooltip.create(Component.literal(
                         tr("salasasa.ui.all_seated_players_must_sign_in_to_the_same_salasasa_service_before_publishing"))));
             else if (!rulePublishable && !flag(state, "retryPublish"))
-                publish.setTooltip(Tooltip.create(Component.literal(
+                publish.setTooltip(Tooltip.create(cn.salasasa.platform.PlatformText.notice(
                         str(state, "publishBlockedReason", "当前 Salasasa 服务端暂不支持公开此规则"))));
             s.button(tr("salasasa.ui.leave_seat"), bx2, footer, btnW2, s::leave);
             if (flag(state, "playing")) {
@@ -187,7 +187,7 @@ final class WaitingRoomPanel {
                         () -> c.local("startLocalRoom", revision(revision)));
                 startBtn.active = !locked && hasLocalEngine && flag(state, "canStart");
                 if (!hasLocalEngine) {
-                    startBtn.setTooltip(Tooltip.create(Component.literal("该规则仅支持公开到 Salasasa 平台联机对局")));
+                    startBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.room.online_rule_only")));
                 }
             } else {
                 boolean ready = flag(state, "ready");

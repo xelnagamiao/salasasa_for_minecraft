@@ -59,10 +59,7 @@ final class TableCenterGlyphs {
             MultiBufferSource buffers) {
         float left = x - width(text, size) / 2;
         var matrix = pose.last();
-        var vertices =
-                buffers.getBuffer(
-                        RenderType.entityTranslucent(
-                                SatoriMahjong.id("textures/gui/center-glyphs.png")));
+        var glyphLayer = RenderType.entityTranslucent(SatoriMahjong.id("textures/gui/center-glyphs.png"));
         float cursor = left;
         float half = size * CELL / EM / 2, u = TableCenter.UNIT;
         for (char c : text.toCharArray()) {
@@ -98,6 +95,8 @@ final class TableCenterGlyphs {
             float u0 = index % COLUMNS * CELL / WIDTH,
                     v0 = index / COLUMNS * CELL / HEIGHT;
             float u1 = u0 + CELL / WIDTH, v1 = v0 + CELL / HEIGHT;
+            // The fallback font can flush this layer when it switches to its own render type.
+            var vertices = buffers.getBuffer(glyphLayer);
             vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z + half) * u)
                     .setColor(color)
                     .setUv(u0, v1)

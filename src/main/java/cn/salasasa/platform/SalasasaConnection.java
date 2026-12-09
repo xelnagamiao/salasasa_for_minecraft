@@ -30,6 +30,7 @@ public final class SalasasaConnection implements AutoCloseable {
             Thread.ofPlatform().daemon(true).name("Salasasa game heartbeat").unstarted(r));
     private boolean connecting;
     private volatile boolean closed;
+    private volatile long lastReceived = System.nanoTime();
     private WebSocket socket;
     private CompletableFuture<Void> outbound = CompletableFuture.completedFuture(null);
 
@@ -73,6 +74,10 @@ public final class SalasasaConnection implements AutoCloseable {
     }
 
     private void ping() {
+        if (System.nanoTime() - lastReceived > TimeUnit.SECONDS.toNanos(15)) {
+            finish("平台连接超时");
+            return;
+        }
         JsonObject ping = SalasasaProtocol.message("ping");
         ping.addProperty("client_ts", System.currentTimeMillis());
         send(ping);
@@ -92,6 +97,7 @@ public final class SalasasaConnection implements AutoCloseable {
         private final StringBuilder input = new StringBuilder();
 
         @Override public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+            lastReceived = System.nanoTime();
             if (input.length() + (long) data.length() > MAX_MESSAGE) {
                 finish("平台消息过大");
                 return null;

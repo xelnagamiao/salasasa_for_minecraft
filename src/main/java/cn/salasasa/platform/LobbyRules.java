@@ -107,6 +107,14 @@ public final class LobbyRules {
 
     /** Resolve the same authoritative values as platform room creation without changing the editor's draft. */
     public static JsonObject effectiveRoom(JsonObject room) {
+        if (RuleCatalog.NANCHANG_STANDARD.equals(string(room, "sub_rule"))) {
+            var effective = room.deepCopy();
+            effective.addProperty("gameround", 4);
+            var detail = new JsonObject();
+            detail.addProperty("rule_version", "nanchang-standard");
+            effective.add("detailed_config", detail);
+            return effective;
+        }
         if (string(room, "sub_rule").equals("hongque/v1.6")) {
             var effective = room.deepCopy();
             effective.addProperty("hongque_colourless", true);
@@ -177,7 +185,8 @@ public final class LobbyRules {
             case "nanchang" -> {
                 room.addProperty("tactical_call", true);
                 var detail = new JsonObject();
-                detail.addProperty("rule_version", "mil-nanchang-2026");
+                detail.addProperty("rule_version", RuleCatalog.NANCHANG_STANDARD.equals(spec.subRule())
+                        ? "nanchang-standard" : "mil-nanchang-2026");
                 room.add("detailed_config", detail);
             }
             case "wuhan" -> {

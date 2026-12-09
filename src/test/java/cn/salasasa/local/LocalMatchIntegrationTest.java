@@ -38,6 +38,7 @@ class LocalMatchIntegrationTest {
                 "shanghai",
                 "beijing",
                 "nanchang",
+                "nanchang_standard",
                 "wuhan"
             })
     void mixedSeatsFinishWithoutExternalServices(String preset) throws Exception {

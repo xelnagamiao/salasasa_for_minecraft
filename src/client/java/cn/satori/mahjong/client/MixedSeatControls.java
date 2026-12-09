@@ -5,6 +5,7 @@ import static cn.salasasa.platform.PlatformText.tr;
 import static cn.satori.mahjong.client.SalasasaClient.*;
 
 import cn.salasasa.platform.SalasasaEnvironment;
+import cn.salasasa.platform.PlatformText;
 
 import com.google.gson.JsonObject;
 
@@ -54,7 +55,7 @@ final class MixedSeatControls {
                                 && !flag(c.seat, "playing");
         if (!rulePublishable && !flag(c.seat, "retryPublish")) {
             publish.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
-                    Component.literal(str(c.seat, "publishBlockedReason", "当前 Salasasa 服务端暂不支持公开此规则"))));
+                    PlatformText.notice(str(c.seat, "publishBlockedReason", "当前 Salasasa 服务端暂不支持公开此规则"))));
         }
     }
 

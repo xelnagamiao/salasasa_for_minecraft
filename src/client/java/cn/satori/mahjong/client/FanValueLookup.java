@@ -93,7 +93,8 @@ final class FanValueLookup {
         String trimmed = rawName.trim();
         var parts = trimmed.split("\\|", 4);
         if (parts.length == 4 && (parts[0].equals("BJ") || parts[0].equals("NC")))
-            return new FanEntry(parts[3], parts[1] + parts[2]);
+            return new FanEntry(parts[0].equals("NC") && parts[3].equals("平胡") ? "平和" : parts[3],
+                    parts[1] + parts[2]);
         if (channel.equals("qingque")) return new FanEntry(trimmed, cn.salasasa.platform.PlatformText.tr("salasasa.qingque.calculated"));
         if (channel.equals("classical")) return classical(trimmed);
         if (channel.equals("hongzhong")) return new FanEntry(trimmed, switch (trimmed) {

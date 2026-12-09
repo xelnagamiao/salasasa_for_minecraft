@@ -40,7 +40,7 @@ public final class PlatformText {
         private static Map<String,String> load() {
             var keys = new HashMap<String,String>();
             for (String namespace : List.of("salasasa_for_minecraft", "satori_mahjong")) {
-                for (String locale : List.of("zh_cn", "en_us")) {
+                for (String locale : List.of("zh_cn", "en_us", "ja_jp")) {
                     String path = "/assets/" + namespace + "/lang/" + locale + ".json";
                     try (var stream = PlatformText.class.getResourceAsStream(path)) {
                         if (stream == null) continue;
