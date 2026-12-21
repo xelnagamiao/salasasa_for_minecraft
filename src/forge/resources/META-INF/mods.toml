@@ -1,0 +1,26 @@
+modLoader = "javafml"
+loaderVersion = "[${forge_major},)"
+license = "MIT"
+
+[[mods]]
+modId = "salasasa_for_minecraft"
+version = "${version}"
+displayName = "Salasasa for Minecraft"
+logoFile = "assets/salasasa_for_minecraft/icon.png"
+authors = "Salasasa"
+displayURL = "https://salasasa.cn"
+description = '''In-world 3D Mahjong tables and online match client for Minecraft.'''
+
+[[dependencies.salasasa_for_minecraft]]
+modId = "forge"
+mandatory = true
+versionRange = "[${forge_major},)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.salasasa_for_minecraft]]
+modId = "minecraft"
+mandatory = true
+versionRange = "[${minecraft_version},1.20.2)"
+ordering = "NONE"
+side = "BOTH"

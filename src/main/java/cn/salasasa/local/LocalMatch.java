@@ -1029,7 +1029,7 @@ final class LocalMatch {
 
     JsonObject context(TablePlayer p, int tile, boolean self) {
         var hand = new ArrayList<>(p.hand);
-        if (self) hand.removeLast();
+        if (self) cn.satori.mahjong.Java17Compat.removeLast(hand);
         int i = seats.indexOf(p);
         int publicCopies = 0;
         for (var s : seats) {
@@ -1188,7 +1188,7 @@ final class LocalMatch {
         JsonObject extra = new JsonObject();
         addRegionalInfo(extra, p);
         if (wuhanFlow != null && wuhanFlow.sea()) {
-            if (offeredWin(p, p.hand.getLast(), true)) actions.add("hu_self");
+            if (offeredWin(p, cn.satori.mahjong.Java17Compat.last(p.hand), true)) actions.add("hu_self");
             actions.add("pass");
             ask(p, actions, extra);
             broadcastHiddenHand(p, false);
@@ -1203,7 +1203,7 @@ final class LocalMatch {
         if (canNuki(p)) actions.add("nuki");
         boolean openingXueliu = xueliu && !called && turn == dealer
                 && seats.stream().allMatch(seat -> seat.oldRiver.isEmpty());
-        if (!afterClaim && !openingXueliu && offeredWin(p, p.hand.getLast(), true)) {
+        if (!afterClaim && !openingXueliu && offeredWin(p, cn.satori.mahjong.Java17Compat.last(p.hand), true)) {
             actions.add("hu_self");
             if (shanghaiFlow != null && p.bot != 0 || indicatorFlow != null && indicatorFlow.locked(p) && replacement) {
                 ask(p, actions, extra);
@@ -1231,7 +1231,7 @@ final class LocalMatch {
         }
         if (shanghaiFlow != null && shanghaiFlow.forcesAddedKong(p, added)) {
             source = turn;
-            lastTile = p.hand.getLast();
+            lastTile = cn.satori.mahjong.Java17Compat.last(p.hand);
             closedKong = false;
             claimWindow(true);
             return;
@@ -1241,14 +1241,14 @@ final class LocalMatch {
         extra.add("kong_candidates", obj("angang", concealed, "jiagang", added));
         if (riichi && !p.riichi && !p.wrongWin && !afterClaim) {
             var candidates = Riichi.candidateWaits(handContext(p));
-            if (!candidates.isEmpty()) {
+            if (candidates.size() > 0) {
                 actions.add("riichi_cut");
                 extra.add("riichi_candidate_cuts", candidates);
             }
         }
         if (shanghaiFlow != null) {
             JsonObject candidates = shanghaiFlow.candidates(p);
-            if (!candidates.isEmpty()) {
+            if (candidates.size() > 0) {
                 actions.add("riichi_cut");
                 extra.add("riichi_candidate_cuts", candidates);
             }
@@ -1261,7 +1261,7 @@ final class LocalMatch {
         extra.add("local_hand_layout", p.handLayout());
         extra.addProperty("local_draw_slot", p.drawn);
         if (sichuan) {
-            var forced = xueliu && !p.flowers.isEmpty() && p.drawn ? List.of(p.hand.getLast())
+            var forced = xueliu && !p.flowers.isEmpty() && p.drawn ? List.of(cn.satori.mahjong.Java17Compat.last(p.hand))
                     : p.hand.stream().filter(t -> t / 10 == p.missing).distinct().toList();
             extra.add("forced_cut_tiles", obj("v", forced).get("v"));
             if (xueliu && !p.flowers.isEmpty()) extra.addProperty("local_draw_only", true);
@@ -1397,7 +1397,7 @@ final class LocalMatch {
         personal.addProperty("seatWind", seats.indexOf(p));
         personal.addProperty("flowers", p.flowers.size());
         personal.addProperty("sub_rule", str(config, "sub_rule", ""));
-        personal.addProperty("last_draw", p.drawn ? p.hand.getLast() : 0);
+        personal.addProperty("last_draw", p.drawn ? cn.satori.mahjong.Java17Compat.last(p.hand) : 0);
         personal.addProperty("kong_income", kongIncome(p));
         personal.add("score_context", config.deepCopy());
         if (riichi) riichiFlow.botView(personal, p, ask, actions);
@@ -1411,7 +1411,7 @@ final class LocalMatch {
         String a = str(move, "action_type", "pass");
         boolean pinnedDraw = xueliu && !p.flowers.isEmpty() || shanghaiFlow != null && p.riichi;
         if (pinnedDraw && p.drawn && a.equals("cut")) {
-            move.addProperty("TileId", p.hand.getLast());
+            move.addProperty("TileId", cn.satori.mahjong.Java17Compat.last(p.hand));
             move.addProperty("cutIndex", p.hand.size() - 1);
             move.addProperty("cutClass", true);
             move.addProperty("local_hand_index", p.hand.size() - 1);
@@ -1465,7 +1465,7 @@ final class LocalMatch {
                     }
                     consumeClock(p);
                     if (indicatorFlow != null && p.drawn && choices(ask).contains("hu_self"))
-                        indicatorFlow.didNotWin(p, p.hand.getLast(), true);
+                        indicatorFlow.didNotWin(p, cn.satori.mahjong.Java17Compat.last(p.hand), true);
                     discard(p, i, slot, a.equals("riichi_cut"));
                 } else if (a.equals("nuki")) {
                     consumeClock(p);
@@ -1480,21 +1480,21 @@ final class LocalMatch {
                     boolean validFlower = shanghaiFlow == null ? target >= 51 && target <= 58 : ShanghaiScoring.flower(target);
                     if (!validFlower || !p.hand.contains(target))
                         throw new IllegalArgumentException("无效的花牌");
-                    boolean drawn = p.drawn && p.hand.getLast() == target;
+                    boolean drawn = p.drawn && cn.satori.mahjong.Java17Compat.last(p.hand) == target;
                     p.hand.remove(Integer.valueOf(target));
                     p.flowers.add(target);
                     p.drawn = false;
                     activity(turn, "buhua", obj("buhua_tile", target, "is_mo_buhua", drawn));
                     draw(turn, "deal_buhua_tile");
-                } else if (a.equals("hu_self")) win(List.of(p), p.hand.getLast(), -1);
+                } else if (a.equals("hu_self")) win(List.of(p), cn.satori.mahjong.Java17Compat.last(p.hand), -1);
                 else if (a.equals("jiuzhongjiupai")) drawEnd("jiuzhongjiupai");
                 else {
                     var candidates = ints(ask.getAsJsonObject("kong_candidates").getAsJsonArray(a));
-                    if (target == 0 && candidates.size() == 1) target = candidates.getFirst();
+                    if (target == 0 && candidates.size() == 1) target = cn.satori.mahjong.Java17Compat.first(candidates);
                     if (!candidates.contains(normal(target)))
                         throw new IllegalArgumentException("无效的杠牌");
                     if (wuhanFlow != null && a.equals("angang") && wuhanFlow.special(target)) {
-                        wuhanFlow.specialKong(p, p.drawn && p.hand.getLast() == target ? p.hand.size() - 1
+                        wuhanFlow.specialKong(p, p.drawn && cn.satori.mahjong.Java17Compat.last(p.hand) == target ? p.hand.size() - 1
                                 : p.hand.indexOf(target), true);
                         return;
                     }
@@ -1505,7 +1505,7 @@ final class LocalMatch {
                         flip(policy.beforeKan());
                         int face = lastTile;
                         lastTile =
-                                p.hand.reversed().stream()
+                                cn.satori.mahjong.Java17Compat.reversed(p.hand).stream()
                                         .filter(t -> normal(t) == face)
                                         .findFirst()
                                         .orElse(lastTile);
@@ -1563,7 +1563,7 @@ final class LocalMatch {
                                     .filter(t -> t >= 51 && t <= 58)
                                     .findFirst()
                                     .orElseThrow();
-                boolean drew = p.drawn && p.hand.getLast() == target;
+                boolean drew = p.drawn && cn.satori.mahjong.Java17Compat.last(p.hand) == target;
                 if (target < 51 || target > 58 || !p.hand.remove(Integer.valueOf(target)))
                     throw new IllegalArgumentException("无效的花牌");
                 p.flowers.add(target);
@@ -1681,7 +1681,7 @@ final class LocalMatch {
         exchangeMotion(0);
         scheduleExchangeStep(
                 () -> {
-                    direction = 1 + (dice.getFirst() - 1) / 2;
+                    direction = 1 + (cn.satori.mahjong.Java17Compat.first(dice) - 1) / 2;
                     exchangeMotion(direction);
                     scheduleExchangeStep(this::completeExchange, 1900);
                 },
@@ -1909,7 +1909,7 @@ final class LocalMatch {
     private boolean canNuki(TablePlayer player) {
         return sanma && !afterClaim && player.drawn && player.hand.contains(44)
                 && wall.remaining() > 0 && wall.replacements() < 8
-                && (!player.riichi || player.hand.getLast() == 44);
+                && (!player.riichi || cn.satori.mahjong.Java17Compat.last(player.hand) == 44);
     }
 
     private void beginNuki(TablePlayer player) {
@@ -1942,7 +1942,7 @@ final class LocalMatch {
 
     private void commitNuki() {
         var player = seats.get(source);
-        boolean drawn = player.hand.getLast() == 44;
+        boolean drawn = cn.satori.mahjong.Java17Compat.last(player.hand) == 44;
         player.hand.remove(drawn ? player.hand.size() - 1 : player.hand.indexOf(44));
         player.flowers.add(44);
         player.drawn = false;
@@ -2041,9 +2041,9 @@ final class LocalMatch {
                     actions.removeIf(a -> !a.startsWith("hu_"));
             }
             if (actions.isEmpty()) continue;
-            if (xueliu && !p.flowers.isEmpty() && actions.getFirst().startsWith("hu_")
+            if (xueliu && !p.flowers.isEmpty() && cn.satori.mahjong.Java17Compat.first(actions).startsWith("hu_")
                     && !preservesFutureKong(p, lastTile)) {
-                answers.put(p, obj("action", actions.getFirst()));
+                answers.put(p, obj("action", cn.satori.mahjong.Java17Compat.first(actions)));
                 continue;
             }
             if (pendingNuki && asks.isEmpty()) {
@@ -2132,7 +2132,7 @@ final class LocalMatch {
         if (wuhanFlow != null) return wuhanFlow.canKong() && (action.equals("angang") || !wuhanFlow.special(tile));
         if (indicatorFlow != null) return indicatorFlow.handMeldAllowed(p, tile, action);
         if (!xueliu || p.flowers.isEmpty()) return true;
-        if (!action.equals("gang") && (!p.drawn || p.hand.getLast() != tile)) return false;
+        if (!action.equals("gang") && (!p.drawn || cn.satori.mahjong.Java17Compat.last(p.hand) != tile)) return false;
         return waitsAfterKong(p, action, tile, p.hand).containsAll(p.flowers);
     }
 
@@ -2168,8 +2168,8 @@ final class LocalMatch {
         String a = str(answer, "action", "");
         var mask = new ArrayList<Integer>();
         var from = seats.get(source);
-        from.river.removeLast();
-        from.sideways.removeLast();
+        cn.satori.mahjong.Java17Compat.removeLast(from.river);
+        cn.satori.mahjong.Java17Compat.removeLast(from.sideways);
         List<Integer> pair = ints(answer.getAsJsonArray("pair"));
         if (a.startsWith("chi_")) {
             for (int tile : pair) {
@@ -2224,7 +2224,7 @@ final class LocalMatch {
     void ownKong() {
         var p = seats.get(source);
         int face = normal(lastTile);
-        boolean fromDraw = p.drawn && normal(p.hand.getLast()) == face;
+        boolean fromDraw = p.drawn && normal(cn.satori.mahjong.Java17Compat.last(p.hand)) == face;
         var mask = new ArrayList<Integer>();
         if (closedKong) {
             for (int n = 0; n < 4; n++) {
@@ -2366,14 +2366,14 @@ final class LocalMatch {
         }
         boolean self = from < 0;
         if (wuhanFlow != null) {
-            var winner = winners.getFirst();
+            var winner = cn.satori.mahjong.Java17Compat.first(winners);
             int distance = Math.floorMod(seats.indexOf(winner) - from, playerCount);
             wuhanFlow.finish(winner, tile, from,
                     self ? "hu_self" : List.of("hu_first", "hu_second", "hu_third").get(distance - 1));
             return;
         }
         if (indicatorFlow != null) {
-            var winner = winners.getFirst();
+            var winner = cn.satori.mahjong.Java17Compat.first(winners);
             var quote = LocalScoring.score(rule, context(winner, tile, self));
             if (!flag(quote, "legal", false)) throw new IllegalArgumentException("未达到起和条件");
             int distance = Math.floorMod(seats.indexOf(winner) - from, playerCount);
@@ -2382,14 +2382,14 @@ final class LocalMatch {
             return;
         }
         if (hongzhongFlow != null) {
-            var winner = winners.getFirst();
+            var winner = cn.satori.mahjong.Java17Compat.first(winners);
             var evaluation = LocalScoring.score(rule, context(winner, tile, self));
             if (!flag(evaluation, "legal", false)) throw new IllegalArgumentException("红中麻将只能自摸");
             hongzhongFlow.win(winner, tile, evaluation);
             return;
         }
         if (classicalFlow != null) {
-            var winner = winners.getFirst();
+            var winner = cn.satori.mahjong.Java17Compat.first(winners);
             var evaluation = LocalScoring.score(rule, context(winner, tile, self));
             if (!flag(evaluation, "legal", false)) throw new IllegalArgumentException("未达到起和条件");
             classicalFlow.settle(winner, tile, from, evaluation);
@@ -2399,13 +2399,13 @@ final class LocalMatch {
         if (shanghaiFlow != null) winners = shanghaiFlow.firstSettlement(winners, tile, from);
         boolean[] won = alreadyWon();
         if (sichuan && firstNextDealer < 0)
-            firstNextDealer = winners.size() > 1 ? from : seats.indexOf(winners.getFirst());
+            firstNextDealer = winners.size() > 1 ? from : seats.indexOf(cn.satori.mahjong.Java17Compat.first(winners));
         if (sichuan
                 && !self
                 && replacement
                 && !kongLedger.isEmpty()
-                && kongLedger.getLast().gainer() == from) {
-            var back = SichuanSettlement.refund(kongLedger.removeLast());
+                && cn.satori.mahjong.Java17Compat.last(kongLedger).gainer() == from) {
+            var back = SichuanSettlement.refund(cn.satori.mahjong.Java17Compat.removeLast(kongLedger));
             if (!doubles) {
                 adjust(back);
                 result(obj("hu_class", "gang_refund", "score_changes", deltaMap(back)), null);
@@ -2582,11 +2582,11 @@ final class LocalMatch {
         if (sichuan && !bloodBattleFinished()) {
             if (!self && !robbedKong
                     && !seats.get(from).river.isEmpty()
-                    && seats.get(from).river.getLast() == tile) {
-                seats.get(from).river.removeLast();
-                seats.get(from).sideways.removeLast();
+                    && cn.satori.mahjong.Java17Compat.last(seats.get(from).river) == tile) {
+                cn.satori.mahjong.Java17Compat.removeLast(seats.get(from).river);
+                cn.satori.mahjong.Java17Compat.removeLast(seats.get(from).sideways);
             }
-            draw(nextActive(seats.indexOf(winners.getLast())), "deal_tile");
+            draw(nextActive(seats.indexOf(cn.satori.mahjong.Java17Compat.last(winners))), "deal_tile");
             return;
         }
         if (doubles) {
@@ -2617,7 +2617,7 @@ final class LocalMatch {
                 var kongs = seats.get(seat).melds.stream().filter(LocalMatch::concealed).toList();
                 if (!kongs.isEmpty()) revealed.add(Integer.toString(seat), obj("masks", kongs).get("masks"));
             }
-            if (!revealed.isEmpty()) data.add("revealed_angang_masks", revealed);
+            if (revealed.size() > 0) data.add("revealed_angang_masks", revealed);
         }
         if (tacticalClaims.wasAnnounced(
                 num(data, "hepai_player_index", -1), outcome))
@@ -2645,7 +2645,7 @@ final class LocalMatch {
 
     private void xueliuWin(List<TablePlayer> winners, int tile, int from) {
         boolean self = from < 0;
-        if (firstNextDealer < 0) firstNextDealer = winners.size() > 1 ? from : seats.indexOf(winners.getFirst());
+        if (firstNextDealer < 0) firstNextDealer = winners.size() > 1 ? from : seats.indexOf(cn.satori.mahjong.Java17Compat.first(winners));
         boolean robbed = rob;
         if (robbed && !self) {
             var sourcePlayer = seats.get(from);
@@ -2660,13 +2660,13 @@ final class LocalMatch {
             int base = num(score, "base", 0);
             var delta = SichuanSettlement.payWin(seat, from, base, self, true, alreadyWon());
             adjust(delta);
-            if (self) p.hand.removeLast();
+            if (self) cn.satori.mahjong.Java17Compat.removeLast(p.hand);
             p.flowers.add(tile);
             p.drawn = false;
             boolean last = i == winners.size() - 1;
             if (last && !self && !robbed && !seats.get(from).river.isEmpty()) {
-                seats.get(from).river.removeLast();
-                seats.get(from).sideways.removeLast();
+                cn.satori.mahjong.Java17Compat.removeLast(seats.get(from).river);
+                cn.satori.mahjong.Java17Compat.removeLast(seats.get(from).sideways);
             }
             var data = obj("hepai_player_index", seat, "hepai_tile", tile, "is_zimo", self,
                     "ron_discarder_index", from, "is_qianggang", robbed, "recycle_discard", last,
@@ -2678,7 +2678,7 @@ final class LocalMatch {
             result(data, null);
         }
         rob = false;
-        draw(seats.indexOf(winners.getLast()), "deal_tile");
+        draw(seats.indexOf(cn.satori.mahjong.Java17Compat.last(winners)), "deal_tile");
     }
 
     private int[] qingquePayments(int winner, int discarder, int base) {
@@ -2995,7 +2995,7 @@ final class LocalMatch {
             var next =
                     RiichiRound.advance(
                             outcome,
-                            seats.getFirst().original,
+                            cn.satori.mahjong.Java17Compat.first(seats).original,
                             winners,
                             ready,
                             round,
@@ -3092,7 +3092,7 @@ final class LocalMatch {
         }
         var sorted =
                 entry.stream()
-                        .sorted(Comparator.comparingInt((TablePlayer s) -> s.score).reversed())
+                        .sorted(cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt((TablePlayer s) -> s.score)))
                         .toList();
         int teamWinner = doubles ? winningSichuanTeam() : -1;
         boolean competitionRanking = exchange || indicatorFlow != null && indicatorFlow.nanchangStandard;
@@ -3144,7 +3144,7 @@ final class LocalMatch {
         int blue = seats.get(0).score + seats.get(2).score;
         int red = seats.get(1).score + seats.get(3).score;
         if (blue != red) return blue > red ? 0 : 1;
-        for (var difference : teamRoundDifferences.reversed())
+        for (var difference : cn.satori.mahjong.Java17Compat.reversed(teamRoundDifferences))
             if (difference != 0) return difference > 0 ? 0 : 1;
         return -1;
     }

@@ -24,9 +24,9 @@ final class HongzhongTableFlow {
                 for (int tile = 0; tile < 4; tile++) seat.hand.add(table.wall.draw(false));
         var last = new ArrayList<Integer>();
         for (int tile = 0; tile < 5; tile++) last.add(table.wall.draw(false));
-        table.seats.getFirst().hand.add(last.getFirst());
-        table.seats.getFirst().hand.add(last.getLast());
-        table.seats.getFirst().drawn = true;
+        cn.satori.mahjong.Java17Compat.first(table.seats).hand.add(cn.satori.mahjong.Java17Compat.first(last));
+        cn.satori.mahjong.Java17Compat.first(table.seats).hand.add(cn.satori.mahjong.Java17Compat.last(last));
+        cn.satori.mahjong.Java17Compat.first(table.seats).drawn = true;
         for (int i = 1; i < 4; i++) table.seats.get(i).hand.add(last.get(i));
     }
 

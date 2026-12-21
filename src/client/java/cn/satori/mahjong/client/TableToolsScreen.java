@@ -267,8 +267,14 @@ final class TableToolsScreen extends CompatScreen {
         }
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double mx, double my, double v) {
+        double h = 0;
+    *///?}
         if (tab == Tab.SCORES && v != 0 && mx >= left && mx <= left + span && my >= scoreBodyTop && my <= scoreBodyBottom) {
             int maxOff = Math.max(0, t.ledger.hands().size() - scoreVisible);
             int next = Math.clamp(scoreOffset + (v > 0 ? -1 : 1), 0, maxOff);
@@ -277,7 +283,11 @@ final class TableToolsScreen extends CompatScreen {
                 return true;
             }
         }
+        //? if >=1.20.2 {
         return super.mouseScrolled(mx, my, h, v);
+        //?} else {
+        /*return super.mouseScrolled(mx, my, v);
+        *///?}
     }
 
     @Override
@@ -412,8 +422,11 @@ final class TableToolsScreen extends CompatScreen {
         }
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int mx, int my, float delta) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public boolean isPauseScreen() {

@@ -63,7 +63,7 @@ final class HongqueTableFlow {
         var actor = game.seats.get(game.turn);
         if (actor.drawn)
             body.add("pending_draw", obj("player", game.turn, "tile", actor == player || game.casual
-                    ? HongqueTiles.code(actor.hand.getLast()) : "AX0"));
+                    ? HongqueTiles.code(cn.satori.mahjong.Java17Compat.last(actor.hand)) : "AX0"));
         body.add("players", obj("v", rows).get("v"));
         body.add("hand", obj("v", codes(player.hand)).get("v"));
         body.addProperty("max_round", game.maxRound * 4);
@@ -220,7 +220,7 @@ final class HongqueTableFlow {
             int priority = (group.rainbow() ? 12 : group.sequence() ? 6 : 9) - distance;
             choices.add(new Choice("call-" + choices.size(), kind, priority, used, group, null, null));
         }
-        return choices.stream().sorted(Comparator.comparingInt(Choice::priority).reversed()).toList();
+        return choices.stream().sorted(cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt(Choice::priority))).toList();
     }
 
     private void resolveClaims() {
@@ -240,8 +240,8 @@ final class HongqueTableFlow {
         var selected = first.getValue();
         selected.used().forEach(tile -> player.hand.remove(tile));
         var source = game.seats.get(game.source);
-        source.river.removeLast();
-        source.sideways.removeLast();
+        cn.satori.mahjong.Java17Compat.removeLast(source.river);
+        cn.satori.mahjong.Java17Compat.removeLast(source.sideways);
         int claimed = game.lastTile;
         player.melds.add(meldMask(selected.group(), claimed));
         game.turn = game.seats.indexOf(player);
@@ -277,7 +277,10 @@ final class HongqueTableFlow {
         }
         if (!ordered.isEmpty()) {
             issuedClaimWindows.put(game.tick, Set.copyOf(ordered));
-            if (issuedClaimWindows.size() > 16) issuedClaimWindows.pollFirstEntry();
+            if (issuedClaimWindows.size() > 16) {
+                var first = issuedClaimWindows.entrySet().iterator();
+                if (first.hasNext()) { first.next(); first.remove(); }
+            }
         }
     }
 
@@ -377,7 +380,7 @@ final class HongqueTableFlow {
         if (game.phase == LocalMatch.Phase.CLAIM) {
             if (p.bot != 2 && p.bot != 3) return obj("action", "pass");
             if (win != null) return obj("action", "claim", "candidate_id", win.id());
-            if (!choices.isEmpty()) return obj("action", "claim", "candidate_id", choices.getFirst().id());
+            if (!choices.isEmpty()) return obj("action", "claim", "candidate_id", cn.satori.mahjong.Java17Compat.first(choices).id());
             return obj("action", "pass");
         }
         if (win != null) return obj("action", "win", "candidate_id", win.id());
@@ -386,7 +389,7 @@ final class HongqueTableFlow {
             if (kong != null) return obj("action", "kong", "candidate_id", kong.id());
             if (canSupplement(p)) return obj("action", "supplement");
         }
-        int discard = p.hand.isEmpty() ? 0 : p.hand.getLast();
+        int discard = p.hand.isEmpty() ? 0 : cn.satori.mahjong.Java17Compat.last(p.hand);
         if (p.bot == 2 || p.bot == 3)
             discard = p.hand.stream().min(Comparator.comparingInt(tile -> affinity(p.hand, tile))).orElse(0);
         return discard == 0 ? obj("action", "supplement")
@@ -406,7 +409,7 @@ final class HongqueTableFlow {
             var p = winner.getKey();
             int chair = game.seats.indexOf(p);
             var plan = winner.getValue().plan();
-            int tile = ron ? game.lastTile : p.drawn ? p.hand.getLast() : 0;
+            int tile = ron ? game.lastTile : p.drawn ? cn.satori.mahjong.Java17Compat.last(p.hand) : 0;
             for (var step : plan.kongs()) motions.add(kong(p, step));
             var hand = new ArrayList<>(p.hand);
             if (ron) hand.add(tile);
@@ -420,7 +423,7 @@ final class HongqueTableFlow {
                     "fans", plan.score().fans().stream().map(fan -> obj("name", fan.name(), "value", fan.value(),
                             "count", fan.count(), "total", fan.value() * fan.count())).toList()));
         }
-        if (!winners.isEmpty()) game.dealer = game.seats.indexOf(winners.getFirst().getKey());
+        if (!winners.isEmpty()) game.dealer = game.seats.indexOf(cn.satori.mahjong.Java17Compat.first(winners).getKey());
         String reason = settled.isEmpty() ? "draw" : ron ? "ron" : "self_draw";
         result = obj("reason", reason, "scores", game.bySeat(player -> player.score), "winners", settled);
         candidates.clear();
@@ -432,7 +435,7 @@ final class HongqueTableFlow {
 
     private JsonObject kong(TablePlayer p, Kong step) {
         int claimed = claimedTile(p.melds.get(step.index()));
-        if (p.drawn && p.hand.getLast() == step.tile()) p.drawn = false;
+        if (p.drawn && cn.satori.mahjong.Java17Compat.last(p.hand) == step.tile()) p.drawn = false;
         p.hand.remove(Integer.valueOf(step.tile()));
         p.melds.set(step.index(), meldMask(step.group(), claimed));
         var event = event("kong", game.seats.indexOf(p), step.tile());
@@ -454,8 +457,8 @@ final class HongqueTableFlow {
     private static List<Plan> plans(TablePlayer p, List<Integer> hand, boolean self, boolean heavenly, boolean last) {
         var unique = new LinkedHashMap<List<java.math.BigInteger>, Plan>();
         searchPlans(hand, groups(p), List.of(), self, heavenly, last, unique, new HashSet<>());
-        return unique.values().stream().sorted(Comparator.comparingInt((Plan plan) -> plan.score().points()).reversed()
-                .thenComparing(Comparator.comparingInt((Plan plan) -> plan.score().total()).reversed())
+        return unique.values().stream().sorted(cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt((Plan plan) -> plan.score().points()))
+                .thenComparing(cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt((Plan plan) -> plan.score().total())))
                 .thenComparingInt(plan -> plan.kongs().size())).toList();
     }
 

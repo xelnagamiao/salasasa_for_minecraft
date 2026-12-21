@@ -95,11 +95,21 @@ final class SeatAccountForm {
         if (register) {
             int termsY = y + 22 * (5 + extraRow);
             var font = Minecraft.getInstance().font;
+            //? if >=1.20.3 {
             var check = Checkbox.builder(Component.translatable("salasasa.account.agree_terms"), font)
                     .pos(x, termsY + 1)
                     .selected(agreedTerms)
                     .onValueChange((box, value) -> agreedTerms = value)
                     .build();
+            //?} else {
+            /*var check = new Checkbox(x, termsY + 1, Math.min(180, width - 60), 20,
+                    Component.translatable("salasasa.account.agree_terms"), agreedTerms) {
+                @Override public void onPress() {
+                    super.onPress();
+                    agreedTerms = selected();
+                }
+            };
+            *///?}
             screen.widget(check);
             String linkText = tr("salasasa.account.view_terms");
             int linkW = font.width(linkText) + 10;

@@ -30,12 +30,12 @@ final class HandTileButton extends CompatButton {
         this.region = region;
         visible = region != null;
         active = enabled && visible;
-        if (visible)
-            setRectangle(
-                    region.right() - region.left(),
-                    region.bottom() - region.top(),
-                    region.left(),
-                    region.top());
+        if (visible) {
+            this.width = region.right() - region.left();
+            this.height = region.bottom() - region.top();
+            setX(region.left());
+            setY(region.top());
+        }
     }
 
     @Override

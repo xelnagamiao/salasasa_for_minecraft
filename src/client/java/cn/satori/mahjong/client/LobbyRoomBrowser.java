@@ -133,7 +133,7 @@ final class LobbyRoomBrowser {
             }
             var btn = screen.button(tr("salasasa.rooms." + keys[i]), bx, y, bw, () -> selectTab(tabEnum));
             if (selected) {
-                btn.setMessage(Component.literal(tr("salasasa.rooms." + keys[i])).withColor(0xffffb65c));
+                btn.setMessage(Component.literal(tr("salasasa.rooms." + keys[i])).withStyle(st -> st.withColor(0xffffb65c)));
             }
             if ((tabEnum == LobbyTab.WATCH || tabEnum == LobbyTab.RECORDS) && lockedQueue) {
                 btn.active = false;
@@ -218,7 +218,7 @@ final class LobbyRoomBrowser {
                 scrollPx = 0;
                 screen.refresh();
             });
-            if (active) btn.setMessage(Component.literal(caption).withColor(0xffffb65c));
+            if (active) btn.setMessage(Component.literal(caption).withStyle(st -> st.withColor(0xffffb65c)));
         }
 
         var rows = new ArrayList<JsonObject>();
@@ -337,8 +337,8 @@ final class LobbyRoomBrowser {
                 scrollPx = 0;
                 screen.refresh();
             });
-            btn.setHeight(groupStep - 2);
-            if (active) btn.setMessage(Component.literal(caption).withColor(0xffffb65c));
+            GuiCompat.setHeight(btn, groupStep - 2);
+            if (active) btn.setMessage(Component.literal(caption).withStyle(st -> st.withColor(0xffffb65c)));
         }
 
         int innerLeft = listX + 5;
@@ -351,18 +351,18 @@ final class LobbyRoomBrowser {
         int helpW = Math.max(42, font.width(tr("salasasa.ranked.help_btn")) + 10);
         var helpBtn = screen.button(tr("salasasa.ranked.help_btn"), innerLeft + innerW - helpW, matchHeaderY, helpW,
                 () -> RenderCompat.setScreen(client.mc, new MatchDescribeScreen(screen, model.group)));
-        helpBtn.setHeight(16);
-        helpBtn.setMessage(Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479));
+        GuiCompat.setHeight(helpBtn, 16);
+        helpBtn.setMessage(Component.translatable("salasasa.ranked.help_btn").withStyle(st -> st.withColor(0xffffd479)));
         helpBtn.setTooltip(Tooltip.create(Component.translatable("salasasa.ranked.help_tip")));
         int refW = 38;
         int refX = innerLeft + innerW - helpW - refW - 3;
         var refBtn = screen.button(tr("salasasa.social.refresh"), refX, matchHeaderY, refW, model::poll);
-        refBtn.setHeight(16);
+        GuiCompat.setHeight(refBtn, 16);
         if (!model.joined.isEmpty()) {
             int canW = 58;
             var cancelBtn = screen.button(RankedLobbyScreen.label("cancel_all").getString(),
                     refX - canW - 3, matchHeaderY, canW, () -> model.change("", false));
-            cancelBtn.setHeight(16);
+            GuiCompat.setHeight(cancelBtn, 16);
             cancelBtn.active = !model.committed && model.pending.isEmpty();
         }
 
@@ -434,9 +434,9 @@ final class LobbyRoomBrowser {
                 String pill = RankedLobbyScreen.name(qKey).getString() + " ×";
                 var pillBtn = screen.button(pill, innerLeft + i * (slotW + slotGap), matchSlotsY, slotW,
                         () -> model.change(qKey, false));
-                pillBtn.setHeight(18);
+                GuiCompat.setHeight(pillBtn, 18);
                 pillBtn.active = !model.committed && model.pending.isEmpty();
-                pillBtn.setMessage(Component.literal(pill).withColor(0xffffb65c));
+                pillBtn.setMessage(Component.literal(pill).withStyle(st -> st.withColor(0xffffb65c)));
             }
         }
     }
@@ -459,7 +459,7 @@ final class LobbyRoomBrowser {
                 scrollPx = 0;
                 screen.refresh();
             });
-            if (active) btn.setMessage(Component.literal(caption).withColor(0xffffb65c));
+            if (active) btn.setMessage(Component.literal(caption).withStyle(st -> st.withColor(0xffffb65c)));
         }
 
         List<JsonObject> rows = library.entries.stream()
@@ -527,7 +527,7 @@ final class LobbyRoomBrowser {
                 s.fetchFriends();
                 screen.refresh();
             });
-            if (active) btn.setMessage(Component.literal(label).withColor(0xffffb65c));
+            if (active) btn.setMessage(Component.literal(label).withStyle(st -> st.withColor(0xffffb65c)));
         }
 
         int innerLeft = listX + 5;
@@ -627,7 +627,7 @@ final class LobbyRoomBrowser {
                 scrollPx = 0;
                 screen.refresh();
             });
-            if (active) btn.setMessage(Component.literal(caption).withColor(0xffffb65c));
+            if (active) btn.setMessage(Component.literal(caption).withStyle(st -> st.withColor(0xffffb65c)));
         }
 
         int usableBottom = listBottom - 23;
@@ -654,7 +654,9 @@ final class LobbyRoomBrowser {
             var b = screen.widget(new ClippedButton(innerLeft, ry, rowWidth, 19, Component.literal(desc),
                     ignored -> library.enter(row), listX + 1, viewportTop, listRight - 1, viewportBottom) {
                 @Override protected void drawClipped(GuiGraphics g, int mx, int my, float dt) {
-                    GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+                    //? if >=1.20.2 {
+        GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+        //?}
                     g.drawString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 10),
                             getX() + 5, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                             active ? 0xfff3f0e8 : 0xffaeb4b7, false);

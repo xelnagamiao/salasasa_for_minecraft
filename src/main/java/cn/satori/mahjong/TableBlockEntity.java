@@ -156,19 +156,41 @@ public final class TableBlockEntity extends BlockEntity {
         chairActions = input.getIntOr("chair_actions", 0);
         for (int i = 0; i < 4; i++) seatLabels[i] = input.getStringOr("seat_status_" + i, "");
     }
-    *///?} else {
+    *///?} else if >=1.20.5 {
     @Override
     protected void saveAdditional(CompoundTag output, HolderLookup.Provider registries) {
         super.saveAdditional(output, registries);
+        writeTableTag(output);
+    }
+
+    @Override
+    protected void loadAdditional(CompoundTag input, HolderLookup.Provider registries) {
+        super.loadAdditional(input, registries);
+        readTableTag(input);
+    }
+    //?} else {
+    /*@Override
+    protected void saveAdditional(CompoundTag output) {
+        super.saveAdditional(output);
+        writeTableTag(output);
+    }
+
+    @Override
+    public void load(CompoundTag input) {
+        super.load(input);
+        readTableTag(input);
+    }
+    *///?}
+
+    //? if <1.21.6 {
+    private void writeTableTag(CompoundTag output) {
         output.putString("game_id", gameId);
         output.putString("builder", builder);
         output.putString("cloud_table_id", cloudTable.toString());
         if (!feltColor.isEmpty()) output.putString("felt_color", feltColor);
     }
 
-    @Override
-    protected void loadAdditional(CompoundTag input, HolderLookup.Provider registries) {
-        super.loadAdditional(input, registries);
+    private void readTableTag(CompoundTag input) {
         roomLabel = input.contains("room_label") ? input.getString("room_label") : "";
         gameId = input.contains("game_id") ? input.getString("game_id") : "";
         builder = input.contains("builder") ? input.getString("builder") : "";
@@ -186,8 +208,19 @@ public final class TableBlockEntity extends BlockEntity {
     }
     //?}
 
+    //? if >=1.20.5 {
     @Override
     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+        return buildUpdateTag();
+    }
+    //?} else {
+    /*@Override
+    public CompoundTag getUpdateTag() {
+        return buildUpdateTag();
+    }
+    *///?}
+
+    private CompoundTag buildUpdateTag() {
         CompoundTag tag = new CompoundTag();
         tag.putString("room_label",roomLabel);
         tag.putString("game_id", gameId);

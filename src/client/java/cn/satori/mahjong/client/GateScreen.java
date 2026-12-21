@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 package cn.satori.mahjong.client;
 
 import cn.salasasa.gate.JoinAccount;
@@ -250,7 +251,7 @@ final class GateScreen extends CompatScreen {
     private void login() {
         if (busy() || closed) return;
         destination = ACCOUNT;
-        user = inputs.getFirst().getValue().trim();
+        user = cn.satori.mahjong.Java17Compat.first(inputs).getValue().trim();
         String password = inputs.get(1).getValue();
         if (user.isEmpty() || password.isEmpty()) {
             fail(tr("empty"));
@@ -301,7 +302,7 @@ final class GateScreen extends CompatScreen {
         quit = button("quit", left + half + 4, y + 24, half, this::onClose);
         if (dialog == null) {
             syncControls();
-            setInitialFocus(inputs.getFirst());
+            setInitialFocus(cn.satori.mahjong.Java17Compat.first(inputs));
             return;
         }
 
@@ -392,3 +393,4 @@ final class GateScreen extends CompatScreen {
             g.drawCenteredString(font, lines.get(i), width/2, start + i*11, color);
     }
 }
+//?}

@@ -210,9 +210,9 @@ final class GuobiaoHeuristic {
             if (best == null
                     || next.compareTo(best) > 0
                     || next.equals(best)
-                            && (h.get(pick) != h.getLast().intValue() && tile == h.getLast()
-                                    || (h.get(pick) == h.getLast().intValue())
-                                                    == (tile == h.getLast())
+                            && (h.get(pick) != cn.satori.mahjong.Java17Compat.last(h).intValue() && tile == cn.satori.mahjong.Java17Compat.last(h)
+                                    || (h.get(pick) == cn.satori.mahjong.Java17Compat.last(h).intValue())
+                                                    == (tile == cn.satori.mahjong.Java17Compat.last(h))
                                             && tile < h.get(pick))) {
                 best = next;
                 pick = i;

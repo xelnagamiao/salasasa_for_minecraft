@@ -49,7 +49,7 @@ final class RoomRulePicker {
         var group = groups.get(family);
         var families = new ArrayList<RoomChoiceMenu.Choice>();
         for (int i = 0; i < groups.size(); i++) {
-            String next = groups.get(i).getFirst();
+            String next = cn.satori.mahjong.Java17Compat.first(groups.get(i));
             families.add(new RoomChoiceMenu.Choice(familyLabel(familyIds.get(i)), () -> {
                 if (!group.contains(next)) screen.applyRulePreset(next, false);
             }));
@@ -112,7 +112,7 @@ final class RoomRulePicker {
                 var b = screen.button(name, x, y + 36 + i * 21, sidebarWidth,
                         () -> screen.applyRulePreset(preset, true));
                 if (family == 0) tierButtons.add(b);
-                else if (preset.equals(screen.c.preset)) b.setMessage(Component.literal(name).withColor(0xffb65c));
+                else if (preset.equals(screen.c.preset)) b.setMessage(Component.literal(name).withStyle(st -> st.withColor(0xffb65c)));
             }
             updateTierColors(screen.c.settings);
         }
@@ -136,7 +136,7 @@ final class RoomRulePicker {
                 screen.refresh();
             });
             if (rounds == currentRounds)
-                b.setMessage(Component.literal(name).withColor(0xffb65c));
+                b.setMessage(Component.literal(name).withStyle(st -> st.withColor(0xffb65c)));
         }
     }
 
@@ -156,7 +156,7 @@ final class RoomRulePicker {
                     && (i == 0 || expected.get("cuohe_type").equals(settings.get("cuohe_type")));
             var b = tierButtons.get(i);
             var label = Component.literal(b.getMessage().getString());
-            b.setMessage(matches ? label.withColor(0xffb65c) : label);
+            b.setMessage(matches ? label.withStyle(st -> st.withColor(0xffb65c)) : label);
         }
     }
 

@@ -374,7 +374,7 @@ final class TableTransition {
     }
 
     int primaryActor() {
-        return cues.isEmpty() ? -1 : cues.getFirst().actor;
+        return cues.isEmpty() ? -1 : cn.satori.mahjong.Java17Compat.first(cues).actor;
     }
 
     /** Returns only tiles actively in motion at {@code now}, for compositing concurrent multi-seat turns. */

@@ -68,12 +68,7 @@ final class TableDiceModel {
                     {x, z}
                 };
                 for (var p : quad)
-                    vertices.addVertex(matrix, p[0], .0502f, p[1])
-                            .setColor(color)
-                            .setUv(.5f, .5f)
-                            .setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(light)
-                            .setNormal(matrix, 0, 1, 0);
+                    RenderCompat.v(vertices, matrix, p[0], .0502f, p[1], color, .5f, .5f, light, 0, 1, 0);
             }
         }
     }

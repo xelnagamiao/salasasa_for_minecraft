@@ -28,11 +28,19 @@ public final class TableSeatEntity extends Entity {
         setNoGravity(true);
     }
 
+    //? if >=1.20.5 {
     @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         builder.define(CENTER, BlockPos.ZERO);
         builder.define(DIRECTION, 0);
     }
+    //?} else {
+    /*@Override
+    protected void defineSynchedData() {
+        entityData.define(CENTER, BlockPos.ZERO);
+        entityData.define(DIRECTION, 0);
+    }
+    *///?}
 
     public BlockPos center() {
         return entityData.get(CENTER);

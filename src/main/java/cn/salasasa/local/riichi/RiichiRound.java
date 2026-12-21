@@ -41,8 +41,8 @@ public final class RiichiRound {
                 || !flag(detail(config, "four_winds_abort"), "four_winds_abort", true)
                 || originalRivers.size() != 4
                 || originalRivers.stream().anyMatch(r -> r.size() != 1)) return false;
-        int t = originalRivers.getFirst().getFirst();
-        return t >= 41 && t <= 44 && originalRivers.stream().allMatch(r -> r.getFirst() == t);
+        int t = cn.satori.mahjong.Java17Compat.first(cn.satori.mahjong.Java17Compat.first(originalRivers));
+        return t >= 41 && t <= 44 && originalRivers.stream().allMatch(r -> cn.satori.mahjong.Java17Compat.first(r) == t);
     }
 
     public static boolean fourKans(int[] kongCounts, JsonObject config) {
@@ -82,7 +82,7 @@ public final class RiichiRound {
                         abort
                                 ? List.of()
                                 : mode.equals("head_bump") && !ordered.isEmpty()
-                                        ? List.of(ordered.getFirst())
+                                        ? List.of(cn.satori.mahjong.Java17Compat.first(ordered))
                                         : ordered));
         return j;
     }

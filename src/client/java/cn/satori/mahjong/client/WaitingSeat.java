@@ -46,9 +46,9 @@ final class WaitingSeat extends CompatButton {
 
     WaitingSeat(SeatLobbyStyle style, int chair, int own, SeatLobbyLayout.Slot area, String name, boolean signedIn,
                 boolean occupied, boolean host, boolean selected, Runnable choose) {
-        super(area.x(), area.y(), area.width(), area.height(), Component.literal(relativeLabel(chair, own)).withColor(windColor(chair, own, style) & 0xffffff)
-                        .append(Component.literal(" " + name).withColor((signedIn ? style.lettering.signedName() : style.lettering.text()) & 0xffffff))
-                        .append(host ? Component.literal(tr("salasasa.ui.host_suffix")).withColor(0xf5c153) : Component.empty())
+        super(area.x(), area.y(), area.width(), area.height(), Component.literal(relativeLabel(chair, own)).withStyle(st -> st.withColor(windColor(chair, own, style) & 0xffffff))
+                        .append(Component.literal(" " + name).withStyle(st -> st.withColor((signedIn ? style.lettering.signedName() : style.lettering.text()) & 0xffffff)))
+                        .append(host ? Component.literal(tr("salasasa.ui.host_suffix")).withStyle(st -> st.withColor(0xf5c153)) : Component.empty())
                         .append(style != SeatLobbyStyle.CURRENT && occupied ? Component.literal(signedIn ? tr("salasasa.ui.signed_in") : tr("salasasa.ui.signed_out")) : Component.empty()),
                 button -> { if (choose != null) choose.run(); }, DEFAULT_NARRATION);
         this.style = style;

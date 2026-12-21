@@ -125,11 +125,16 @@ abstract class SatoriScreen extends SatoriSeatPage {
         }
     }
 
+    //? if >=1.20.2 {
     @Override
     public void renderBackground(GuiGraphics graphics, int mouseX, int mouseY, float delta) {
         // This UI draws its own translucent panel. Vanilla blur/dimming would process the
         // entire world again whenever a button opens another table page.
     }
+    //?} else {
+    /*@Override
+    public void renderBackground(GuiGraphics graphics) {}
+    *///?}
 
     protected void label(GuiGraphics graphics, Component text, int x, int y, int color) {
         graphics.drawString(font, text, left + x, top + y, color, false);

@@ -116,8 +116,8 @@ final class RoomRuleGrid {
                     screen.toggleRiichiAdvanced();
                     screen.refresh();
                 });
-                btn.setHeight(19);
-                btn.setMessage(Component.literal(caption).withColor(expanded ? 0xffffb65c : 0xff8ed6b8));
+                GuiCompat.setHeight(btn, 19);
+                btn.setMessage(Component.literal(caption).withStyle(st -> st.withColor(expanded ? 0xffffb65c : 0xff8ed6b8)));
                 btn.setTooltip(Tooltip.create(Component.translatable("salasasa.ui.riichi_advanced_tip")));
                 continue;
             }
@@ -128,7 +128,7 @@ final class RoomRuleGrid {
 
             if (locked && !value.getAsJsonPrimitive().isBoolean()) {
                 var button = screen.button(PlatformText.value(value.getAsString() + " 番"), controlX, cellY, controlW, () -> {});
-                button.setHeight(19);
+                GuiCompat.setHeight(button, 19);
                 button.active = false;
                 button.setTooltip(tooltip);
             } else if (option.values() != null) {
@@ -177,8 +177,8 @@ final class RoomRuleGrid {
                     screen.updateTierColors();
                     screen.refresh();
                 });
-                button.setHeight(19);
-                if (boolOn) button.setMessage(Component.literal(display).withColor(0xffffb65c));
+                GuiCompat.setHeight(button, 19);
+                if (boolOn) button.setMessage(Component.literal(display).withStyle(st -> st.withColor(0xffffb65c)));
                 button.setTooltip(Tooltip.create(Component.literal(option.label() + " · " + display)));
                 button.active = !locked;
             } else {

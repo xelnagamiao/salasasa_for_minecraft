@@ -193,7 +193,7 @@ public final class MatchLedger {
                                     .map(JsonElement::getAsString)
                                     .toList());
         if (!hands.isEmpty()) {
-            var last = hands.getLast();
+            var last = cn.satori.mahjong.Java17Compat.last(hands);
             if (last.round == round && last.description.isEmpty() && last.deltas.equals(deltas)) {
                 hands.set(hands.size() - 1, new Hand(round, deltas, label, isTsumo, last.totals));
                 return;
@@ -204,8 +204,8 @@ public final class MatchLedger {
 
     private List<Integer> computeTotals(List<Integer> deltas) {
         int[] prev = new int[4];
-        if (!hands.isEmpty() && hands.getLast().totals.size() == 4) {
-            for (int i = 0; i < 4; i++) prev[i] = hands.getLast().totals.get(i);
+        if (!hands.isEmpty() && cn.satori.mahjong.Java17Compat.last(hands).totals.size() == 4) {
+            for (int i = 0; i < 4; i++) prev[i] = cn.satori.mahjong.Java17Compat.last(hands).totals.get(i);
         } else {
             Arrays.fill(prev, startingScore);
         }

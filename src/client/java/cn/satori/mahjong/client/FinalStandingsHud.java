@@ -23,7 +23,7 @@ record FinalStandingsHud(String title, List<String> lines, int left, int top, in
                 if (!row.isEmpty()) lines.add(row);
                 var parts = wrap(font, rank, available);
                 lines.addAll(parts.subList(0, parts.size() - 1));
-                row = parts.getLast();
+                row = cn.satori.mahjong.Java17Compat.last(parts);
             }
         }
         if (!row.isEmpty()) lines.add(row);

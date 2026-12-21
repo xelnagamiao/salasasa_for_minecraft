@@ -6,7 +6,7 @@ val mcVersion = property("minecraft_version") as String
 val loaderVersion = property("loader_version") as String
 val fabricApiVersion = property("fabric_api_version") as String
 val modVersion = property("mod_version") as String
-val javaVer = 21
+val javaVer = if (mcVersion.startsWith("1.20")) 17 else 21
 
 version = "$modVersion+mc$mcVersion-fabric"
 group = property("maven_group") as String
@@ -67,7 +67,37 @@ tasks.processResources {
         )
     }
     doLast {
-        if (mcVersion != "1.21.1") {
+        if (javaVer == 17) {
+            fileTree(destinationDir) { include("*.mixins.json") }.forEach { f ->
+                val orig = f.readText(Charsets.UTF_8)
+                val next = orig.replace("\"JAVA_21\"", "\"JAVA_17\"").replace("\"0.8.7\"", "\"0.8.5\"").replace(", \"GateConnectionAccess\"", ", \"WidgetHeightAccess\"")
+                if (next != orig) f.writeText(next, Charsets.UTF_8)
+            }
+        }
+        if (mcVersion.startsWith("1.20")) {
+            val dataDir = destinationDir.resolve("data")
+            if (dataDir.exists()) {
+                dataDir.listFiles()?.filter { it.isDirectory }?.forEach { ns ->
+                    listOf("recipe" to "recipes", "loot_table" to "loot_tables", "advancement" to "advancements").forEach { (from, to) ->
+                        val src = ns.resolve(from)
+                        if (src.exists()) {
+                            src.copyRecursively(ns.resolve(to), overwrite = true)
+                            src.deleteRecursively()
+                        }
+                    }
+                    val tagsDir = ns.resolve("tags")
+                    if (tagsDir.exists()) {
+                        listOf("block" to "blocks", "item" to "items").forEach { (from, to) ->
+                            val src = tagsDir.resolve(from)
+                            if (src.exists()) {
+                                src.copyRecursively(tagsDir.resolve(to), overwrite = true)
+                                src.deleteRecursively()
+                            }
+                        }
+                    }
+                }
+            }
+        } else if (mcVersion != "1.21.1") {
             val recipeRoot = fileTree(destinationDir) { include("data/*/recipe/*.json") }
             val itemRe = Regex("""\{\s*"item"\s*:\s*"([^"]+)"\s*\}""")
             val tagRe = Regex("""\{\s*"tag"\s*:\s*"([^"]+)"\s*\}""")

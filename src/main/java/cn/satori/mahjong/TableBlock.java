@@ -1,6 +1,6 @@
 package cn.satori.mahjong;
 
-//? if <26.3 {
+//? if >=1.20.5 && <26.3 {
 import com.mojang.serialization.MapCodec;
 //?}
 
@@ -9,7 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionResult;
-//? if <1.21.2 {
+//? if >=1.20.5 && <1.21.2 {
 import net.minecraft.world.ItemInteractionResult;
 //?}
 import net.minecraft.world.entity.LivingEntity;
@@ -77,7 +77,7 @@ public final class TableBlock extends BaseEntityBlock {
     }
     *///?} else {
     @Override
-    protected void onRemove(
+    public void onRemove(
             BlockState state, Level level, BlockPos pos, BlockState newState, boolean moving) {
         if (!state.is(newState.getBlock()) && level instanceof ServerLevel serverLevel) {
             if (state.getValue(PART) == 4 && level.getBlockEntity(pos) instanceof TableBlockEntity table) {
@@ -92,7 +92,7 @@ public final class TableBlock extends BaseEntityBlock {
     }
     //?}
 
-    //? if <26.3 {
+    //? if >=1.20.5 && <26.3 {
     @Override
     protected MapCodec<? extends BaseEntityBlock> codec() {
         return simpleCodec(TableBlock::new);
@@ -105,12 +105,12 @@ public final class TableBlock extends BaseEntityBlock {
     }
 
     @Override
-    protected RenderShape getRenderShape(BlockState state) {
+    public RenderShape getRenderShape(BlockState state) {
         return RenderShape.MODEL;
     }
 
     @Override
-    protected VoxelShape getShape(
+    public VoxelShape getShape(
             BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         return SHAPE;
     }
@@ -161,7 +161,7 @@ public final class TableBlock extends BaseEntityBlock {
     }
 
     @Override
-    protected float getDestroyProgress(
+    public float getDestroyProgress(
             BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (player.isCreative()) return super.getDestroyProgress(state, player, level, pos);
         if (isOnlineProtected(level, center(pos, state))) return 0.0f;
@@ -180,7 +180,7 @@ public final class TableBlock extends BaseEntityBlock {
         if (isOnlineProtected(level, center(pos, state))) return;
         super.onExplosionHit(state, level, pos, explosion, dropConsumer);
     }
-    *///?} else {
+    *///?} else if >=1.20.5 {
     @Override
     protected void onExplosionHit(
             BlockState state,
@@ -198,6 +198,7 @@ public final class TableBlock extends BaseEntityBlock {
                 && table.isOnlineProtected();
     }
 
+    //? if >=1.20.5 {
     @Override
     public BlockState playerWillDestroy(
             Level level, BlockPos pos, BlockState state, Player player) {
@@ -205,6 +206,15 @@ public final class TableBlock extends BaseEntityBlock {
             level.destroyBlock(center(pos, state), false);
         return super.playerWillDestroy(level, pos, state, player);
     }
+    //?} else {
+    /*@Override
+    public void playerWillDestroy(
+            Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide() && player.isCreative() && state.getValue(PART) != 4)
+            level.destroyBlock(center(pos, state), false);
+        super.playerWillDestroy(level, pos, state, player);
+    }
+    *///?}
 
     //? if >=1.21.2 {
     /*@Override
@@ -237,7 +247,7 @@ public final class TableBlock extends BaseEntityBlock {
         }
         return InteractionResult.TRY_WITH_EMPTY_HAND;
     }
-    *///?} else {
+    *///?} else if >=1.20.5 {
     @Override
     protected ItemInteractionResult useItemOn(
             ItemStack stack,
@@ -269,9 +279,40 @@ public final class TableBlock extends BaseEntityBlock {
     }
     //?}
 
+    //? if >=1.20.5 {
     @Override
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        return handleUse(state, level, pos, player);
+    }
+    //?} else {
+    /*@Override
+    public InteractionResult use(
+            BlockState state, Level level, BlockPos pos, Player player, net.minecraft.world.InteractionHand hand, BlockHitResult hit) {
+        ItemStack stack = player.getItemInHand(hand);
+        BlockPos center = center(pos, state);
+        if (stack.getItem() instanceof net.minecraft.world.item.DyeItem dye) {
+            if (!level.isClientSide() && level.getBlockEntity(center) instanceof TableBlockEntity table) {
+                table.setFeltColor(dye.getDyeColor().getName());
+                if (!player.isCreative()) stack.shrink(1);
+                level.playSound(null, pos, net.minecraft.sounds.SoundEvents.DYE_USE,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 1.0f, 1.0f);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide());
+        }
+        if (stack.is(net.minecraft.world.item.Items.WET_SPONGE)) {
+            if (!level.isClientSide() && level.getBlockEntity(center) instanceof TableBlockEntity table) {
+                table.setFeltColor("");
+                level.playSound(null, pos, net.minecraft.sounds.SoundEvents.GENERIC_SPLASH,
+                        net.minecraft.sounds.SoundSource.BLOCKS, 0.8f, 1.1f);
+            }
+            return InteractionResult.sidedSuccess(level.isClientSide());
+        }
+        return handleUse(state, level, pos, player);
+    }
+    *///?}
+
+    private InteractionResult handleUse(BlockState state, Level level, BlockPos pos, Player player) {
         if (level.isClientSide()) return InteractionResult.SUCCESS;
         BlockPos center = center(pos, state);
         if (!complete(level, center)) {

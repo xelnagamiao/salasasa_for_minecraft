@@ -210,9 +210,9 @@ public final class Riichi {
                 || h.hand.size() != 14 - 3 * h.melds.size()
                 || h.hand.stream().filter(x -> HandShape.normal(x) == t).count() != 4) return false;
         if (!h.declared) return true;
-        if (HandShape.normal(h.hand.getLast()) != t) return false;
+        if (HandShape.normal(cn.satori.mahjong.Java17Compat.last(h.hand)) != t) return false;
         var before = new ArrayList<>(h.hand);
-        before.removeLast();
+        cn.satori.mahjong.Java17Compat.removeLast(before);
         List<Integer> after = h.hand.stream().filter(x -> HandShape.normal(x) != t).toList();
         JsonObject post = context.deepCopy();
         post.add("hand", json(after));

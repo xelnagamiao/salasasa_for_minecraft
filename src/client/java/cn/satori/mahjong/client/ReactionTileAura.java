@@ -201,15 +201,15 @@ final class ReactionTileAura {
             float b,
             float a0,
             float a1) {
-        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a0);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a0);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1);
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a1);
+        RenderCompat.colorV(vc, mat, x0, y0, z0, r, g, b, a0);
+        RenderCompat.colorV(vc, mat, x1, y1, z1, r, g, b, a0);
+        RenderCompat.colorV(vc, mat, x2, y2, z2, r, g, b, a1);
+        RenderCompat.colorV(vc, mat, x3, y3, z3, r, g, b, a1);
         // Backface for full 3D visibility
-        vc.addVertex(mat, x3, y3, z3).setColor(r, g, b, a1);
-        vc.addVertex(mat, x2, y2, z2).setColor(r, g, b, a1);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a0);
-        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a0);
+        RenderCompat.colorV(vc, mat, x3, y3, z3, r, g, b, a1);
+        RenderCompat.colorV(vc, mat, x2, y2, z2, r, g, b, a1);
+        RenderCompat.colorV(vc, mat, x1, y1, z1, r, g, b, a0);
+        RenderCompat.colorV(vc, mat, x0, y0, z0, r, g, b, a0);
     }
 
     private static void flatQuad(

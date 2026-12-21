@@ -40,8 +40,8 @@ final class WuhanTableFlow {
             for (var player : table.seats)
                 for (int tile = 0; tile < 4; tile++) player.hand.add(table.wall.draw(false));
         for (var player : table.seats) player.hand.add(table.wall.draw(false));
-        table.seats.getFirst().hand.add(table.wall.draw(false));
-        table.seats.getFirst().drawn = true;
+        cn.satori.mahjong.Java17Compat.first(table.seats).hand.add(table.wall.draw(false));
+        cn.satori.mahjong.Java17Compat.first(table.seats).drawn = true;
     }
 
     boolean special(int tile) { return rule == null ? tile == 45 : rule.special(tile); }
@@ -149,8 +149,8 @@ final class WuhanTableFlow {
         var publicMelds = tableRows().get(receiver).melds().stream().filter(m -> !m.concealed()).toList();
         if (publicMelds.size() != 3) return;
         var suits = publicMelds.stream().flatMap(m -> m.tiles().stream()).map(t -> t / 10).distinct().toList();
-        if (suits.size() == 1 && suits.getFirst() < 4)
-            rain.put(receiver, new Rain(suits.getFirst(), new HashSet<>(Set.of(payer))));
+        if (suits.size() == 1 && cn.satori.mahjong.Java17Compat.first(suits) < 4)
+            rain.put(receiver, new Rain(cn.satori.mahjong.Java17Compat.first(suits), new HashSet<>(Set.of(payer))));
     }
 
     void kong(int actor, int tile, String kind) {
@@ -246,8 +246,8 @@ final class WuhanTableFlow {
                     from.hand.remove(Integer.valueOf(tile));
                     from.drawn = false;
                 } else {
-                    from.river.removeLast();
-                    from.sideways.removeLast();
+                    cn.satori.mahjong.Java17Compat.removeLast(from.river);
+                    cn.satori.mahjong.Java17Compat.removeLast(from.sideways);
                 }
             }
             table.adjust(win.payment().changes());

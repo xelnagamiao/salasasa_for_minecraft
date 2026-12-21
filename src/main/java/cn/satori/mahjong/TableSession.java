@@ -1080,9 +1080,7 @@ public final class TableSession implements AutoCloseable {
         config.remove("roundTimerValue");
         config.addProperty("step_timer", 0);
         config.addProperty("round_timer", 0);
-        Thread.ofVirtual()
-                .name("Salasasa table startup")
-                .start(
+        Thread startupThread = new Thread(
                         () -> {
                             LocalRulesHost prepared = null;
                             try {
@@ -1121,7 +1119,9 @@ public final class TableSession implements AutoCloseable {
                                                 if (generation == epoch) startupFailed(e);
                                             });
                             }
-                        });
+                        }, "Salasasa table startup");
+        startupThread.setDaemon(true);
+        startupThread.start();
     }
 
     private void startupFailed(Exception error) {

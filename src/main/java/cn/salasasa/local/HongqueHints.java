@@ -151,10 +151,10 @@ final class HongqueHints {
             if (group.sequence()) {
                 runs.add(group);
                 sequences.merge(group.numbers, 1, Integer::sum);
-                if (!group.rainbow && group.colours.getFirst().equals(group.colours.getLast()))
+                if (!group.rainbow && cn.satori.mahjong.Java17Compat.first(group.colours).equals(cn.satori.mahjong.Java17Compat.last(group.colours)))
                     fans.add(new Fan("清顺", 1, 1));
             } else {
-                triplets.merge(group.numbers.getFirst(), 1, Integer::sum);
+                triplets.merge(cn.satori.mahjong.Java17Compat.first(group.numbers), 1, Integer::sum);
                 if (size >= 4) fans.add(new Fan("清刻", 1, 1));
             }
             matches.merge(group.colours, 1, Integer::sum);
@@ -187,7 +187,7 @@ final class HongqueHints {
         else if (fitsFourSlots(numbers)) fans.add(new Fan("四数", 3, 1));
         if (terminal) fans.add(new Fan("全带幺", 2, 1));
         if (mirror.entrySet().stream().allMatch(row -> row.getValue().equals(mirror.get(
-                row.getKey().reversed().stream().map(n -> 10 - n).toList())))) fans.add(new Fan("镜像", 2, 1));
+                cn.satori.mahjong.Java17Compat.reversed(row.getKey()).stream().map(n -> 10 - n).toList())))) fans.add(new Fan("镜像", 2, 1));
         if (runs.isEmpty() && numbers.size() > 2) fans.add(new Fan("碰碰和", 3, 1));
         if (runs.size() == groups.size()) fans.add(new Fan("平和", 1, 1));
         switch (groups.size()) {
@@ -200,7 +200,7 @@ final class HongqueHints {
         if (chain > 0) fans.add(new Fan(chain == 6 ? "四连顺" : "三连顺", chain, 1));
         var merged = new java.util.LinkedHashMap<String, Fan>();
         for (var f : fans) merged.merge(f.name(), f, (a, b) -> new Fan(a.name(), a.value(), a.count() + b.count()));
-        return new Score(base, merged.values().stream().sorted(java.util.Comparator.comparingInt(Fan::value).reversed()).toList());
+        return new Score(base, merged.values().stream().sorted(cn.satori.mahjong.Java17Compat.reversed(java.util.Comparator.comparingInt(Fan::value))).toList());
     }
 
     private static void stacked(List<Fan> fans, Map<?, Integer> counts, String name, int two, int three, int four) {
@@ -212,7 +212,7 @@ final class HongqueHints {
     }
 
     private static boolean arithmetic(List<Integer> sequence) {
-        int step = sequence.get(1) - sequence.getFirst();
+        int step = sequence.get(1) - cn.satori.mahjong.Java17Compat.first(sequence);
         if (step <= 0) return false;
         for (int i = 2; i < sequence.size(); i++) if (sequence.get(i) - sequence.get(i - 1) != step) return false;
         return true;
@@ -243,7 +243,7 @@ final class HongqueHints {
             if (size < 3 || size > 4 || size <= best[0]) return;
             if (selected.stream().map(Group::step).distinct().count() != 1
                     || selected.stream().mapToInt(g -> g.numbers.size()).distinct().count() != 1) return;
-            var starts = selected.stream().map(g -> g.numbers.getFirst()).sorted().toList();
+            var starts = selected.stream().map(g -> cn.satori.mahjong.Java17Compat.first(g.numbers)).sorted().toList();
             if (arithmetic(starts)) best[0] = size;
         });
         return best[0] == 4 ? 6 : best[0] == 3 ? 3 : 0;

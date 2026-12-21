@@ -26,8 +26,11 @@ public final class SalasasaConnection implements AutoCloseable {
     private final Executor dispatch;
     private final Consumer<JsonObject> onMessage;
     private final Consumer<String> onDisconnect;
-    private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(r ->
-            Thread.ofPlatform().daemon(true).name("Salasasa game heartbeat").unstarted(r));
+    private final ScheduledExecutorService heartbeat = Executors.newSingleThreadScheduledExecutor(r -> {
+        Thread t = new Thread(r, "Salasasa game heartbeat");
+        t.setDaemon(true);
+        return t;
+    });
     private boolean connecting;
     private volatile boolean closed;
     private volatile long lastReceived = System.nanoTime();

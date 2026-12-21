@@ -28,19 +28,19 @@ final class HandTileOutline {
             int color,
             float width) {
         pose.pushPose();
+        //? if >=1.21 {
         pose.mulPose(TileGeometry.localTransform(tile));
+        //?} else {
+        /*pose.mulPoseMatrix(TileGeometry.localTransform(tile));
+        *///?}
         var matrix = pose.last();
         var vertices = buffers.getBuffer(RenderCompat.lines());
         for (var edge : edges) {
             var a = TileOutline.corner(edge.from());
             var b = TileOutline.corner(edge.to());
             var direction = new Vector3f(b).sub(a).normalize();
-            vertices.addVertex(matrix, a)
-                    .setColor(color)
-                    .setNormal(matrix, direction.x, direction.y, direction.z);
-            vertices.addVertex(matrix, b)
-                    .setColor(color)
-                    .setNormal(matrix, direction.x, direction.y, direction.z);
+            RenderCompat.line(vertices, matrix, a.x, a.y, a.z, b.x, b.y, b.z,
+                    color, direction.x, direction.y, direction.z);
         }
         pose.popPose();
     }

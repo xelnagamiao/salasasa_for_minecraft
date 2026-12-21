@@ -78,8 +78,8 @@ final class ClassicalScoring {
     }
 
     private static boolean isNineGates(List<Integer> waits) {
-        return waits.size() == 9 && waits.getFirst() < 40 && waits.getFirst() % 10 == 1
-                && waits.getLast() == waits.getFirst() + 8;
+        return waits.size() == 9 && cn.satori.mahjong.Java17Compat.first(waits) < 40 && cn.satori.mahjong.Java17Compat.first(waits) % 10 == 1
+                && cn.satori.mahjong.Java17Compat.last(waits) == cn.satori.mahjong.Java17Compat.first(waits) + 8;
     }
 
     private static Win evaluate(int wind, int pair, List<ScoringMeld> groups, boolean self, boolean edgeWait,

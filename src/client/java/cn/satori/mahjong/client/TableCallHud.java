@@ -100,8 +100,10 @@ final class TableCallHud {
         int y = Math.clamp((int) (anchor.y() + slideY * slide), margin, Math.max(margin, height - (seated ? 62 : margin)));
         int left = x - panelWidth / 2, top = y - panelHeight / 2;
         float light = call.light(now);
+        //? if >=1.20.2 {
         GuiCompat.blitSpriteTinted(g, SalasasaScreen.BUTTON_SPRITES.get(true, false), left, top, panelWidth, panelHeight,
                 light, light, light, alpha);
+        //?}
         GuiCompat.pushPose(g);
         GuiCompat.translate(g, x - labelWidth * scale / 2, y - font.lineHeight * scale / 2);
         GuiCompat.scale(g, scale, scale);

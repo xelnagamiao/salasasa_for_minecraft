@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 package cn.satori.mahjong.client.mixin;
 
 import net.minecraft.client.multiplayer.ClientCommonPacketListenerImpl;
@@ -11,3 +12,4 @@ public interface GateConnectionAccess {
     @Accessor("connection") Connection salasasa$connection();
     @Accessor("serverData") ServerData salasasa$serverData();
 }
+//?}

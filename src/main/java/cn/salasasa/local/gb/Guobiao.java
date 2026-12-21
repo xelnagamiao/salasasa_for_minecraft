@@ -195,7 +195,7 @@ public final class Guobiao {
                             ? phantomWait(full, tile, m.size())
                             : !forms(full, m).isEmpty();
             if (win) results.add(tile);
-            full.removeLast();
+            cn.satori.mahjong.Java17Compat.removeLast(full);
             if (stopOnSecond && results.size() > 1) break;
         }
         return results;
@@ -247,7 +247,7 @@ public final class Guobiao {
             }
             if (faces.stream().anyMatch(t -> !valid(t))) return null;
             Collections.sort(faces);
-            int first = faces.getFirst(), last = faces.getLast();
+            int first = cn.satori.mahjong.Java17Compat.first(faces), last = cn.satori.mahjong.Java17Compat.last(faces);
             if (first == last)
                 out.add(new Group(faces.size() == 4 ? (closed ? 'G' : 'g') : 'k', first));
             else if (faces.size() == 3

@@ -499,8 +499,7 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         float dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
         float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (len > 1e-6f) { dx /= len; dy /= len; dz /= len; }
-        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a).setNormal(mat, dx, dy, dz);
-        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a).setNormal(mat, dx, dy, dz);
+        RenderCompat.line(vc, mat, x0, y0, z0, x1, y1, z1, r, g, b, a, dx, dy, dz);
     }
 
     private static int destroyStageForTable(Minecraft mc, TableBlockEntity table) {

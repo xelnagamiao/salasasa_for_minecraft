@@ -55,15 +55,15 @@ final class IndicatorTableFlow {
             for (var player : table.seats)
                 for (int tile = 0; tile < 4; tile++) player.hand.add(table.wall.draw(false));
         for (var player : table.seats) player.hand.add(table.wall.draw(false));
-        table.seats.getFirst().hand.add(table.wall.draw(false));
-        table.seats.getFirst().drawn = true;
+        cn.satori.mahjong.Java17Compat.first(table.seats).hand.add(table.wall.draw(false));
+        cn.satori.mahjong.Java17Compat.first(table.seats).drawn = true;
         if (beijing) {
             indicator = table.wall.draw(false);
             indicatorIndex = -1;
         } else {
             jingDice.add(1 + random.below(6));
             jingDice.add(1 + random.below(6));
-            indicatorIndex = table.wall.tiles.size() - 2 * (jingDice.getFirst() + jingDice.getLast());
+            indicatorIndex = table.wall.tiles.size() - 2 * (cn.satori.mahjong.Java17Compat.first(jingDice) + cn.satori.mahjong.Java17Compat.last(jingDice));
             indicator = table.wall.tiles.get(indicatorIndex);
         }
     }
@@ -151,7 +151,7 @@ final class IndicatorTableFlow {
 
     private int effective(TablePlayer player, JsonObject quote, boolean self) {
         int doubledFan = num(quote, "fan", 0) * 2
-                + (table.seats.getFirst() == player ? 2 : 0) + (self || table.source == 0 ? 1 : 0);
+                + (cn.satori.mahjong.Java17Compat.first(table.seats) == player ? 2 : 0) + (self || table.source == 0 ? 1 : 0);
         return num(quote, "fixed", 0) > 0 ? 12 : nanchangStandard ? doubledFan : Math.min(12, doubledFan);
     }
 
@@ -226,7 +226,7 @@ final class IndicatorTableFlow {
         if (beijing) return tile != special();
         if (!kind.equals("gang") && !player.drawn) return false;
         if (!locked(player)) return true;
-        if (!kind.equals("gang") && player.hand.getLast() != tile) return false;
+        if (!kind.equals("gang") && cn.satori.mahjong.Java17Compat.last(player.hand) != tile) return false;
         int remove = kind.equals("angang") ? 4 : kind.equals("gang") ? 3 : 1;
         var rest = new ArrayList<>(player.hand);
         for (int i = 0; i < remove; i++) if (!rest.remove(Integer.valueOf(tile))) return false;
@@ -295,7 +295,7 @@ final class IndicatorTableFlow {
                 charges[payer] += 2 * difference;
             }
             if (receiver == sole) {
-                int lastPayer = relevant.isEmpty() ? -1 : num(relevant.getLast(), "payer", -1);
+                int lastPayer = relevant.isEmpty() ? -1 : num(cn.satori.mahjong.Java17Compat.last(relevant), "payer", -1);
                 for (int i = 0; i < 4; i++) if (i != receiver)
                     charges[lastPayer < 0 ? i : lastPayer] += charge(bases[receiver]);
             }
@@ -330,8 +330,8 @@ final class IndicatorTableFlow {
                     giver.hand.remove(Integer.valueOf(tile));
                     giver.drawn = false;
                 } else {
-                    giver.river.removeLast();
-                    giver.sideways.removeLast();
+                    cn.satori.mahjong.Java17Compat.removeLast(giver.river);
+                    cn.satori.mahjong.Java17Compat.removeLast(giver.sideways);
                 }
                 if (!beijing) meld(winner, from, tile);
             }

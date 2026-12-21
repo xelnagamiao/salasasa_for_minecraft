@@ -3,18 +3,32 @@ plugins {
     id("net.fabricmc.fabric-loom-remap") version "1.20.2" apply false
     id("net.fabricmc.fabric-loom") version "1.20.2" apply false
     id("net.neoforged.moddev") version "2.0.150" apply false
+    id("net.neoforged.moddev.legacyforge") version "2.0.150" apply false
 }
 
 stonecutter active "1.21.1-fabric"
 
 stonecutter parameters {
     val loader = current.project.substringAfterLast('-')
-    constants.match(loader, "fabric", "neoforge")
+    constants.match(loader, "fabric", "neoforge", "forge")
 
     replacements.string(eval(current.version, ">=1.21.11")) {
         replace("net.minecraft.resources.ResourceLocation", "net.minecraft.resources.Identifier")
+        replace("ResourceLocation.fromNamespaceAndPath(", "Identifier.fromNamespaceAndPath(")
+        replace("ResourceLocation.withDefaultNamespace(", "Identifier.withDefaultNamespace(")
+        replace("ResourceLocation.parse(", "Identifier.parse(")
         replace("ResourceLocation", "Identifier")
         replace("net.minecraft.Util", "net.minecraft.util.Util")
+    }
+
+    replacements.string(eval(current.version, "<1.21")) {
+        replace("ResourceLocation.fromNamespaceAndPath(", "new ResourceLocation(")
+        replace("ResourceLocation.withDefaultNamespace(", "new ResourceLocation(\"minecraft\", ")
+        replace("ResourceLocation.parse(", "new ResourceLocation(")
+        replace("Math.clamp(", "cn.satori.mahjong.Java17Compat.clamp(")
+        replace("Math.ceilDiv(", "cn.satori.mahjong.Java17Compat.ceilDiv(")
+        replace("getRight()", "(getX() + getWidth())")
+        replace("getBottom()", "(getY() + getHeight())")
     }
 
     replacements.string(eval(current.version, ">=26.1")) {

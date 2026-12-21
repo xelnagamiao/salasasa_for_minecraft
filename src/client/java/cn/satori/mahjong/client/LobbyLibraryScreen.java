@@ -63,7 +63,9 @@ final class LobbyLibraryScreen extends CompatScreen {
           addRenderableWidget(new CompatButton(rowsX, y, rowsWidth, 20, Component.literal(name),
               ignored -> library.enter(row), supplier -> supplier.get()) {
             @Override protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
-              GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+              //? if >=1.20.2 {
+        GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+        //?}
               g.drawString(font, font.plainSubstrByWidth(getMessage().getString(), getWidth() - 12),
                   getX() + 6, getY() + (getHeight() - font.lineHeight) / 2 + 1,
                   active ? 0xfff3f0e8 : 0xffaeb4b7, false);
@@ -213,7 +215,7 @@ final class LobbyLibraryScreen extends CompatScreen {
       library.toolsCollapsed = !library.toolsCollapsed;
       refresh();
     });
-    fold.setHeight(h);
+    GuiCompat.setHeight(fold, h);
     fold.setTooltip(Tooltip.create(label(expanded ? "collapse_tools" : "expand_tools")));
     int ty = toolsY + step;
     replayTool("show_cuts", net.minecraft.client.resources.language.I18n.get("salasasa.replay.short.show_cuts"), library.showDrawnDiscards, ty, barWidth, h, expanded, () -> library.showDrawnDiscards = !library.showDrawnDiscards);
@@ -234,9 +236,9 @@ final class LobbyLibraryScreen extends CompatScreen {
       library.renderFrame();
       refresh();
     });
-    b.setHeight(h);
+    GuiCompat.setHeight(b, h);
     if (!expanded) b.setTooltip(Tooltip.create(label(key)));
-    if (enabled) b.setMessage(b.getMessage().copy().withColor(0xffbc72));
+    if (enabled) b.setMessage(b.getMessage().copy().withStyle(st -> st.withColor(0xffbc72)));
   }
 
   private void navigate(int rounds, int steps) {
@@ -300,8 +302,11 @@ final class LobbyLibraryScreen extends CompatScreen {
     library.back();
   }
 
-  @Override
-  public void renderBackground(GuiGraphics g, int x, int y, float dt) {}
+  //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
   @Override
   public void render(GuiGraphics g, int mx, int my, float dt) {

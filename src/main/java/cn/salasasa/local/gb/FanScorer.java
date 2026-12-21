@@ -186,7 +186,7 @@ final class FanScorer {
     /** The official calculation walks sorted group centres and retains an established triple. */
     private static int sameSuitSteps(List<Integer> sorted, int step) {
         if (sorted.isEmpty()) return 0;
-        int tail = sorted.getFirst(), size = 1;
+        int tail = cn.satori.mahjong.Java17Compat.first(sorted), size = 1;
         for (int tile : sorted) {
             if (tile == tail + step && tile < 40) {
                 size++;
@@ -347,7 +347,7 @@ final class FanScorer {
                 else main.add(e.getKey());
             }
         Comparator<String> byValue =
-                Comparator.comparingInt((String f) -> FanCatalog.FANS.get(f).value()).reversed();
+                cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt((String f) -> FanCatalog.FANS.get(f).value()));
         main.sort(byValue);
         repeat.sort(byValue);
         if (repeat.remove("siguiyi")) {

@@ -162,6 +162,7 @@ final class SettlementScreen extends SatoriSeatPage {
         text(g, Component.literal(value), x, y, color);
     }
 
+    //? if >=1.20.2 {
     @Override
     public void renderBackground(GuiGraphics g, int x, int y, float delta) {
         g.fill(0, 0, width, height, 0x88000000);
@@ -170,6 +171,16 @@ final class SettlementScreen extends SatoriSeatPage {
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {
         renderBackground(g, x, y, delta);
+    //?} else {
+    /*@Override
+    public void renderBackground(GuiGraphics g) {
+        g.fill(0, 0, width, height, 0x88000000);
+    }
+
+    @Override
+    public void render(GuiGraphics g, int x, int y, float delta) {
+        renderBackground(g);
+    *///?}
         GuiCompat.pushPose(g);
         GuiCompat.translate(g, left, top);
         GuiCompat.scale(g, scale, scale);
@@ -403,8 +414,14 @@ final class SettlementScreen extends SatoriSeatPage {
         if (!exhaustive && hands.isEmpty()) text(g, tr("draw_help"), 25, yy, 0xFFEAE6D8);
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double x, double y, double vertical) {
+        double horizontal = 0;
+    *///?}
         var detail = result.getAsJsonArray("entries").get(entry).getAsJsonObject();
         int max = Math.max(0, contentBottom(detail) - 252);
         scroll = Math.clamp(scroll - (int) (vertical * 16), 0, max);

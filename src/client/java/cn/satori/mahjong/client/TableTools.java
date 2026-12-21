@@ -180,7 +180,7 @@ final class TableTools {
                 if (!profileRequest.equals(str(j, "data_request_id", ""))) return true;
                 profile =
                         j.has("player_info") ? j.getAsJsonObject("player_info") : new JsonObject();
-                profileStatus = profile.isEmpty() ? cn.salasasa.platform.PlatformText.notice(str(j, "message", tr("salasasa.ui.player_not_found"))).getString() : "";
+                profileStatus = profile.size() == 0 ? cn.salasasa.platform.PlatformText.notice(str(j, "message", tr("salasasa.ui.player_not_found"))).getString() : "";
             }
             default -> {
                 return false;

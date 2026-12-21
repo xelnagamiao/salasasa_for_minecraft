@@ -335,7 +335,7 @@ final class SichuanHeuristic {
             if (copies <= 0) continue;
             trial.add(w);
             if (distance(trial, ms, missing) < dist) live += copies;
-            trial.removeLast();
+            cn.satori.mahjong.Java17Compat.removeLast(trial);
         }
         return live;
     }
@@ -378,7 +378,7 @@ final class SichuanHeuristic {
 
     private static int flush(Opponent o) {
         if (o.melds.size() < 2) return 0;
-        int s = o.melds.getFirst().base() / 10;
+        int s = cn.satori.mahjong.Java17Compat.first(o.melds).base() / 10;
         return o.melds.stream().allMatch(m -> m.base() / 10 == s)
                         && o.river.stream().filter(t -> t / 10 == s).count() <= 2
                 ? s

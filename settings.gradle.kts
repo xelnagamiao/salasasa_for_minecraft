@@ -17,9 +17,13 @@ rootProject.name = "salasasa-for-minecraft"
 stonecutter {
     create(rootProject) {
         versions(
+            "1.20.1-fabric" to "1.20.1",
             "1.21.1-fabric" to "1.21.1",
             "1.21.11-fabric" to "1.21.11"
         ).buildscript("build.fabric-remap.gradle.kts")
+        versions(
+            "1.20.1-forge" to "1.20.1"
+        ).buildscript("build.forge.gradle.kts")
         versions(
             "26.1.2-fabric" to "26.1.2",
             "26.2-fabric" to "26.2",

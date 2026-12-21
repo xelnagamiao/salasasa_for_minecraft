@@ -260,7 +260,7 @@ public final class TableScene {
             settledCenter = center;
             settledReaction = reaction;
         } else if (events.isEmpty() && next.equals(target)) {
-            var previous = queue.removeLast();
+            var previous = cn.satori.mahjong.Java17Compat.removeLast(queue);
             var updated = new Frame(previous.motion(), center, previous.previousActive(), reaction);
             if (firstDiscard == previous) firstDiscard = updated;
             queue.addLast(updated);
@@ -269,7 +269,7 @@ public final class TableScene {
             if (queue.isEmpty()) {
                 start = now;
             } else {
-                var lastMotion = queue.getLast().motion();
+                var lastMotion = cn.satori.mahjong.Java17Compat.last(queue).motion();
                 long lastEnd = lastMotion.endsAt();
                 boolean fastNormal = !events.isEmpty() && events.asList().stream().allMatch(e -> {
                     String t = e.getAsJsonObject().get("type").getAsString();
@@ -317,8 +317,8 @@ public final class TableScene {
     }
 
     private void advance(long now) {
-        while (!queue.isEmpty() && now >= queue.getFirst().motion().endsAt()) {
-            var frame = queue.removeFirst();
+        while (!queue.isEmpty() && now >= cn.satori.mahjong.Java17Compat.first(queue).motion().endsAt()) {
+            var frame = cn.satori.mahjong.Java17Compat.removeFirst(queue);
             if (frame == firstDiscard) firstDiscardPassed = true;
             settled = frame.motion().target();
             settledCenter = frame.center();
@@ -331,9 +331,9 @@ public final class TableScene {
         live = true;
         advance(now);
         if (queue.size() < 3) return;
-        long end = queue.getLast().motion().endsAt();
+        long end = cn.satori.mahjong.Java17Compat.last(queue).motion().endsAt();
         // Allow up to 2.2s of queued animations so 0.5s bots never swallow draw/discard motions.
-        if (end - queue.getFirst().motion().endsAt() <= 2_200_000_000L) return;
+        if (end - cn.satori.mahjong.Java17Compat.first(queue).motion().endsAt() <= 2_200_000_000L) return;
         if (queue.stream().anyMatch(frame -> frame.motion().hasProtectedPresentation())) return;
         advance(end);
         sounds.removeIf(sound -> sound.at() > now);
@@ -344,7 +344,7 @@ public final class TableScene {
     public long prepareSettlement(long now) {
         advance(now);
         if (queue.isEmpty()) return 0L;
-        long priorEnd = queue.getLast().motion().endsAt();
+        long priorEnd = cn.satori.mahjong.Java17Compat.last(queue).motion().endsAt();
         if (priorEnd - now <= 2_200_000_000L) return priorEnd - now;
         advance(priorEnd);
         firstDiscard = null;
@@ -398,7 +398,7 @@ public final class TableScene {
             }
             if (started != null && started.size() > 1) {
                 UnaryOperator<Tile> op = transform == null ? UnaryOperator.identity() : transform;
-                Frame latest = started.getLast();
+                Frame latest = cn.satori.mahjong.Java17Compat.last(started);
                 List<Tile> base = now >= latest.motion().endsAt()
                         ? (transform == null ? latest.motion().target()
                                 : latest.motion().target().stream().map(op).toList())
@@ -459,12 +459,12 @@ public final class TableScene {
 
     public float shutter(long now) {
         advance(now);
-        return queue.isEmpty() ? 0 : queue.getFirst().motion().shutter(now);
+        return queue.isEmpty() ? 0 : cn.satori.mahjong.Java17Compat.first(queue).motion().shutter(now);
     }
 
     public List<TableDice.Die> dice(long now) {
         advance(now);
-        return queue.isEmpty() ? List.of() : queue.getFirst().motion().dice(now);
+        return queue.isEmpty() ? List.of() : cn.satori.mahjong.Java17Compat.first(queue).motion().dice(now);
     }
 
     /** Center information is frozen beside the same queued frame as its tile animation. */
@@ -512,8 +512,8 @@ public final class TableScene {
 
     /** Completed contacts survive animation advancement; each listener consumes serials once. */
     public List<Sound> sounds(long afterId, long now) {
-        while (!sounds.isEmpty() && sounds.getFirst().at() < now - 10_000_000_000L)
-            sounds.removeFirst();
+        while (!sounds.isEmpty() && cn.satori.mahjong.Java17Compat.first(sounds).at() < now - 10_000_000_000L)
+            cn.satori.mahjong.Java17Compat.removeFirst(sounds);
         return sounds.stream().filter(s -> s.id() > afterId && s.at() <= now).toList();
     }
 

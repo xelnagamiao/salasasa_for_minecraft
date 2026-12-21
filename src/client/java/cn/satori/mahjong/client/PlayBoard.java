@@ -201,14 +201,14 @@ final class PlayBoard {
         if (!active || ended || pausedAt != 0 || handAsk || options.isEmpty() || target <= 0) return null;
         if (lastDiscardSeat >= 0 && lastDiscardSeat < 4 && lastDiscardSeat != viewer) {
             Seat s = seats[lastDiscardSeat];
-            if (!s.river.isEmpty() && normal(s.river.getLast()) == normal(target)) {
+            if (!s.river.isEmpty() && normal(cn.satori.mahjong.Java17Compat.last(s.river)) == normal(target)) {
                 return "river-" + lastDiscardSeat + "-" + (s.river.size() - 1);
             }
         }
         for (int i = 0; i < 4; i++) {
             if (i == viewer) continue;
             Seat s = seats[i];
-            if (!s.river.isEmpty() && normal(s.river.getLast()) == normal(target)) {
+            if (!s.river.isEmpty() && normal(cn.satori.mahjong.Java17Compat.last(s.river)) == normal(target)) {
                 return "river-" + i + "-" + (s.river.size() - 1);
             }
         }
@@ -218,10 +218,10 @@ final class PlayBoard {
     int anyOtherRiverTile() {
         if (lastDiscardSeat >= 0 && lastDiscardSeat < 4 && lastDiscardSeat != viewer
                 && !seats[lastDiscardSeat].river.isEmpty()) {
-            return seats[lastDiscardSeat].river.getLast();
+            return cn.satori.mahjong.Java17Compat.last(seats[lastDiscardSeat].river);
         }
         for (int i = 0; i < 4; i++) {
-            if (i != viewer && !seats[i].river.isEmpty()) return seats[i].river.getLast();
+            if (i != viewer && !seats[i].river.isEmpty()) return cn.satori.mahjong.Java17Compat.last(seats[i].river);
         }
         return 0;
     }
@@ -678,9 +678,9 @@ final class PlayBoard {
             int winTile = number(j, "win_tile", number(j, "hepai_tile", 0));
             if (winTile == 0 && channel.equals("classical") && winner >= 0 && winner < playerCount) {
                 var winnerHand = ints(j, "hepai_player_hand");
-                if (isZimo && winnerHand.size() % 3 == 2) winTile = winnerHand.getLast();
+                if (isZimo && winnerHand.size() % 3 == 2) winTile = cn.satori.mahjong.Java17Compat.last(winnerHand);
                 else if (!isZimo && from >= 0 && from < playerCount && !seats[from].river.isEmpty())
-                    winTile = seats[from].river.getLast();
+                    winTile = cn.satori.mahjong.Java17Compat.last(seats[from].river);
                 if (winTile > 0) j.addProperty("hepai_tile", winTile);
             }
             if (winner >= 0 && winner < 4) {
@@ -698,9 +698,9 @@ final class PlayBoard {
                     if (!channel.equals("hongque") && hand.size() % 3 == 1) hand.add(winTile);
                     boolean useRiver = !bool(j, "is_qianggang") && (j.has("recycle_discard")
                             ? bool(j, "recycle_discard") : channel.equals("GB") || channel.equals("shanghai"));
-                    if (useRiver && !seats[from].river.isEmpty() && normal(seats[from].river.getLast()) == normal(winTile)) {
-                        seats[from].river.removeLast();
-                        if (!seats[from].sideways.isEmpty()) seats[from].sideways.removeLast();
+                    if (useRiver && !seats[from].river.isEmpty() && normal(cn.satori.mahjong.Java17Compat.last(seats[from].river)) == normal(winTile)) {
+                        cn.satori.mahjong.Java17Compat.removeLast(seats[from].river);
+                        if (!seats[from].sideways.isEmpty()) cn.satori.mahjong.Java17Compat.removeLast(seats[from].sideways);
                         int index = hand.lastIndexOf(winTile);
                         if (index >= 0) {
                             hand.add(hand.remove(index));
@@ -783,7 +783,7 @@ final class PlayBoard {
         if (type.endsWith("/update_dora") || packet.has("dora_info") || packet.has("kan_dora_indicators")) {
             List<Integer> nextDora = new ArrayList<>();
             if (packet.has("dora_indicators")) nextDora.addAll(ints(packet, "dora_indicators"));
-            else if (packet.has("kan_dora_indicators") && !dora.isEmpty()) nextDora.add(dora.getFirst());
+            else if (packet.has("kan_dora_indicators") && !dora.isEmpty()) nextDora.add(cn.satori.mahjong.Java17Compat.first(dora));
             if (packet.has("kan_dora_indicators")) nextDora.addAll(ints(packet, "kan_dora_indicators"));
             if (packet.has("dora_info") && packet.get("dora_info").isJsonObject()) {
                 int newInd = number(packet.getAsJsonObject("dora_info"), "new_indicator", 0);
@@ -1003,7 +1003,7 @@ final class PlayBoard {
                 if (index < 0 || extend && index >= player.melds.size()) return;
                 var added = intsOf(HongqueTiles.ids(HongqueWire.array(event, "hand_tiles")));
                 for (int held : added) {
-                    boolean drawn = player.draw && !player.hand.isEmpty() && player.hand.getLast() == held;
+                    boolean drawn = player.draw && !player.hand.isEmpty() && cn.satori.mahjong.Java17Compat.last(player.hand) == held;
                     remove(player, held, drawn);
                     if (drawn) player.draw = false;
                 }
@@ -1011,9 +1011,9 @@ final class PlayBoard {
                 if (extend) player.melds.set(index, mask);
                 else {
                     player.melds.add(mask);
-                    if (from >= 0 && from < playerCount && !seats[from].river.isEmpty() && seats[from].river.getLast() == tile) {
-                        seats[from].river.removeLast();
-                        seats[from].sideways.removeLast();
+                    if (from >= 0 && from < playerCount && !seats[from].river.isEmpty() && cn.satori.mahjong.Java17Compat.last(seats[from].river) == tile) {
+                        cn.satori.mahjong.Java17Compat.removeLast(seats[from].river);
+                        cn.satori.mahjong.Java17Compat.removeLast(seats[from].sideways);
                     }
                     player.draw = false;
                 }
@@ -1050,7 +1050,7 @@ final class PlayBoard {
     private void prepareHongqueResults(JsonObject ending, boolean recovery) {
         var winners = HongqueWire.rows(ending, "winners").toList();
         if (winners.isEmpty()) hongqueResults.add(hongqueResult(ending, new JsonObject(), true));
-        else if (recovery) hongqueResults.add(hongqueResult(ending, winners.getLast(), true));
+        else if (recovery) hongqueResults.add(hongqueResult(ending, cn.satori.mahjong.Java17Compat.last(winners), true));
         else for (int i = 0; i < winners.size(); i++)
             hongqueResults.add(hongqueResult(ending, winners.get(i), i + 1 == winners.size()));
         presentNextHongqueResult();
@@ -1058,7 +1058,7 @@ final class PlayBoard {
     }
 
     private void presentNextHongqueResult() {
-        var show = hongqueResults.removeFirst();
+        var show = cn.satori.mahjong.Java17Compat.removeFirst(hongqueResults);
         var changes = HongqueWire.object(show, "score_changes");
         if (!show.has("player_to_score") && changes != null) {
             var scores = new JsonObject();
@@ -1225,7 +1225,7 @@ final class PlayBoard {
         if (scene.now() < sichuanRevealUntil || roundResult != null && !roundResult.stepComplete()) return;
         if (!sichuanResults.isEmpty()) {
             var events = new JsonArray();
-            sichuanResult(sichuanResults.removeFirst(), events);
+            sichuanResult(cn.satori.mahjong.Java17Compat.removeFirst(sichuanResults), events);
             updateScene(projectedCenter(), events, scene.now(), false);
             client.update();
         } else if (!resultsBeforeStandings.isEmpty()) {
@@ -1327,8 +1327,8 @@ final class PlayBoard {
                 }
                 if (bool(packet, "recycle_discard") && !robbed && from >= 0 && from < 4
                         && !seats[from].river.isEmpty()) {
-                    seats[from].river.removeLast();
-                    seats[from].sideways.removeLast();
+                    cn.satori.mahjong.Java17Compat.removeLast(seats[from].river);
+                    cn.satori.mahjong.Java17Compat.removeLast(seats[from].sideways);
                 }
             }
             result = winner.displayName() + (self ? tr("salasasa.ui.self_draw") : tr("salasasa.ui.ron"));
@@ -1659,8 +1659,8 @@ final class PlayBoard {
                 if (concealed || mask.get(i) != 1) remove(s, mask.get(i + 1), false);
             }
             if (!concealed && source >= 0 && source < 4 && !seats[source].river.isEmpty()) {
-                seats[source].river.removeLast();
-                seats[source].sideways.removeLast();
+                cn.satori.mahjong.Java17Compat.removeLast(seats[source].river);
+                cn.satori.mahjong.Java17Compat.removeLast(seats[source].sideways);
             }
         }
         s.melds.add(mask);
@@ -1932,7 +1932,7 @@ final class PlayBoard {
             quickControlsCollapsed = !quickControlsCollapsed;
             client.update();
         });
-        fold.setHeight(h);
+        GuiCompat.setHeight(fold, h);
         fold.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
                 LobbyLibrary.label(expanded ? "collapse_tools" : "expand_tools")));
         int y = row + step;
@@ -1986,12 +1986,12 @@ final class PlayBoard {
             autoAfter = System.nanoTime();
             client.update();
         });
-        button.setHeight(height);
+        GuiCompat.setHeight(button, height);
         if (!expanded) {
             button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
                     net.minecraft.network.chat.Component.literal(full + (on ? " · " + tr("salasasa.rule.enabled") : ""))));
         }
-        if (on) button.setMessage(button.getMessage().copy().withColor(0xffffa63a));
+        if (on) button.setMessage(button.getMessage().copy().withStyle(st -> st.withColor(0xffffa63a)));
         return button;
     }
 
@@ -2258,7 +2258,7 @@ final class PlayBoard {
                 if (!chiEmitted && !chiChoices.isEmpty()) {
                     chiEmitted = true;
                     if (chiChoices.size() == 1) {
-                        out.add(actionChoice(opt, chiChoices.getFirst().press()));
+                        out.add(actionChoice(opt, cn.satori.mahjong.Java17Compat.first(chiChoices).press()));
                     } else {
                         out.add(actionChoice(opt, () -> {
                             choosingChi = true;
@@ -2780,9 +2780,9 @@ final class PlayBoard {
             boolean selectable = canChooseHand(index) || canArmDiscard(tile);
             button.active = selectable;
             if (isTenhouClaimActive() && tenhouSelected.contains(index)) {
-                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffff5555));
+                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withStyle(st -> st.withColor(0xffff5555)));
             } else if (selectedHandTile(index) || (choosingRiichi && selectable)) {
-                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withColor(0xffffd45a));
+                button.setMessage(net.minecraft.network.chat.Component.literal(tileName).withStyle(st -> st.withColor(0xffffd45a)));
             }
             x += w;
         }
@@ -2879,12 +2879,12 @@ final class PlayBoard {
         var own = seats[viewer];
         if (channel.equals("hongque")) {
             if (!handAsk || !options.contains("cut")) return 0;
-            return own.draw && !own.hand.isEmpty() ? own.hand.getLast() : -1;
+            return own.draw && !own.hand.isEmpty() ? cn.satori.mahjong.Java17Compat.last(own.hand) : -1;
         }
         int equivalent = own.hand.size() + 3 * own.melds.size();
         if (equivalent == 13) return 0;
-        if (equivalent == 14 && own.draw && !own.hand.isEmpty() && own.hand.getLast() > 0)
-            return own.hand.getLast();
+        if (equivalent == 14 && own.draw && !own.hand.isEmpty() && cn.satori.mahjong.Java17Compat.last(own.hand) > 0)
+            return cn.satori.mahjong.Java17Compat.last(own.hand);
         return -1;
     }
 
@@ -3115,7 +3115,7 @@ final class PlayBoard {
                     ? (regionalInfo.has("skins") ? ints(regionalInfo, "skins") : List.of(45)).stream()
                             .filter(tile -> tile > 0 && tile != marker).distinct().toList()
                     : List.of(number(regionalInfo, key, 0));
-            if (tiles.isEmpty() || tiles.getFirst() <= 0) continue;
+            if (tiles.isEmpty() || cn.satori.mahjong.Java17Compat.first(tiles) <= 0) continue;
             String caption = tr("salasasa.regional." + (channel.equals("nanchang")
                     ? key.equals("indicator") ? "primary_jing" : "secondary_jing" : key));
             g.drawString(font, caption, x, 27, 0xffeed5a1);

@@ -17,7 +17,7 @@ public final class CloudStream implements AutoCloseable {
     private final Consumer<String> onStatus;
     private final ScheduledExecutorService clock =
             Executors.newSingleThreadScheduledExecutor(
-                    r -> Thread.ofPlatform().daemon().name("satori-cloud-stream").unstarted(r));
+                    r -> { Thread t = new Thread(r, "satori-cloud-stream"); t.setDaemon(true); return t; });
     private volatile WebSocket socket;
     private volatile boolean closed;
     private String cursor;

@@ -97,30 +97,10 @@ final class TableCenterGlyphs {
             float u1 = u0 + CELL / WIDTH, v1 = v0 + CELL / HEIGHT;
             // The fallback font can flush this layer when it switches to its own render type.
             var vertices = buffers.getBuffer(glyphLayer);
-            vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z + half) * u)
-                    .setColor(color)
-                    .setUv(u0, v1)
-                    .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(RenderCompat.FULL_BRIGHT)
-                    .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z + half) * u)
-                    .setColor(color)
-                    .setUv(u1, v1)
-                    .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(RenderCompat.FULL_BRIGHT)
-                    .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center + half) * u, TableCenter.GLYPH_Y, (z - half) * u)
-                    .setColor(color)
-                    .setUv(u1, v0)
-                    .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(RenderCompat.FULL_BRIGHT)
-                    .setNormal(matrix, 0, 1, 0);
-            vertices.addVertex(matrix, (center - half) * u, TableCenter.GLYPH_Y, (z - half) * u)
-                    .setColor(color)
-                    .setUv(u0, v0)
-                    .setOverlay(OverlayTexture.NO_OVERLAY)
-                    .setLight(RenderCompat.FULL_BRIGHT)
-                    .setNormal(matrix, 0, 1, 0);
+            RenderCompat.v(vertices, matrix, (center - half) * u, TableCenter.GLYPH_Y, (z + half) * u, color, u0, v1, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+            RenderCompat.v(vertices, matrix, (center + half) * u, TableCenter.GLYPH_Y, (z + half) * u, color, u1, v1, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+            RenderCompat.v(vertices, matrix, (center + half) * u, TableCenter.GLYPH_Y, (z - half) * u, color, u1, v0, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+            RenderCompat.v(vertices, matrix, (center - half) * u, TableCenter.GLYPH_Y, (z - half) * u, color, u0, v0, RenderCompat.FULL_BRIGHT, 0, 1, 0);
             cursor += advance;
         }
     }

@@ -57,8 +57,10 @@ final class RoomChoiceMenu {
 
         @Override
         protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
-            GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())),
+            //? if >=1.20.2 {
+        GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())),
                     getX(), getY(), getWidth(), getHeight());
+        //?}
             var font = Minecraft.getInstance().font;
             int textWidth = Math.max(1, getWidth() - 18);
             String caption = getMessage().getString();
@@ -89,13 +91,13 @@ final class RoomChoiceMenu {
         int width = Math.min(screen.width - 6, Math.max(anchor.getWidth(), choices.stream()
                 .mapToInt(c -> font.width(c.label()) + 14).max().orElse(20)));
         int x = Math.clamp(anchor.getX(), 3, screen.width - width - 3);
-        int below = (screen.height - anchor.getBottom() - 3) / 20;
+        int below = (screen.height - (anchor.getY() + anchor.getHeight()) - 3) / 20;
         int above = (anchor.getY() - 3) / 20;
         boolean upward = preferUpward ? above >= choices.size() || above >= below
                 : below < choices.size() && above > below;
         visibleRows = Math.clamp(upward ? above : below, 1, choices.size());
         int height = visibleRows * 20;
-        int y = Math.clamp(upward ? anchor.getY() - height - 1 : anchor.getBottom() + 1, 2,
+        int y = Math.clamp(upward ? anchor.getY() - height - 1 : anchor.getY() + anchor.getHeight() + 1, 2,
                 Math.max(2, screen.height - height - 2));
         boxX = x;
         boxY = y;
@@ -106,7 +108,7 @@ final class RoomChoiceMenu {
             var b = Button.builder(Component.literal(choice.label()), ignored -> select(screen, choice))
                     .bounds(x, y, width, 19)
                     .build();
-            if (items.size() == selected) b.setMessage(Component.literal(choice.label()).withColor(0xffb65c));
+            if (items.size() == selected) b.setMessage(Component.literal(choice.label()).withStyle(st -> st.withColor(0xffb65c)));
             items.add(b);
         }
         setPositions();

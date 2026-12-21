@@ -139,7 +139,7 @@ final class MahjongHelpScreen extends CompatScreen implements TablePage {
         search.active = page == Page.YAKU;
         int y = top + (GuiCompat.isVisible(search) ? 88 : 62);
         content.setY(y);
-        content.setHeight(top + panelHeight - 27 - y);
+        GuiCompat.setHeight(content, top + panelHeight - 27 - y);
         content.rebuild();
     }
 
@@ -148,8 +148,11 @@ final class MahjongHelpScreen extends CompatScreen implements TablePage {
         if (!client.seated()) RenderCompat.setScreen(minecraft, null);
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int x, int y, float delta) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {

@@ -304,7 +304,7 @@ final class SocialScreen extends CompatScreen {
                             && s.busy.isEmpty()
                             && s.lists.containsKey(People.FRIENDS));
         }
-        if (s.t.profile.isEmpty()) {
+        if (s.t.profile.size() == 0) {
             list(y + 9, 15, 0);
             line(s.t.profileStatus, "", MUTED);
             return;
@@ -366,7 +366,7 @@ final class SocialScreen extends CompatScreen {
         }
         if (s.details == Details.FANS) {
             var fan = object(s.stats, s.ranked ? "ranked_fan_stats" : "total_fan_stats");
-            if (fan.isEmpty() && s.ranked) fan = object(s.stats, "total_fan_stats");
+            if (fan.size() == 0 && s.ranked) fan = object(s.stats, "total_fan_stats");
             fan.entrySet().stream()
                     .sorted(
                             (a, b) ->
@@ -391,7 +391,7 @@ final class SocialScreen extends CompatScreen {
             String mode = normalizeMode(raw.getAsJsonObject());
             if (!mode.isEmpty() && !modes.contains(mode)) modes.add(mode);
         }
-        modes.sort(Comparator.comparingInt(SocialScreen::lengthOfMode).reversed());
+        modes.sort(cn.satori.mahjong.Java17Compat.reversed(Comparator.comparingInt(SocialScreen::lengthOfMode)));
         s.selectedMode = Math.clamp(s.selectedMode, 0, modes.size());
         String mode = s.selectedMode == 0 ? "" : modes.get(s.selectedMode - 1);
         if (!modes.isEmpty()) {
@@ -552,7 +552,7 @@ final class SocialScreen extends CompatScreen {
         }
         trend = List.copyOf(positions);
         var win = object(category, "big_win");
-        if (!win.isEmpty()) {
+        if (win.size() > 0) {
             bigWinHeader = tr("big_win") + "  " + tr("fan_amount", integer(win, "total_fan", 0));
             var f = array(win, "fans");
             String fans =
@@ -651,8 +651,14 @@ final class SocialScreen extends CompatScreen {
         }
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double x, double y, double h, double v) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double x, double y, double v) {
+        double h = 0;
+    *///?}
         if (ruleDropdownOpen && v != 0) {
             int maxDrop = Math.max(0, dropRules.size() - dropVisible());
             dropScroll = Math.clamp(dropScroll + (v > 0 ? -1 : 1), 0, maxDrop);
@@ -662,7 +668,11 @@ final class SocialScreen extends CompatScreen {
             scroll(v > 0 ? -1 : 1);
             return true;
         }
+        //? if >=1.20.2 {
         return super.mouseScrolled(x, y, h, v);
+        //?} else {
+        /*return super.mouseScrolled(x, y, v);
+        *///?}
     }
 
     @Override
@@ -693,8 +703,11 @@ final class SocialScreen extends CompatScreen {
         s.back();
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     private void text(GuiGraphics g, String txt, int x, int y, int limit, int color) {
         if (limit < 1) return;
@@ -783,7 +796,7 @@ final class SocialScreen extends CompatScreen {
             var rating = object(object(s.t.profile, "ratings"), s.rule.key());
             String rank = str(rating, "rank_name", ""),
                     score = str(rating, "elo", str(rating, "rank_score", ""));
-            if (rating.isEmpty() && s.rule.key().equals("guobiao")) {
+            if (rating.size() == 0 && s.rule.key().equals("guobiao")) {
                 rank = str(s.t.profile, "guobiao_rank", "");
                 score = str(s.t.profile, "guobiao_score", "");
             }

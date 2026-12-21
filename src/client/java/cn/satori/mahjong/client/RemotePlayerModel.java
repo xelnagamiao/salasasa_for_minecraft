@@ -30,12 +30,15 @@ final class RemotePlayerModel {
     }
 
     static void draw(WorldLocalBoards.Ghost ghost, PoseStack pose, RenderBuffers buffers, int light) {
-        var skin = DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(ghost.name().getBytes(StandardCharsets.UTF_8)));
         //? if >=1.21.11 {
-        /*ResourceLocation tex = skin.body().texturePath();
-        *///?} else {
+        /*var skin = DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(ghost.name().getBytes(StandardCharsets.UTF_8)));
+        ResourceLocation tex = skin.body().texturePath();
+        *///?} else if >=1.20.5 {
+        var skin = DefaultPlayerSkin.get(UUID.nameUUIDFromBytes(ghost.name().getBytes(StandardCharsets.UTF_8)));
         ResourceLocation tex = skin.texture();
-        //?}
+        //?} else {
+        /*ResourceLocation tex = DefaultPlayerSkin.getDefaultSkin(UUID.nameUUIDFromBytes(ghost.name().getBytes(StandardCharsets.UTF_8)));
+        *///?}
         float t = Math.clamp((System.nanoTime() - ghost.started()) / 420_000_000f, 0f, 1f);
         float reach = (float) Math.sin(t * Math.PI);
         var vc = buffers.getBuffer(RenderCompat.entityTranslucent(tex));
@@ -48,37 +51,49 @@ final class RemotePlayerModel {
 
         pose.pushPose();
         pose.mulPose(Axis.XP.rotation(.17f + (ghost.discard() ? 0 : reach * .27f)));
-        HEAD.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(HEAD, pose, vc, light, tint);
         pose.popPose();
 
-        BODY.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(BODY, pose, vc, light, tint);
 
         pose.pushPose();
         pose.translate(-0.31, 0.12, 0.0);
         pose.mulPose(Axis.XP.rotation(-.72f - (ghost.discard() ? reach * .87f : 0)));
-        RIGHT_ARM.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(RIGHT_ARM, pose, vc, light, tint);
         pose.popPose();
 
         pose.pushPose();
         pose.translate(0.31, 0.12, 0.0);
         pose.mulPose(Axis.XP.rotation(-.72f));
-        LEFT_ARM.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(LEFT_ARM, pose, vc, light, tint);
         pose.popPose();
 
         pose.pushPose();
         pose.translate(-0.12, 0.75, 0.0);
         pose.mulPose(Axis.YP.rotation(.28f));
         pose.mulPose(Axis.XP.rotation(-1.45f));
-        RIGHT_LEG.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(RIGHT_LEG, pose, vc, light, tint);
         pose.popPose();
 
         pose.pushPose();
         pose.translate(0.12, 0.75, 0.0);
         pose.mulPose(Axis.YP.rotation(-.28f));
         pose.mulPose(Axis.XP.rotation(-1.45f));
-        LEFT_LEG.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        renderPart(LEFT_LEG, pose, vc, light, tint);
         pose.popPose();
 
         pose.popPose();
+    }
+
+    private static void renderPart(ModelPart part, PoseStack pose, com.mojang.blaze3d.vertex.VertexConsumer vc, int light, int tint) {
+        //? if >=1.21 {
+        part.render(pose, vc, light, OverlayTexture.NO_OVERLAY, tint);
+        //?} else {
+        /*float a = ((tint >>> 24) & 0xFF) / 255f;
+        float r = ((tint >>> 16) & 0xFF) / 255f;
+        float g = ((tint >>> 8) & 0xFF) / 255f;
+        float b = (tint & 0xFF) / 255f;
+        part.render(pose, vc, light, OverlayTexture.NO_OVERLAY, r, g, b, a);
+        *///?}
     }
 }

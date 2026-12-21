@@ -59,13 +59,23 @@ final class MatchDescribeScreen extends CompatScreen {
                         .build());
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double mx, double my, double hx, double vy) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double mx, double my, double vy) {
+        double hx = 0;
+    *///?}
         if (maxScroll > 0 && vy != 0) {
             scroll = Math.clamp(scroll + (vy < 0 ? 1 : -1), 0, maxScroll);
             return true;
         }
+        //? if >=1.20.2 {
         return super.mouseScrolled(mx, my, hx, vy);
+        //?} else {
+        /*return super.mouseScrolled(mx, my, vy);
+        *///?}
     }
 
     @Override
@@ -92,8 +102,11 @@ final class MatchDescribeScreen extends CompatScreen {
         super.render(g, mx, my, delta);
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int mx, int my, float delta) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public boolean isPauseScreen() {

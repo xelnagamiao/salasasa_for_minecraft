@@ -132,9 +132,11 @@ public final class GuiCompat {
         /*g.blitSprite(GuiPipeline.TEXTURED, sprite, x, y, width, height);
         *///?} else if >=1.21.11 {
         /*g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, width, height);
-        *///?} else {
+        *///?} else if >=1.20.2 {
         g.blitSprite(sprite, x, y, width, height);
-        //?}
+        //?} else {
+        /*g.fill(x, y, x + width, y + height, 0xFF3C3C3C);
+        *///?}
     }
 
     static void blitSpriteTinted(GuiGraphics g, ResourceLocation sprite, int x, int y, int width, int height,
@@ -143,7 +145,7 @@ public final class GuiCompat {
         /*g.blitSprite(GuiPipeline.TEXTURED, sprite, x, y, width, height, argb(r, gr, b, a));
         *///?} else if >=1.21.11 {
         /*g.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, x, y, width, height, argb(r, gr, b, a));
-        *///?} else {
+        *///?} else if >=1.20.2 {
         RenderSystem.enableBlend();
         g.setColor(r, gr, b, a);
         try {
@@ -151,7 +153,9 @@ public final class GuiCompat {
         } finally {
             g.setColor(1f, 1f, 1f, 1f);
         }
-        //?}
+        //?} else {
+        /*g.fill(x, y, x + width, y + height, argb(r, gr, b, a));
+        *///?}
     }
 
     private static int argb(float r, float g, float b, float a) {
@@ -226,17 +230,22 @@ public final class GuiCompat {
     static void confirmLinkNow(Screen parent, String url) {
         //? if >=26.3 {
         /*ConfirmLinkScreen.confirmLinkNow(parent, URI.create(url));
-        *///?} else {
+        *///?} else if >=1.20.5 {
         ConfirmLinkScreen.confirmLinkNow(parent, url);
-        //?}
+        //?} else {
+        /*ConfirmLinkScreen.confirmLinkNow(url, parent, true);
+        *///?}
     }
 
     public static Button.OnPress confirmLink(Screen parent, String url, boolean trusted) {
         //? if >=26.3 {
         /*return ConfirmLinkScreen.confirmLink(parent, URI.create(url), trusted);
-        *///?} else {
+        *///?} else if >=1.20.5 {
         return ConfirmLinkScreen.confirmLink(parent, url, trusted);
-        //?}
+        //?} else {
+        /*return b -> net.minecraft.client.Minecraft.getInstance().setScreen(
+                new ConfirmLinkScreen(ok -> { if (ok) openUri(url); net.minecraft.client.Minecraft.getInstance().setScreen(parent); }, url, trusted));
+        *///?}
     }
 
     static void openUri(String url) {
@@ -342,6 +351,14 @@ public final class GuiCompat {
         *///?} else {
         return widget.visible;
         //?}
+    }
+
+    static void setHeight(net.minecraft.client.gui.components.AbstractWidget w, int h) {
+        //? if >=1.20.5 {
+        w.setHeight(h);
+        //?} else {
+        /*((cn.satori.mahjong.client.mixin.WidgetHeightAccess) w).salasasa$setHeight(h);
+        *///?}
     }
 
     static void addChatMessage(Minecraft mc, Component message) {

@@ -74,7 +74,7 @@ public final class HandShape {
             c[i] -= 3;
             groups.add(new Group(tile(i), false));
             divide(c, pair, i, sequences, groups, result);
-            groups.removeLast();
+            cn.satori.mahjong.Java17Compat.removeLast(groups);
             c[i] += 3;
         }
         if (sequences && i < 27 && i % 9 <= 6 && c[i + 1] > 0 && c[i + 2] > 0) {
@@ -83,7 +83,7 @@ public final class HandShape {
             c[i + 2]--;
             groups.add(new Group(tile(i), true));
             divide(c, pair, i, true, groups, result);
-            groups.removeLast();
+            cn.satori.mahjong.Java17Compat.removeLast(groups);
             c[i]++;
             c[i + 1]++;
             c[i + 2]++;

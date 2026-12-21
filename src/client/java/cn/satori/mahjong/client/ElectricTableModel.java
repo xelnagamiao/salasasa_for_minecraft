@@ -180,9 +180,9 @@ final class ElectricTableModel {
             float x0, float y0, float z0, float x1, float y1, float z1,
             float x2, float y2, float z2, float x3, float y3, float z3,
             float nx, float ny, float nz) {
-        c.addVertex(mat, x0, y0, z0).setColor(255, 255, 255, 255).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x1, y1, z1).setColor(255, 255, 255, 255).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x2, y2, z2).setColor(255, 255, 255, 255).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
-        c.addVertex(mat, x3, y3, z3).setColor(255, 255, 255, 255).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(mat, nx, ny, nz);
+        RenderCompat.v(c, mat, x0, y0, z0, 255, 255, 255, 255, 0, 0, OverlayTexture.NO_OVERLAY, RenderCompat.FULL_BRIGHT, nx, ny, nz);
+        RenderCompat.v(c, mat, x1, y1, z1, 255, 255, 255, 255, 0, 1, OverlayTexture.NO_OVERLAY, RenderCompat.FULL_BRIGHT, nx, ny, nz);
+        RenderCompat.v(c, mat, x2, y2, z2, 255, 255, 255, 255, 1, 1, OverlayTexture.NO_OVERLAY, RenderCompat.FULL_BRIGHT, nx, ny, nz);
+        RenderCompat.v(c, mat, x3, y3, z3, 255, 255, 255, 255, 1, 0, OverlayTexture.NO_OVERLAY, RenderCompat.FULL_BRIGHT, nx, ny, nz);
     }
 }

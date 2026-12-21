@@ -12,7 +12,9 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 
 //? if <1.21.9 {
+//? if >=1.21 {
 import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+//?}
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import org.joml.Matrix4f;
@@ -102,12 +104,7 @@ public final class TableTilePass {
                 var vc = buffers.getBuffer(RenderCompat.entitySolid(side == 4 ? faceTex : SIDE_TEX[side]));
                 for (int i = 0, n = verts.size(); i < n; i++) {
                     var v = verts.get(i);
-                    vc.addVertex(mat, v.x(), v.y(), v.z())
-                            .setColor(tint)
-                            .setUv(v.u(), v.v())
-                            .setOverlay(OverlayTexture.NO_OVERLAY)
-                            .setLight(tileLight)
-                            .setNormal(mat, v.nx(), v.ny(), v.nz());
+                    RenderCompat.v(vc, mat, v.x(), v.y(), v.z(), tint, v.u(), v.v(), tileLight, v.nx(), v.ny(), v.nz());
                 }
             }
             pose.popPose();
@@ -137,6 +134,7 @@ public final class TableTilePass {
             BlockPos pos, List<TableScene.Tile> tiles, float rotation, TableCenter center, int rackViewer) {}
 
     private static final Map<BlockPos, Table> TABLES = new LinkedHashMap<>();
+    //? if >=1.21 {
     private static final SequencedMap<RenderType, ByteBufferBuilder> BUFFERS = new LinkedHashMap<>();
     private static final ByteBufferBuilder SHARED = new ByteBufferBuilder(16384);
     private static final MultiBufferSource.BufferSource SOURCE =
@@ -148,6 +146,19 @@ public final class TableTilePass {
                 BUFFERS.computeIfAbsent(type, key -> new ByteBufferBuilder(16384));
                 return SOURCE.getBuffer(type);
             };
+    //?} else {
+    /*private static final Map<RenderType, com.mojang.blaze3d.vertex.BufferBuilder> BUFFERS = new LinkedHashMap<>();
+    private static final com.mojang.blaze3d.vertex.BufferBuilder SHARED = new com.mojang.blaze3d.vertex.BufferBuilder(16384);
+    private static final MultiBufferSource.BufferSource SOURCE =
+            MultiBufferSource.immediateWithBuffers(BUFFERS, SHARED);
+    private static TableTileInstances instances;
+    private static final Map<BlockPos, TileOcclusion> OCCLUSION = new HashMap<>();
+    private static final MultiBufferSource BATCHED =
+            type -> {
+                BUFFERS.computeIfAbsent(type, key -> new com.mojang.blaze3d.vertex.BufferBuilder(16384));
+                return SOURCE.getBuffer(type);
+            };
+    *///?}
 
     public static void beginFrame() {
         TABLES.clear();
@@ -229,7 +240,11 @@ public final class TableTilePass {
                                             == tile.face() / 9;
                     if (instances == null) instances = new TableTileInstances();
                     pose.pushPose();
+                    //? if >=1.21 {
                     pose.mulPose(TileGeometry.localTransform(tile));
+                    //?} else {
+                    /*pose.mulPoseMatrix(TileGeometry.localTransform(tile));
+                    *///?}
                     instances.add(
                             tile, new Matrix4f(pose.last().pose()), lamp, up, voidTile, visibility,
                             salasasa.board.active && table.pos.equals(salasasa.pos)
@@ -249,9 +264,13 @@ public final class TableTilePass {
     public static void close() {
         TABLES.clear();
         OCCLUSION.clear();
+        //? if >=1.21 {
         BUFFERS.values().forEach(ByteBufferBuilder::close);
         BUFFERS.clear();
         SHARED.close();
+        //?} else {
+        /*BUFFERS.clear();
+        *///?}
         if (instances != null) {
             instances.close();
             instances = null;

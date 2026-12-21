@@ -1,3 +1,4 @@
+//? if >=1.20.5 {
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.client.mixin.GateConnectionAccess;
@@ -87,3 +88,4 @@ public final class GateClient {
         }
     }
 }
+//?}

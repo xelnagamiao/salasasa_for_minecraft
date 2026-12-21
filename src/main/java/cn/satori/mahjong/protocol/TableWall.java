@@ -53,7 +53,7 @@ public final class TableWall {
         indicators = List.copyOf(markers);
         // Satori's break can be on any side. The initial indicator is two stacks in
         // from the end, even after the dead wall has been replenished by a kan.
-        int end = riichi && !indicators.isEmpty() ? Math.floorMod(indicators.getFirst().slot() - 4, 136) : -1;
+        int end = riichi && !indicators.isEmpty() ? Math.floorMod(cn.satori.mahjong.Java17Compat.first(indicators).slot() - 4, 136) : -1;
         rinshanSlot = deadWall.contains(end) && remaining.contains(end) ? end : -1;
         if (roller < 0
                 || roller > 3

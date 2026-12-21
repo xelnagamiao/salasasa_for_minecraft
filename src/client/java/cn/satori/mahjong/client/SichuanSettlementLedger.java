@@ -100,8 +100,8 @@ final class SichuanSettlementLedger {
             first = playing ? Math.max(0, index - cap + 1) : Math.clamp(first, 0, Math.max(0, revealed - cap));
             for (int row = 0; row < Math.min(cap, revealed - first); row++) {
                 int selected = first + row;
-                screen.button(Integer.toString(selected + 1), left + 7, top(screen.height) + 91 + row * ROW, 20,
-                        () -> { playing = false; select(selected); screen.refresh(); }).setHeight(ROW - 1);
+                GuiCompat.setHeight(screen.button(Integer.toString(selected + 1), left + 7, top(screen.height) + 91 + row * ROW, 20,
+                        () -> { playing = false; select(selected); screen.refresh(); }), ROW - 1);
             }
         }
     }
@@ -134,7 +134,7 @@ final class SichuanSettlementLedger {
         if (event != null) {
             if (!ints(event, "hand").isEmpty()) hand(g, event, x, top + 22, span);
             else {
-                var player = players.stream().filter(p -> seat(p) == seat(event)).findFirst().orElse(players.getFirst());
+                var player = players.stream().filter(p -> seat(p) == seat(event)).findFirst().orElse(cn.satori.mahjong.Java17Compat.first(players));
                 hand(g, player, x, top + 22, span);
             }
         }

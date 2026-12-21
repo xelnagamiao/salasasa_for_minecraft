@@ -282,7 +282,7 @@ final class WaitingRoomPanel {
             if (seat.uid() > 10) c.mixed.openProfile(seat.uid(), seat.issuer());
             else if (resolvedUid > 10) c.tools.openProfile(resolvedUid);
         });
-        b.setHeight(btnH);
+        GuiCompat.setHeight(b, btnH);
         b.active = resolvedUid > 10;
         if (resolvedUid > 10) {
             b.setTooltip(Tooltip.create(Component.literal(tr("salasasa.profile.view", seat.name()))));

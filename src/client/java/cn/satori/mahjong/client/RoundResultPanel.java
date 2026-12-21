@@ -236,7 +236,7 @@ final class RoundResultPanel {
         }
         int winTile = check ? 0 : PlayBoard.number(j, "win_tile", PlayBoard.number(j, "hepai_tile", 0));
         if (winTile <= 0 && step.equals("settle_hu") && j.has("hepai_player_hand") && !hand.isEmpty())
-            winTile = hand.getLast(); // The Python end-of-hand payload puts the winning tile last.
+            winTile = cn.satori.mahjong.Java17Compat.last(hand); // The Python end-of-hand payload puts the winning tile last.
         if (winTile > 0) {
             int idx = hand.lastIndexOf(winTile);
             if (idx >= 0) hand.remove(idx);
@@ -343,7 +343,7 @@ final class RoundResultPanel {
         panel.focus = staged ? winner : -1;
         panel.waits = waits(j, board.playerCount());
         var tenpai = cn.salasasa.platform.HongqueWire.object(j, "tenpai_hands");
-        if (draw && tenpai != null && !tenpai.isEmpty())
+        if (draw && tenpai != null && tenpai.size() > 0)
             panel.revealDelay = 1_500_000_000L;
         return panel;
     }

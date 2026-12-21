@@ -215,19 +215,19 @@ final class HandTilePicker {
         List<Point> result = new ArrayList<>();
         for (Point point : sorted) {
             while (result.size() >= 2
-                    && cross(result.get(result.size() - 2), result.getLast(), point) <= 0)
-                result.removeLast();
+                    && cross(result.get(result.size() - 2), cn.satori.mahjong.Java17Compat.last(result), point) <= 0)
+                cn.satori.mahjong.Java17Compat.removeLast(result);
             result.add(point);
         }
         int lower = result.size();
         for (int i = sorted.size() - 2; i >= 0; i--) {
             Point point = sorted.get(i);
             while (result.size() > lower
-                    && cross(result.get(result.size() - 2), result.getLast(), point) <= 0)
-                result.removeLast();
+                    && cross(result.get(result.size() - 2), cn.satori.mahjong.Java17Compat.last(result), point) <= 0)
+                cn.satori.mahjong.Java17Compat.removeLast(result);
             result.add(point);
         }
-        result.removeLast();
+        cn.satori.mahjong.Java17Compat.removeLast(result);
         return List.copyOf(result);
     }
 }

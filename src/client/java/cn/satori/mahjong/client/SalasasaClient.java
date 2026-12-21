@@ -247,6 +247,63 @@ final class SalasasaClient {
 
     private boolean remoteLobbyWelcomed;
 
+    record UpdateNotice(String title, String content, int requiredVersion, String downloadUrl, boolean forced) {}
+    static final String DEFAULT_DOWNLOAD_URL = "https://mc.salasasa.cn/#downloads";
+    UpdateNotice updateNotice;
+    private int dismissedUpdateVersion;
+    private boolean updateBlocked;
+
+    static String safeDownloadUrl(String raw) {
+        if (raw == null) return DEFAULT_DOWNLOAD_URL;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 255) return DEFAULT_DOWNLOAD_URL;
+        try {
+            URI parsed = URI.create(trimmed);
+            if ("https".equalsIgnoreCase(parsed.getScheme()) && parsed.getHost() != null) return trimmed;
+        } catch (IllegalArgumentException ignored) {}
+        return DEFAULT_DOWNLOAD_URL;
+    }
+
+    boolean hasVisibleUpdateNotice() {
+        return updateNotice != null && (updateNotice.forced()
+                || page != Page.GAME && updateNotice.requiredVersion() != dismissedUpdateVersion);
+    }
+
+    void dismissUpdateNotice() {
+        if (updateNotice == null) return;
+        if (!updateNotice.forced() && updateNotice.requiredVersion() > 0)
+            dismissedUpdateVersion = updateNotice.requiredVersion();
+        updateNotice = null;
+        updateBlocked = false;
+        update();
+    }
+
+    private void acceptUpdateNotice(JsonObject j, String notification) {
+        var info = j.has("message_info") && j.get("message_info").isJsonObject()
+                ? j.getAsJsonObject("message_info") : new JsonObject();
+        boolean forced = !"mc_update_notice".equals(notification);
+        if (info.has("force_update") && info.get("force_update").isJsonPrimitive())
+            forced = info.get("force_update").getAsBoolean();
+        int required = 0;
+        if (info.has("required_mc_version") && info.get("required_mc_version").isJsonPrimitive()) {
+            try { required = info.get("required_mc_version").getAsInt(); } catch (NumberFormatException ignored) {}
+        }
+        String title = str(info, "title", "").trim();
+        if (title.isEmpty()) title = tr("salasasa.update.title");
+        String content = str(info, "content", "").trim();
+        if (content.isEmpty()) content = tr("salasasa.update.default_body");
+        String url = safeDownloadUrl(str(info, "download_url", DEFAULT_DOWNLOAD_URL));
+        updateNotice = new UpdateNotice(title, content, required, url, forced);
+        if (forced) {
+            updateBlocked = true;
+            pending = false;
+            candidate = null;
+            clearRejoin();
+            message = "";
+        }
+        update();
+    }
+
     boolean needsRemoteLobbyNotice() {
         return page == Page.ROOMS && online && userId > 0 && !environment().isLocal() && !remoteLobbyWelcomed;
     }
@@ -492,6 +549,8 @@ final class SalasasaClient {
         }
         sessionEnvironment = selected;
         pending = true;
+        updateBlocked = false;
+        updateNotice = null;
         message = "";
         var connection = socket;
         connection
@@ -510,6 +569,16 @@ final class SalasasaClient {
     }
 
     private void platformDisconnected(String reason, boolean automatic) {
+        if (updateBlocked || updateNotice != null && updateNotice.forced()) {
+            finishRoomJoin(pendingRoomJoin, null);
+            resetSocket();
+            clearRejoin();
+            message = "";
+            if (online || spectator) board.clear();
+            spectator = false;
+            update();
+            return;
+        }
         if (!reconnectingGame && online && !spectator && board.active && !board.finished()) {
             reconnectingGame = true;
             restoringGame = board.id;
@@ -747,6 +816,12 @@ final class SalasasaClient {
         String type = str(j, "type", "");
         String game = str(j, "gamestate_id", "");
         String notification = str(j, "message", "");
+        if ("message".equals(type) && ("error_mc_version".equals(notification)
+                || "mc_update_notice".equals(notification)
+                || "error_version".equals(notification))) {
+            acceptUpdateNotice(j, notification);
+            return;
+        }
         if ("message".equals(type) && "login_kickout".equals(notification)) {
             resetConnection();
             if (online || spectator) {
@@ -1043,6 +1118,8 @@ final class SalasasaClient {
     }
 
     void detachTable() {
+        updateNotice = null;
+        updateBlocked = false;
         publicGame = publicTable = "";
         handedOffRoom = false;
         reportedStatus = null;

@@ -37,8 +37,10 @@ final class StickerPicker {
                 }, narration -> narration.get()) {
             @Override
             protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
-                GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())),
+                //? if >=1.20.2 {
+        GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())),
                         getX(), getY(), getWidth(), getHeight());
+        //?}
                 var font = Minecraft.getInstance().font;
                 int color = (isHovered() || isFocused()) ? 0xffffe29c : 0xffffffff;
                 if (compact.length() == 2) {
@@ -61,7 +63,9 @@ final class StickerPicker {
             var button = new CompatButton(x + i % 3 * cell, y + i / 3 * cell, cell, cell,
                     title, b -> choose(screen, number), narration -> narration.get()) {
                 @Override protected void drawButton(GuiGraphics g, int mx, int my, float dt) {
-                    GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+                    //? if >=1.20.2 {
+        GuiCompat.blitSprite(g, SalasasaScreen.BUTTON_SPRITES.get(this.active, (this.isHovered() || this.isFocused())), getX(), getY(), getWidth(), getHeight());
+        //?}
                     int cooldown = c.board.stickers.cooldownSeconds();
                     TableStickers.image(g, number, getX() + 2, getY() + 2, cell - 4, cooldown == 0 ? 255 : 130);
                     if (cooldown > 0) g.drawCenteredString(Minecraft.getInstance().font,

@@ -33,7 +33,7 @@ final class RankedLobbyScreen extends CompatScreen {
     left = (width - span) / 2;
     var help = addRenderableWidget(
         Button.builder(
-                Component.translatable("salasasa.ranked.help_btn").withColor(0xffffd479),
+                Component.translatable("salasasa.ranked.help_btn").withStyle(st -> st.withColor(0xffffd479)),
                 b -> RenderCompat.setScreen(minecraft, new MatchDescribeScreen(this, model.group)))
             .bounds(left + span - 42, 4, 42, 16)
             .build());
@@ -171,8 +171,11 @@ final class RankedLobbyScreen extends CompatScreen {
     model.back();
   }
 
-  @Override
-  public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+  //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
   @Override
   public void render(GuiGraphics g, int mx, int my, float dt) {

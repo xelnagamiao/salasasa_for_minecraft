@@ -89,7 +89,7 @@ final class ShanghaiTableFlow {
 
     boolean kongPreserves(TablePlayer player, String kind, int tile) {
         if (!player.riichi) return true;
-        if (kind.equals("angang") && (!player.drawn || player.hand.getLast() != tile)) return false;
+        if (kind.equals("angang") && (!player.drawn || cn.satori.mahjong.Java17Compat.last(player.hand) != tile)) return false;
         var expected = locked.getOrDefault(player, List.of());
         if (expected.isEmpty()) return false;
         int remove = switch (kind) { case "angang" -> 4; case "gang" -> 3; default -> 1; };
@@ -103,7 +103,7 @@ final class ShanghaiTableFlow {
             return false;
         if (kind.equals("jiagang")) return true;
         var before = new ArrayList<>(player.hand);
-        if (kind.equals("angang")) before.removeLast();
+        if (kind.equals("angang")) cn.satori.mahjong.Java17Compat.removeLast(before);
         for (int winning : expected) {
             var complete = new ArrayList<>(before);
             complete.add(winning);
@@ -115,7 +115,7 @@ final class ShanghaiTableFlow {
     }
 
     boolean forcesAddedKong(TablePlayer player, List<Integer> candidates) {
-        if (player.bot == 0 || !player.riichi || !player.drawn || !candidates.contains(player.hand.getLast()))
+        if (player.bot == 0 || !player.riichi || !player.drawn || !candidates.contains(cn.satori.mahjong.Java17Compat.last(player.hand)))
             return false;
         if (!player.flowers.isEmpty()) return true;
         var melds = LocalScoring.scoringMelds(obj("masks", player.melds).getAsJsonArray("masks"), new ArrayList<>());
@@ -131,7 +131,7 @@ final class ShanghaiTableFlow {
         discardSource = source;
         multipleWinners = true;
         pendingWinners.addAll(winners.subList(1, winners.size()));
-        return List.of(winners.getFirst());
+        return List.of(cn.satori.mahjong.Java17Compat.first(winners));
     }
 
     boolean multipleWinners() { return multipleWinners; }
@@ -140,7 +140,7 @@ final class ShanghaiTableFlow {
 
     boolean presentNextWinner() {
         if (pendingWinners.isEmpty()) return false;
-        table.win(List.of(pendingWinners.removeFirst()), winningTile, discardSource);
+        table.win(List.of(cn.satori.mahjong.Java17Compat.removeFirst(pendingWinners)), winningTile, discardSource);
         return true;
     }
 

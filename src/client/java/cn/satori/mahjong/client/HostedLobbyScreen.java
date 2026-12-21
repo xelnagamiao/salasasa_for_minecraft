@@ -127,7 +127,7 @@ final class HostedLobbyScreen extends SatoriScreen {
                                 body.addProperty("enabled", !kind(position).equals("ai"));
                                 client.hosted.command("ai", body);
                             });
-            seatButtons[seat].setHeight(Math.min(20, row - 2));
+            GuiCompat.setHeight(seatButtons[seat], Math.min(20, row - 2));
         }
         button(
                 () -> tr(sichuan() ? "rules.sichuan" : "rules.riichi"),

@@ -7,7 +7,8 @@ import java.util.UUID;
 
 /** Messages accepted by the game WebSocket. Passwords are transient form inputs. */
 public final class SalasasaProtocol {
-    public static final int RELEASE = 40;
+    public static final int RELEASE = 41;
+    public static final int MC_VERSION = 1;
     private SalasasaProtocol() {}
 
     static JsonObject message(String type) {
@@ -19,6 +20,7 @@ public final class SalasasaProtocol {
     public static JsonObject version() {
         JsonObject j = message("send_release_version");
         j.addProperty("release_version", RELEASE);
+        j.addProperty("mc_version", MC_VERSION);
         j.addProperty("version_declaration", "Salasasa for Minecraft (非官方修改版)");
         return j;
     }

@@ -19,6 +19,7 @@ abstract class TableTilePassMixin {
         TableTilePass.beginFrame();
     }
 
+    //? if >=1.21 {
     @Inject(
             method = "renderLevel",
             at =
@@ -30,6 +31,19 @@ abstract class TableTilePassMixin {
     private void satori$drawTiles(CallbackInfo ci) {
         TableTilePass.render();
     }
+    //?} else {
+    /*@Inject(
+            method = "renderLevel",
+            at =
+                    @At(
+                            value = "INVOKE",
+                            target =
+                                    "Lnet/minecraft/client/renderer/LevelRenderer;renderLevel(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V",
+                            shift = At.Shift.AFTER))
+    private void satori$drawTiles(CallbackInfo ci) {
+        TableTilePass.render();
+    }
+    *///?}
 
     @Inject(method = "close", at = @At("HEAD"))
     private void satori$closeTiles(CallbackInfo ci) {

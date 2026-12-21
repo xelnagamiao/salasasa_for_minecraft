@@ -238,8 +238,8 @@ final class SeatedTableScreen extends SatoriSeatPage {
     private void menu(Component name, int row, int w, BooleanSupplier enabled, Runnable action) {
         int step = Math.min(24, Math.max(14, (height - 40) / 5));
         Button item = button(name, 10, 34 + row * step, w, enabled, action);
-        item.setHeight(Math.min(21, step - 2));
-        menuBottom = Math.max(menuBottom, item.getBottom() + 4);
+        GuiCompat.setHeight(item, Math.min(21, step - 2));
+        menuBottom = Math.max(menuBottom, item.getY() + item.getHeight() + 4);
     }
 
     private void projectControls() {
@@ -302,8 +302,11 @@ final class SeatedTableScreen extends SatoriSeatPage {
         for (Gate gate : gates) gate.button.active = gate.enabled.getAsBoolean();
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int x, int y, float delta) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {
@@ -331,7 +334,7 @@ final class SeatedTableScreen extends SatoriSeatPage {
                         g.fill(
                                 tile.getX(),
                                 tile.getY() - 3,
-                                tile.getRight(),
+                                tile.getX() + tile.getWidth(),
                                 tile.getY(),
                                 0xFFFFD15C);
                     }
@@ -424,8 +427,14 @@ final class SeatedTableScreen extends SatoriSeatPage {
         return false;
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double x, double y, double vertical) {
+        double horizontal = 0;
+    *///?}
         if (!client.seated() || vertical == 0) return false;
         SeatedCamera.zoom(vertical);
         return true;

@@ -90,7 +90,7 @@ final class OutsideChairBotScreen extends CompatScreen {
                 default -> "";
             };
             return key.isEmpty() ? null : Component.translatable("salasasa.chair." + key)
-                    .withColor(action == TableStatus.REMOVE ? 0xffd479 : 0xddffe4);
+                    .withStyle(st -> st.withColor(action == TableStatus.REMOVE ? 0xffd479 : 0xddffe4));
         }
         if (table.isOnlineProtected()) return null;
         boolean hasBot = table.botTier(chair) != 0;
@@ -98,6 +98,6 @@ final class OutsideChairBotScreen extends CompatScreen {
                 seat -> seat.center().equals(center) && seat.direction() == chair && seat.isVehicle()).isEmpty();
         if (occupied && !hasBot) return null;
         return Component.translatable(hasBot ? "salasasa.chair.remove_hint" : "salasasa.chair.empty_hint")
-                .withColor(hasBot ? 0xffd479 : 0xddffe4);
+                .withStyle(st -> st.withColor(hasBot ? 0xffd479 : 0xddffe4));
     }
 }

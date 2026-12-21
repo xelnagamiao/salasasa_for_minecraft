@@ -35,9 +35,7 @@ final class HandHints {
         starting = true;
         var mc = Minecraft.getInstance();
         int epoch = generation;
-        Thread.ofVirtual()
-                .name("Salasasa wait preview")
-                .start(
+        Thread previewThread = new Thread(
                         () -> {
                             try {
                                 var process =
@@ -64,7 +62,9 @@ final class HandHints {
                                             if (generation == epoch) failed();
                                         });
                             }
-                        });
+                        }, "Salasasa wait preview");
+        previewThread.setDaemon(true);
+        previewThread.start();
     }
 
     private void sendLatest() {

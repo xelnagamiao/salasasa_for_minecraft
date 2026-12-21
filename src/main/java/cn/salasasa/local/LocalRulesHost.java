@@ -19,7 +19,7 @@ public final class LocalRulesHost implements AutoCloseable {
         this.receiver = Objects.requireNonNull(receiver);
         executor =
                 new ScheduledThreadPoolExecutor(
-                        1, Thread.ofPlatform().daemon().name("Salasasa local rules").factory());
+                        1, r -> { Thread t = new Thread(r, "Salasasa local rules"); t.setDaemon(true); return t; });
         executor.setRemoveOnCancelPolicy(true);
         executor.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
     }

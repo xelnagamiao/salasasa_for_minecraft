@@ -126,8 +126,11 @@ final class CameraSettingsScreen extends SatoriSeatPage {
         return false;
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int x, int y, float delta) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public void render(GuiGraphics g, int x, int y, float delta) {

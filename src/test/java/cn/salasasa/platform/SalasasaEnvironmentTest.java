@@ -24,7 +24,8 @@ class SalasasaEnvironmentTest {
                 URI.create("https://ws.salasasa.cn/game/minecraft-table"),
                 official.tableEndpoint());
         assertEquals(official.gameEndpoint(), SalasasaConnection.PUBLIC_ENDPOINT);
-        assertEquals(40, SalasasaProtocol.version().get("release_version").getAsInt());
+        assertEquals(41, SalasasaProtocol.version().get("release_version").getAsInt());
+        assertEquals(1, SalasasaProtocol.version().get("mc_version").getAsInt());
     }
 
     @Test

@@ -314,7 +314,8 @@ final class LocalTacticalClaims {
             long remaining = jingdiaoDeadline - game.now();
             if (remaining > 0) {
                 stage = Stage.RECHECK;
-                schedule(Math.ceilDiv(remaining, TimeUnit.MILLISECONDS.toNanos(1)));
+                long stepMs = TimeUnit.MILLISECONDS.toNanos(1);
+                schedule((remaining + stepMs - 1) / stepMs);
                 return;
             }
         }

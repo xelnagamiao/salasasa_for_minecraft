@@ -149,9 +149,9 @@ final class TableCenterRenderer {
         float u = TableCenter.UNIT;
         var matrix = pose.last();
         var vertices = buffers.getBuffer(RenderCompat.entitySolid(WHITE_TEX));
-        vertices.addVertex(matrix, left * u, y, bottom * u).setColor(color).setUv(0, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
-        vertices.addVertex(matrix, right * u, y, bottom * u).setColor(color).setUv(1, 1).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
-        vertices.addVertex(matrix, right * u, y, top * u).setColor(color).setUv(1, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
-        vertices.addVertex(matrix, left * u, y, top * u).setColor(color).setUv(0, 0).setOverlay(OverlayTexture.NO_OVERLAY).setLight(RenderCompat.FULL_BRIGHT).setNormal(matrix, 0, 1, 0);
+        RenderCompat.v(vertices, matrix, left * u, y, bottom * u, color, 0, 1, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+        RenderCompat.v(vertices, matrix, right * u, y, bottom * u, color, 1, 1, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+        RenderCompat.v(vertices, matrix, right * u, y, top * u, color, 1, 0, RenderCompat.FULL_BRIGHT, 0, 1, 0);
+        RenderCompat.v(vertices, matrix, left * u, y, top * u, color, 0, 0, RenderCompat.FULL_BRIGHT, 0, 1, 0);
     }
 }

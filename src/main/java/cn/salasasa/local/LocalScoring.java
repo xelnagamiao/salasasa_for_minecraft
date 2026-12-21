@@ -143,7 +143,7 @@ final class LocalScoring {
                 tiles.add(tile);
             }
             tiles.sort(null);
-            int first = tiles.getFirst(), last = tiles.getLast();
+            int first = cn.satori.mahjong.Java17Compat.first(tiles), last = cn.satori.mahjong.Java17Compat.last(tiles);
             if (first == last) {
                 var kind = tiles.size() == 4 ? ScoringMeld.Kind.KONG : ScoringMeld.Kind.TRIPLET;
                 declared.add(new ScoringMeld(first, kind, concealed));

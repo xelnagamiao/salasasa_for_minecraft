@@ -86,5 +86,9 @@ final class RoomPasswordScreen extends CompatScreen {
         if (!status.isBlank()) g.drawCenteredString(font,
                 font.plainSubstrByWidth(status,span), width/2, y+55, 0xffffd193);
     }
-    @Override public void renderBackground(GuiGraphics g,int x,int y,float dt) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 }

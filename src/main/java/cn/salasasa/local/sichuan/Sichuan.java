@@ -56,7 +56,7 @@ public final class Sichuan {
         var kongs = new LinkedHashSet<Integer>();
         for (var meld : melds)
             if (meld.size() == 4) {
-                kongs.add(meld.getFirst());
+                kongs.add(cn.satori.mahjong.Java17Compat.first(meld));
                 names.add("杠");
                 fan++;
             }
@@ -188,7 +188,7 @@ public final class Sichuan {
     public static boolean validExchange(List<Integer> hand, List<Integer> selected) {
         if (selected.size() != 3) return false;
         var available = new ArrayList<>(hand);
-        int suit = selected.getFirst() / 10;
+        int suit = cn.satori.mahjong.Java17Compat.first(selected) / 10;
         for (int tile : selected)
             if (!suited(tile) || tile / 10 != suit || !available.remove(Integer.valueOf(tile)))
                 return false;
@@ -243,7 +243,7 @@ public final class Sichuan {
                 for (int j = 0; j < n; j++) tiles.add(t);
             } else return null;
             if ((tiles.size() != 3 && tiles.size() != 4)
-                    || tiles.stream().anyMatch(t -> !suited(t) || !t.equals(tiles.getFirst())))
+                    || tiles.stream().anyMatch(t -> !suited(t) || !t.equals(cn.satori.mahjong.Java17Compat.first(tiles))))
                 return null;
             out.add(tiles);
         }

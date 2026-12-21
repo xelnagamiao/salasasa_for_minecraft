@@ -123,7 +123,7 @@ final class TableScreen extends SatoriScreen {
                 () -> data != null && data.nextCursor() != null && !loading,
                 () -> {
                     String next = data.nextCursor();
-                    while (cursors.size() > page + 1) cursors.removeLast();
+                    while (cursors.size() > page + 1) cn.satori.mahjong.Java17Compat.removeLast(cursors);
                     cursors.add(next);
                     page++;
                     load(false);

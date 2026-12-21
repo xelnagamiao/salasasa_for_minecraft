@@ -10,7 +10,7 @@ import java.util.function.Supplier;
 final class RequestDelivery implements AutoCloseable {
     private final ScheduledExecutorService clock =
             Executors.newSingleThreadScheduledExecutor(
-                    r -> Thread.ofPlatform().daemon().name("satori-command-delivery").unstarted(r));
+                    r -> { Thread t = new Thread(r, "satori-command-delivery"); t.setDaemon(true); return t; });
     private final Set<CompletableFuture<?>> active = ConcurrentHashMap.newKeySet();
     private volatile boolean closed;
 

@@ -142,7 +142,7 @@ final class RiichiTableFlow {
         var ura = new ArrayList<Integer>();
         if (p.riichi) {
             var indicators = game.wall.indicators(true);
-            if (flag(game.detail, "ura_dora", true)) ura.add(indicators.getFirst());
+            if (flag(game.detail, "ura_dora", true)) ura.add(cn.satori.mahjong.Java17Compat.first(indicators));
             if (flag(game.detail, "kan_ura_dora", true) && flag(game.detail, "kan_dora", true))
                 ura.addAll(indicators.subList(1, indicators.size()));
         }
@@ -242,7 +242,7 @@ final class RiichiTableFlow {
         for (String action : actions)
             if (action.startsWith("hu_")) {
                 boolean self = action.equals("hu_self");
-                int tile = self ? player.hand.getLast() : game.lastTile;
+                int tile = self ? cn.satori.mahjong.Java17Compat.last(player.hand) : game.lastTile;
                 view.addProperty(
                         "legal_win",
                         flag(Riichi.score(game.context(player, tile, self)), "legal", false));
@@ -262,7 +262,7 @@ final class RiichiTableFlow {
         multipleIndex = 0;
         tile = winningTile;
         discarder = source;
-        return List.of(multiple.getFirst());
+        return List.of(cn.satori.mahjong.Java17Compat.first(multiple));
     }
 
     boolean previousStagePaid() {

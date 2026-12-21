@@ -47,13 +47,23 @@ final class RegulationsScreen extends CompatScreen {
                 .bounds(left + panelW / 2 + 4, bodyBottom + 6, btnW, 19).build());
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double mx, double my, double v) {
+        double h = 0;
+    *///?}
         if (v != 0) {
             scrollOffset = Math.clamp(scrollOffset + (v > 0 ? -2 : 2), 0, Math.max(0, wrapped.size() - visibleLines));
             return true;
         }
+        //? if >=1.20.2 {
         return super.mouseScrolled(mx, my, h, v);
+        //?} else {
+        /*return super.mouseScrolled(mx, my, v);
+        *///?}
     }
 
     @Override
@@ -75,7 +85,11 @@ final class RegulationsScreen extends CompatScreen {
         super.render(g, mx, my, dt);
     }
 
+    //? if >=1.20.2 {
     @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
     @Override public boolean isPauseScreen() { return false; }
     @Override public void onClose() { RenderCompat.setScreen(minecraft, parent); }
 }

@@ -310,7 +310,7 @@ final class HostedTableBridge {
             return;
         }
         while (!pending.isEmpty()) {
-            var intent = pending.removeFirst();
+            var intent = cn.satori.mahjong.Java17Compat.removeFirst(pending);
             if (!connected(intent.player)) continue;
             submit(intent);
             return;

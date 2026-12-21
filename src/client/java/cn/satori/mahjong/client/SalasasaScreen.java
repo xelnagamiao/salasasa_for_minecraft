@@ -29,10 +29,12 @@ import static com.mojang.blaze3d.platform.InputConstants.KEY_LSHIFT;
 import static com.mojang.blaze3d.platform.InputConstants.KEY_TAB;
 
 final class SalasasaScreen extends CompatScreen {
+    //? if >=1.20.2 {
     static final WidgetSprites BUTTON_SPRITES = new WidgetSprites(
             ResourceLocation.withDefaultNamespace("widget/button"),
             ResourceLocation.withDefaultNamespace("widget/button_disabled"),
             ResourceLocation.withDefaultNamespace("widget/button_highlighted"));
+    //?}
     private static final List<String> KEYS =
             List.of("beginner", "intermediate", "advanced", "mcrpl", "majsoul", "tenhou", "sichuan", "sichuan_exchange");
     private static final List<String> NAMES =
@@ -68,6 +70,10 @@ final class SalasasaScreen extends CompatScreen {
     private List<FormattedCharSequence> remoteLobbyNoticeLines = List.of();
     private List<FormattedCharSequence> remoteLobbyDurationLines = List.of();
     private int remoteLobbyNoticeWidth, remoteLobbyNoticeTop;
+    private final List<Button> updateNoticeButtons = new ArrayList<>(2);
+    private List<FormattedCharSequence> updateNoticeLines = List.of();
+    private int updateNoticeLeft, updateNoticeTop, updateNoticeWidth, updateNoticeHeight;
+    private String updateNoticeTitle = "", updateNoticeBadge = "";
     private String abandonConfirmation = "";
     private String rejoinTitle = "";
     private List<FormattedCharSequence> rejoinLines = List.of();
@@ -126,7 +132,7 @@ final class SalasasaScreen extends CompatScreen {
         GuiCompat.popPose(g);
     }
 
-    boolean remoteLobbyNoticeOpen() { return c.page == ROOMS && remoteLobbyNotice != null; }
+    boolean remoteLobbyNoticeOpen() { return !updateNoticeOpen() && c.page == ROOMS && remoteLobbyNotice != null; }
 
     private void dismissRemoteLobbyNotice() {
         c.acknowledgeRemoteLobbyNotice();
@@ -135,7 +141,7 @@ final class SalasasaScreen extends CompatScreen {
 
     private void prepareRemoteLobbyNotice() {
         remoteLobbyNotice = null;
-        if (rejoinDialogOpen() || !c.needsRemoteLobbyNotice()) return;
+        if (updateNoticeOpen() || rejoinDialogOpen() || !c.needsRemoteLobbyNotice()) return;
         remoteLobbyNoticeWidth = Math.min(304, width - 24);
         remoteLobbyNoticeLines = font.split(Component.translatable("salasasa.remote_lobby.welcome_text"),
                 remoteLobbyNoticeWidth - 32);
@@ -171,6 +177,86 @@ final class SalasasaScreen extends CompatScreen {
             y += NOTICE_LINE_HEIGHT;
         }
         return y;
+    }
+
+    boolean updateNoticeOpen() { return !updateNoticeButtons.isEmpty() && c.hasVisibleUpdateNotice(); }
+
+    private void prepareUpdateNotice() {
+        updateNoticeButtons.clear();
+        updateNoticeLines = List.of();
+        updateNoticeTitle = updateNoticeBadge = "";
+        if (!c.hasVisibleUpdateNotice()) return;
+        var notice = c.updateNotice;
+        updateNoticeWidth = Math.min(330, Math.max(220, width - 24));
+        updateNoticeTitle = notice.title();
+        updateNoticeBadge = notice.requiredVersion() > 0
+                ? tr("salasasa.update.version_pair", SalasasaProtocol.MC_VERSION, notice.requiredVersion())
+                : "";
+        var wrapped = new ArrayList<FormattedCharSequence>();
+        int bodyWrap = updateNoticeWidth - 36;
+        for (String paragraph : notice.content().split("\\r?\\n", -1)) {
+            if (paragraph.isBlank()) {
+                wrapped.add(FormattedCharSequence.EMPTY);
+                continue;
+            }
+            wrapped.addAll(font.split(Component.literal(paragraph), bodyWrap));
+        }
+        int chromeHeight = updateNoticeBadge.isEmpty() ? 78 : 100;
+        int maxLines = Math.max(2, (height - 32 - chromeHeight) / NOTICE_LINE_HEIGHT);
+        if (wrapped.size() > maxLines) wrapped = new ArrayList<>(wrapped.subList(0, maxLines));
+        updateNoticeLines = wrapped;
+        updateNoticeHeight = chromeHeight + Math.max(2, updateNoticeLines.size()) * NOTICE_LINE_HEIGHT;
+        updateNoticeLeft = (width - updateNoticeWidth) / 2;
+        updateNoticeTop = (height - updateNoticeHeight) / 2;
+        int gap = 10;
+        int bw = (updateNoticeWidth - 32 - gap) / 2;
+        int by = updateNoticeTop + updateNoticeHeight - 10 - NOTICE_BUTTON_HEIGHT;
+        String secondary = tr(notice.forced() ? "salasasa.update.back" : "salasasa.update.later");
+        var downloadBtn = addWidget(Button.builder(Component.translatable("salasasa.update.download"),
+                b -> GuiCompat.confirmLinkNow(this, notice.downloadUrl()))
+                .bounds(updateNoticeLeft + 16, by, bw, NOTICE_BUTTON_HEIGHT).build());
+        var dismissBtn = addWidget(Button.builder(Component.literal(secondary), b -> c.dismissUpdateNotice())
+                .bounds(updateNoticeLeft + 16 + bw + gap, by, updateNoticeWidth - 32 - gap - bw, NOTICE_BUTTON_HEIGHT)
+                .build());
+        updateNoticeButtons.add(downloadBtn);
+        updateNoticeButtons.add(dismissBtn);
+        setInitialFocus(downloadBtn);
+    }
+
+    private void renderUpdateNotice(GuiGraphics g, int mx, int my, float t) {
+        GuiCompat.pushPose(g);
+        GuiCompat.translateZ(g, 420);
+        g.fill(0, 0, width, height, 0x91000000);
+        int l = updateNoticeLeft, top = updateNoticeTop, r = l + updateNoticeWidth, b = top + updateNoticeHeight;
+        g.fill(l - 2, top - 2, r + 2, b + 2, 0xff101010);
+        g.fill(l - 1, top - 1, r + 1, b + 1, 0xff5a7a8c);
+        g.fill(l, top, r, b, 0xff172530);
+        g.fill(l, top, r, top + 2, 0xffffa63a);
+        g.drawCenteredString(font, updateNoticeTitle, width / 2, top + 14, 0xfff3eee4);
+        int cursorY = top + 30;
+        if (!updateNoticeBadge.isEmpty()) {
+            int badgeW = Math.min(updateNoticeWidth - 28, font.width(updateNoticeBadge) + 18);
+            int bl = (width - badgeW) / 2;
+            g.fill(bl, cursorY, bl + badgeW, cursorY + 14, 0xff233542);
+            g.renderOutline(bl, cursorY, badgeW, 14, 0xff4a6676);
+            g.drawCenteredString(font, updateNoticeBadge, width / 2, cursorY + 3, 0xffe2bd73);
+            cursorY += 20;
+        }
+        g.fill(l + 15, cursorY, r - 15, cursorY + 1, 0xff405864);
+        cursorY += 9;
+        for (var line : updateNoticeLines) {
+            if (line != FormattedCharSequence.EMPTY)
+                g.drawString(font, line, l + 18, cursorY, 0xffdfcda8, true);
+            cursorY += NOTICE_LINE_HEIGHT;
+        }
+        int div2Y = b - 39;
+        g.fill(l + 15, div2Y, r - 15, div2Y + 1, 0xff304552);
+        for (int i = 0; i < updateNoticeButtons.size(); i++) {
+            var btn = updateNoticeButtons.get(i);
+            GuiCompat.renderWidget(btn, g, mx, my, t);
+            if (i == 0) g.renderOutline(btn.getX(), btn.getY(), btn.getWidth(), btn.getHeight(), 0xffffc66e);
+        }
+        GuiCompat.popPose(g);
     }
 
     private boolean rejoinDialogOpen() { return !rejoinTitle.isEmpty(); }
@@ -213,7 +299,7 @@ final class SalasasaScreen extends CompatScreen {
                 rebuildWidgets();
             });
             rejoinButton("salasasa.rejoin.resume", left + buttonWidth + 8, buttonY, buttonWidth, c::returnToMatch);
-            setInitialFocus(rejoinButtons.getLast());
+            setInitialFocus(cn.satori.mahjong.Java17Compat.last(rejoinButtons));
         }
     }
 
@@ -260,8 +346,8 @@ final class SalasasaScreen extends CompatScreen {
     void openVotePopup() { voteOpen = true; settingsOpen = false; }
 
     SalasasaScreen(SalasasaClient state) {
-        super(Component.literal("salasasa").withColor(0xffa500)
-                .append(Component.literal(" for minecraft").withColor(0xe4ede9)));
+        super(Component.literal("salasasa").withStyle(st -> st.withColor(0xffa500))
+                .append(Component.literal(" for minecraft").withStyle(st -> st.withColor(0xe4ede9))));
         c = state;
     }
 
@@ -369,7 +455,7 @@ final class SalasasaScreen extends CompatScreen {
                             }
                             rebuildWidgets();
                         });
-                        if (settingsOpen) setBtn.setMessage(Component.literal(settingsLabel).withColor(0xffffb65c));
+                        if (settingsOpen) setBtn.setMessage(Component.literal(settingsLabel).withStyle(st -> st.withColor(0xffffb65c)));
                         nextRight -= 4;
                     }
                     String scoreboard = net.minecraft.client.resources.language.I18n.get("salasasa.ui.scoreboard");
@@ -391,7 +477,7 @@ final class SalasasaScreen extends CompatScreen {
                             rebuildWidgets();
                         });
                         if (voteOpen || c.tools.isVoteActive()) {
-                            voteBtn.setMessage(Component.literal(vote).withColor(0xffffb65c));
+                            voteBtn.setMessage(Component.literal(vote).withStyle(st -> st.withColor(0xffffb65c)));
                         }
                         nextRight -= 4;
                     }
@@ -502,7 +588,7 @@ final class SalasasaScreen extends CompatScreen {
                                     c.local("kickLocalBot", req);
                                     rebuildWidgets();
                                 });
-                                kickBtn.setMessage(Component.translatable("salasasa.ui.kick_bot").withColor(0xffff8a8a));
+                                kickBtn.setMessage(Component.translatable("salasasa.ui.kick_bot").withStyle(st -> st.withColor(0xffff8a8a)));
                                 seatMenuButtons.add(kickBtn);
                             }
                         }
@@ -523,8 +609,8 @@ final class SalasasaScreen extends CompatScreen {
                             settingsTab = 1;
                             rebuildWidgets();
                         });
-                        if (settingsTab == 0) tab0.setMessage(Component.translatable("salasasa.settings.tab.visual").withColor(0xffffd479));
-                        else tab1.setMessage(Component.translatable("salasasa.settings.tab.gameplay").withColor(0xffffd479));
+                        if (settingsTab == 0) tab0.setMessage(Component.translatable("salasasa.settings.tab.visual").withStyle(st -> st.withColor(0xffffd479)));
+                        else tab1.setMessage(Component.translatable("salasasa.settings.tab.gameplay").withStyle(st -> st.withColor(0xffffd479)));
 
                         int bodyY = py + 31;
                         if (settingsTab == 0) {
@@ -594,6 +680,7 @@ final class SalasasaScreen extends CompatScreen {
         }
         prepareRejoinDialog();
         prepareRemoteLobbyNotice();
+        prepareUpdateNotice();
     }
 
     static String ruleName(JsonObject room) {
@@ -743,7 +830,7 @@ final class SalasasaScreen extends CompatScreen {
                 || (c.accountEnvironmentFixed() && c.environment().isCustom());
         var customBtn = row(tr("salasasa.ui.custom_server"), third + gap, 0, third, c::selectCustomMode);
         customBtn.active = !customSel && !c.accountEnvironmentFixed();
-        if (customSel) customBtn.setMessage(Component.translatable("salasasa.ui.custom_server").withColor(0xffffb65c));
+        if (customSel) customBtn.setMessage(Component.translatable("salasasa.ui.custom_server").withStyle(st -> st.withColor(0xffffb65c)));
         environmentButton(SalasasaEnvironment.LOCAL, tr("salasasa.ui.local_service"), (third + gap) * 2, w - (third + gap) * 2);
     }
 
@@ -752,7 +839,7 @@ final class SalasasaScreen extends CompatScreen {
                 || (c.accountEnvironmentFixed() && java.util.Objects.equals(c.environment(), environment));
         var btn = row(label, left, 0, width, () -> c.selectEnvironment(environment));
         btn.active = !selected && !c.accountEnvironmentFixed();
-        if (selected) btn.setMessage(Component.literal(label).withColor(0xffffb65c));
+        if (selected) btn.setMessage(Component.literal(label).withStyle(st -> st.withColor(0xffffb65c)));
     }
 
     private String destination() {
@@ -1119,6 +1206,10 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public boolean mouseClicked(double mx, double my, int button) {
+        if (updateNoticeOpen()) {
+            for (var choice : updateNoticeButtons) if (GuiCompat.mouseClicked(choice, mx, my, button)) break;
+            return true;
+        }
         if (rejoinDialogOpen()) {
             for (var choice : rejoinButtons) if (GuiCompat.mouseClicked(choice, mx, my, button)) break;
             return true;
@@ -1177,9 +1268,15 @@ final class SalasasaScreen extends CompatScreen {
         return false;
     }
 
+    //? if >=1.20.2 {
     @Override
     public boolean mouseScrolled(double mx, double my, double horizontal, double vertical) {
-        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+    //?} else {
+    /*@Override
+    public boolean mouseScrolled(double mx, double my, double vertical) {
+        double horizontal = 0;
+    *///?}
+        if (updateNoticeOpen() || leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && c.board.hasBlockingResultOverlay()) {
             c.board.scrollResult(vertical);
             return true;
@@ -1187,12 +1284,16 @@ final class SalasasaScreen extends CompatScreen {
         if (choices.scroll(this, vertical)) return true;
         if (c.page == ROOMS && roomBrowser.scroll(mx, my, vertical)) return true;
         if (c.page == RULES && ruleGrid.scroll(mx, my, vertical)) return true;
+        //? if >=1.20.2 {
         return super.mouseScrolled(mx, my, horizontal, vertical);
+        //?} else {
+        /*return super.mouseScrolled(mx, my, vertical);
+        *///?}
     }
 
     @Override
     public boolean mouseDragged(double mx, double my, int button, double dx, double dy) {
-        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+        if (updateNoticeOpen() || leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && !c.spectator && button == 0 && c.board.dragHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.drag(my)) return true;
         return super.mouseDragged(mx, my, button, dx, dy);
@@ -1200,7 +1301,7 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public boolean mouseReleased(double mx, double my, int button) {
-        if (leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
+        if (updateNoticeOpen() || leaveConfirmOpen || rejoinDialogOpen() || remoteLobbyNoticeOpen()) return true;
         if (c.page == GAME && !c.spectator && button == 0 && c.board.releaseHand(mx, my, width, height)) return true;
         if (c.page == RULES && ruleGrid.release()) return true;
         return super.mouseReleased(mx, my, button);
@@ -1236,10 +1337,19 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public boolean keyPressed(int key, int scanCode, int modifiers) {
+        if (updateNoticeOpen()) {
+            if (key == KEY_ESCAPE) onClose();
+            else if (key == KEY_TAB && updateNoticeButtons.size() == 2)
+                setFocused(updateNoticeButtons.get(getFocused() == cn.satori.mahjong.Java17Compat.first(updateNoticeButtons) ? 1 : 0));
+            else if ((key == KEY_RETURN || key == KEY_NUMPADENTER)
+                    && getFocused() instanceof Button focused && updateNoticeButtons.contains(focused))
+                GuiCompat.pressButton(focused);
+            return true;
+        }
         if (rejoinDialogOpen()) {
             if (key == KEY_ESCAPE) onClose();
             else if (key == KEY_TAB && rejoinButtons.size() == 2)
-                setFocused(rejoinButtons.get(getFocused() == rejoinButtons.getFirst() ? 1 : 0));
+                setFocused(rejoinButtons.get(getFocused() == cn.satori.mahjong.Java17Compat.first(rejoinButtons) ? 1 : 0));
             else if ((key == KEY_RETURN || key == KEY_NUMPADENTER)
                     && getFocused() instanceof Button focused && rejoinButtons.contains(focused))
                 GuiCompat.pressButton(focused);
@@ -1291,12 +1401,14 @@ final class SalasasaScreen extends CompatScreen {
 
     @Override
     public boolean charTyped(char character, int modifiers) {
-        return rejoinDialogOpen() || remoteLobbyNoticeOpen() || super.charTyped(character, modifiers);
+        return updateNoticeOpen() || rejoinDialogOpen() || remoteLobbyNoticeOpen() || super.charTyped(character, modifiers);
     }
 
     @Override
     public void onClose() {
-        if (rejoinDialogOpen()) {
+        if (updateNoticeOpen()) {
+            c.dismissUpdateNotice();
+        } else if (rejoinDialogOpen()) {
             if (!abandonConfirmation.isEmpty()) cancelAbandon();
             else if (c.reconnectingGame()) RenderCompat.setScreen(minecraft, new PauseScreen(true));
         } else if (leaveConfirmOpen) closeLeaveConfirm();
@@ -1330,12 +1442,20 @@ final class SalasasaScreen extends CompatScreen {
         super.removed();
     }
 
-    @Override
-    public void renderBackground(GuiGraphics g, int mx, int my, float t) {}
+    //? if >=1.20.2 {
+    @Override public void renderBackground(GuiGraphics g, int mx, int my, float dt) {}
+    //?} else {
+    /*@Override public void renderBackground(GuiGraphics g) {}
+    *///?}
 
     @Override
     public void render(GuiGraphics g, int mx, int my, float t) {
         if (c.page == GAME) {
+            if (updateNoticeOpen()) {
+                c.board.render(g, font, width, height, -1, -1);
+                renderUpdateNotice(g, mx, my, t);
+                return;
+            }
             if (c.reconnectingGame()) {
                 c.board.render(g, font, width, height, -1, -1);
                 renderRejoinDialog(g, mx, my, t);
@@ -1485,7 +1605,8 @@ final class SalasasaScreen extends CompatScreen {
             }
         }
         boolean noticeOpen = remoteLobbyNoticeOpen();
-        boolean modalOpen = rejoinDialogOpen() || noticeOpen;
+        boolean updateOpen = updateNoticeOpen();
+        boolean modalOpen = updateOpen || rejoinDialogOpen() || noticeOpen;
         super.render(g, modalOpen ? -1 : mx, modalOpen ? -1 : my, t);
         if (!modalOpen) choices.render(g, mx, my, t);
         if (c.page == GAME && !stickerPicker.open()) c.board.renderHints(g, font, width, height, mx, my);
@@ -1499,6 +1620,7 @@ final class SalasasaScreen extends CompatScreen {
                     true);
         if (noticeOpen) renderRemoteLobbyNotice(g, mx, my, t);
         if (rejoinDialogOpen()) renderRejoinDialog(g, mx, my, t);
+        if (updateOpen) renderUpdateNotice(g, mx, my, t);
     }
 
     private void renderLeaveHint(GuiGraphics graphics) {

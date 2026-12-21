@@ -1,6 +1,6 @@
 package cn.satori.mahjong;
 
-//? if <26.3 {
+//? if >=1.20.5 && <26.3 {
 import com.mojang.serialization.MapCodec;
 //?}
 
@@ -23,7 +23,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         registerDefaultState(stateDefinition.any().setValue(FACING, Direction.NORTH));
     }
 
-    //? if <26.3 {
+    //? if >=1.20.5 && <26.3 {
     @Override
     protected MapCodec<? extends HorizontalDirectionalBlock> codec() {
         return simpleCodec(ChairBlock::new);
@@ -36,7 +36,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     }
 
     @Override
-    protected VoxelShape getShape(
+    public VoxelShape getShape(
             BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
         VoxelShape seat = Shapes.or(Block.box(1, 5, 1, 15, 10, 15), Block.box(6, 0, 6, 10, 5, 10));
         return Shapes.or(
@@ -59,7 +59,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     }
     *///?} else {
     @Override
-    protected void onRemove(
+    public void onRemove(
             BlockState state,
             Level level,
             BlockPos pos,
@@ -73,7 +73,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     //?}
 
     @Override
-    protected float getDestroyProgress(
+    public float getDestroyProgress(
             BlockState state, Player player, BlockGetter level, BlockPos pos) {
         if (player.isCreative()) return super.getDestroyProgress(state, player, level, pos);
         BlockPos center = pos.relative(state.getValue(FACING), 2);
@@ -94,7 +94,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
         if (TableBlock.isOnlineProtected(level, center)) return;
         super.onExplosionHit(state, level, pos, explosion, dropConsumer);
     }
-    *///?} else {
+    *///?} else if >=1.20.5 {
     @Override
     protected void onExplosionHit(
             BlockState state,
@@ -108,6 +108,7 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
     }
     //?}
 
+    //? if >=1.20.5 {
     @Override
     public BlockState playerWillDestroy(
             Level level, BlockPos pos, BlockState state, Player player) {
@@ -115,10 +116,31 @@ public final class ChairBlock extends HorizontalDirectionalBlock {
             level.destroyBlock(pos.relative(state.getValue(FACING), 2), false);
         return super.playerWillDestroy(level, pos, state, player);
     }
+    //?} else {
+    /*@Override
+    public void playerWillDestroy(
+            Level level, BlockPos pos, BlockState state, Player player) {
+        if (!level.isClientSide() && player.isCreative())
+            level.destroyBlock(pos.relative(state.getValue(FACING), 2), false);
+        super.playerWillDestroy(level, pos, state, player);
+    }
+    *///?}
 
+    //? if >=1.20.5 {
     @Override
     protected InteractionResult useWithoutItem(
             BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hit) {
+        return handleUse(state, level, pos, player);
+    }
+    //?} else {
+    /*@Override
+    public InteractionResult use(
+            BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, BlockHitResult hit) {
+        return handleUse(state, level, pos, player);
+    }
+    *///?}
+
+    private InteractionResult handleUse(BlockState state, Level level, BlockPos pos, Player player) {
         if (player instanceof ServerPlayer serverPlayer) {
             BlockPos center = pos.relative(state.getValue(FACING), 2);
             int chair = TableSeating.direction(center, SatoriMahjong.blockCenter(pos));

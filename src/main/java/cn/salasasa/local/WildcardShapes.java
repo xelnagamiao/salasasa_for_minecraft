@@ -136,7 +136,7 @@ final class WildcardShapes {
             groups.add(new ScoringMeld(HandShape.tile(indices[1]),
                     pung ? ScoringMeld.Kind.TRIPLET : ScoringMeld.Kind.SEQUENCE, true));
             visitGroups(rest, wild - cost, missing - 1, pair, allowed, groups, visitor);
-            groups.removeLast();
+            cn.satori.mahjong.Java17Compat.removeLast(groups);
         }
         for (int i = 0; i < 3; i++) if ((used & 1 << i) != 0) rest[indices[i]]++;
     }

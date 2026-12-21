@@ -64,7 +64,7 @@ final class LocalWall {
 
     int draw(boolean replacement) {
         if (remaining() <= 0) throw new IllegalStateException("Empty wall");
-        if (!replacement || replacementRule == Replacement.FRONT) return tiles.removeFirst();
+        if (!replacement || replacementRule == Replacement.FRONT) return cn.satori.mahjong.Java17Compat.removeFirst(tiles);
         return tiles.remove(replacementRule.index(tiles.size(), replacements++));
     }
 

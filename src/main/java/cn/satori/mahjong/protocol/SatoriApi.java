@@ -323,8 +323,10 @@ public final class SatoriApi implements AutoCloseable {
     public void close() {
         delivery.close();
         forget();
+        //? if >=1.20.5 {
         account.shutdownNow();
         seat.shutdownNow();
+        //?}
     }
 
     public static final class ApiException extends RuntimeException {

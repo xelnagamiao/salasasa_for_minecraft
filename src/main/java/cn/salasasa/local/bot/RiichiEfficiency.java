@@ -49,7 +49,7 @@ public final class RiichiEfficiency {
         }
         if (ai.offered.contains("cut")) return ai.handPlan();
         if (ai.offered.contains("pass")) return action(ai.claim());
-        return action(ai.offered.getFirst());
+        return action(cn.satori.mahjong.Java17Compat.first(ai.offered));
     }
 
     private JsonObject handPlan() {

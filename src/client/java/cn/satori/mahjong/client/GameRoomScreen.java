@@ -40,6 +40,7 @@ final class GameRoomScreen extends SatoriScreen {
             for (int i = 0; i < 4; i++) {
                 var seat = seats.get(i).getAsJsonObject();
                 int index = i;
+                //? if >=1.20.3 {
                 var box =
                         Checkbox.builder(tr("room.ready"), font)
                                 .pos(left + panelWidth - 84, top + 49 + row * i)
@@ -58,6 +59,21 @@ final class GameRoomScreen extends SatoriScreen {
                                             init();
                                         })
                                 .build();
+                //?} else {
+                /*var box = new Checkbox(left + panelWidth - 84, top + 49 + row * i, 80, 20,
+                        tr("room.ready"), seat.get("ready").getAsBoolean()) {
+                    @Override public void onPress() {
+                        super.onPress();
+                        if (client.view == null || client.view.version != version) return;
+                        JsonObject body = new JsonObject();
+                        body.addProperty("ready", selected());
+                        readinessPending = true;
+                        client.command("PUT", "/ready", body);
+                        this.active = false;
+                        init();
+                    }
+                };
+                *///?}
                 box.setTooltip(
                         Tooltip.create(
                                 tr(

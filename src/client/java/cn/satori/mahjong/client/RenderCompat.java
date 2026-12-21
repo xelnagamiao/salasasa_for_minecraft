@@ -9,8 +9,12 @@ import net.minecraft.client.renderer.rendertype.RenderTypes;
 *///?} else {
 import net.minecraft.client.renderer.RenderType;
 //?}
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -18,6 +22,77 @@ public final class RenderCompat {
     public static final int FULL_BRIGHT = 0x00F000F0;
 
     private RenderCompat() {}
+
+    public static void v(VertexConsumer vc, PoseStack.Pose mat, float x, float y, float z,
+                         int r, int g, int b, int a, float u, float vv,
+                         int overlay, int light, float nx, float ny, float nz) {
+        //? if >=1.21 {
+        vc.addVertex(mat, x, y, z).setColor(r, g, b, a).setUv(u, vv)
+                .setOverlay(overlay).setLight(light).setNormal(mat, nx, ny, nz);
+        //?} else {
+        /*vc.vertex(mat.pose(), x, y, z).color(r, g, b, a).uv(u, vv)
+                .overlayCoords(overlay).uv2(light).normal(mat.normal(), nx, ny, nz).endVertex();
+        *///?}
+    }
+
+    public static void v(VertexConsumer vc, PoseStack.Pose mat, float x, float y, float z,
+                         int argb, float u, float vv, int light, float nx, float ny, float nz) {
+        v(vc, mat, x, y, z, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF,
+                u, vv, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
+    }
+
+    public static void line(VertexConsumer vc, PoseStack.Pose mat,
+                            float x0, float y0, float z0, float x1, float y1, float z1,
+                            float r, float g, float b, float a, float nx, float ny, float nz) {
+        //? if >=1.21 {
+        vc.addVertex(mat, x0, y0, z0).setColor(r, g, b, a).setNormal(mat, nx, ny, nz);
+        vc.addVertex(mat, x1, y1, z1).setColor(r, g, b, a).setNormal(mat, nx, ny, nz);
+        //?} else {
+        /*vc.vertex(mat.pose(), x0, y0, z0).color(r, g, b, a).normal(mat.normal(), nx, ny, nz).endVertex();
+        vc.vertex(mat.pose(), x1, y1, z1).color(r, g, b, a).normal(mat.normal(), nx, ny, nz).endVertex();
+        *///?}
+    }
+
+    public static void line(VertexConsumer vc, PoseStack.Pose mat,
+                            float x0, float y0, float z0, float x1, float y1, float z1,
+                            int argb, float nx, float ny, float nz) {
+        line(vc, mat, x0, y0, z0, x1, y1, z1,
+                ((argb >> 16) & 0xFF) / 255f, ((argb >> 8) & 0xFF) / 255f,
+                (argb & 0xFF) / 255f, ((argb >>> 24) & 0xFF) / 255f, nx, ny, nz);
+    }
+
+    public static void colorV(VertexConsumer vc, Matrix4f mat, float x, float y, float z,
+                              float r, float g, float b, float a) {
+        //? if >=1.21 {
+        vc.addVertex(mat, x, y, z).setColor(r, g, b, a);
+        //?} else {
+        /*vc.vertex(mat, x, y, z).color(r, g, b, a).endVertex();
+        *///?}
+    }
+
+    public static void v(VertexConsumer vc, Matrix4f mat, float x, float y, float z,
+                         int r, int g, int b, int a, float u, float vv,
+                         int overlay, int light, float nx, float ny, float nz) {
+        //? if >=1.21 {
+        vc.addVertex(mat, x, y, z).setColor(r, g, b, a).setUv(u, vv)
+                .setOverlay(overlay).setLight(light).setNormal(nx, ny, nz);
+        //?} else {
+        /*vc.vertex(mat, x, y, z).color(r, g, b, a).uv(u, vv)
+                .overlayCoords(overlay).uv2(light).normal(nx, ny, nz).endVertex();
+        *///?}
+    }
+
+    public static void v(VertexConsumer vc, Matrix4f mat, float x, float y, float z,
+                         int r, int g, int b, int a, float u, float vv,
+                         int light, float nx, float ny, float nz) {
+        v(vc, mat, x, y, z, r, g, b, a, u, vv, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
+    }
+
+    public static void v(VertexConsumer vc, Matrix4f mat, float x, float y, float z,
+                         int argb, float u, float vv, int light, float nx, float ny, float nz) {
+        v(vc, mat, x, y, z, (argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, (argb >>> 24) & 0xFF,
+                u, vv, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);
+    }
 
     public static RenderType entitySolid(ResourceLocation tex) {
         //? if >=1.21.11 {

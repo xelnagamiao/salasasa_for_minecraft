@@ -97,7 +97,7 @@ final class SocialPages {
     Page page;
     People people = People.FRIENDS;
     Details details = Details.STATS;
-    Rule rule = RULES.getFirst();
+    Rule rule = cn.satori.mahjong.Java17Compat.first(RULES);
     boolean ranked = true;
     Screen previous;
     boolean fromFriends;
@@ -173,7 +173,7 @@ final class SocialPages {
         details = Details.STATS;
         offset = 0;
         ranked = true;
-        rule = RULES.getFirst();
+        rule = cn.satori.mahjong.Java17Compat.first(RULES);
         stats = null;
         recent = null;
         statsError = recentError = notice = "";
@@ -254,7 +254,7 @@ final class SocialPages {
 
     void mode(boolean next) {
         ranked = next;
-        if (ranked && !rule.ranked()) rule = RULES.getFirst();
+        if (ranked && !rule.ranked()) rule = cn.satori.mahjong.Java17Compat.first(RULES);
         rule(rule);
     }
 

@@ -445,7 +445,7 @@ public final class RecordedTable {
           else if (japanese && num(a, 11) > 0) sticks = 0;
           if (wrongWin) break;
           if (!self && !blood && !winner.won && winningTile >= 10 && !(winningTile >= 51 && winningTile <= 58)) {
-            if (winner.draw && !winner.hand.isEmpty()) winner.hand.removeLast();
+            if (winner.draw && !winner.hand.isEmpty()) cn.satori.mahjong.Java17Compat.removeLast(winner.hand);
             winner.hand.add(winningTile);
             winner.draw = true;
             if (hongque && lastKong < 0) {
@@ -456,7 +456,7 @@ public final class RecordedTable {
           winner.won = true;
           if (blood) {
             if (kind.equals("hu_self") && seats[tile].hand.size() % 3 == 2)
-              seats[tile].hand.removeLast();
+              cn.satori.mahjong.Java17Compat.removeLast(seats[tile].hand);
             seats[tile].draw = false;
             if (a.size() > 5 && numeric(a.get(5))) seats[tile].flowers.add(num(a, 5));
             if (!self && lastKong < 0 && (num(a, 8) == 1 || num(a, 6) == 0)) takeDiscard();
@@ -509,7 +509,7 @@ public final class RecordedTable {
       if (lastDiscard < 0) return;
       Hand h = seats[lastDiscard];
       if (!h.river.isEmpty()) {
-        h.river.removeLast();
+        cn.satori.mahjong.Java17Compat.removeLast(h.river);
         h.sideways.remove(h.sideways.size() - 1);
         h.drawnDiscards.remove(h.drawnDiscards.size() - 1);
       }
@@ -517,7 +517,7 @@ public final class RecordedTable {
   }
 
   private static int remove(List<Integer> tiles, int wanted, boolean fromDraw) {
-    if (fromDraw && !tiles.isEmpty() && normal(tiles.getLast()) == normal(wanted)) return tiles.removeLast();
+    if (fromDraw && !tiles.isEmpty() && normal(cn.satori.mahjong.Java17Compat.last(tiles)) == normal(wanted)) return cn.satori.mahjong.Java17Compat.removeLast(tiles);
     int i = tiles.indexOf(wanted);
     if (i < 0)
       for (int n = 0; n < tiles.size(); n++)
