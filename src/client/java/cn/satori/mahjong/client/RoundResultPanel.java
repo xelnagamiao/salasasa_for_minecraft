@@ -186,7 +186,7 @@ final class RoundResultPanel {
             for (String label : PlayBoard.strings(classicalFu, Integer.toString(winner)))
                 fans.add(FanValueLookup.classicalFu(label));
         for (String f : PlayBoard.strings(j, "hu_fan")) {
-            fans.add(FanValueLookup.format(channel, board.handPattern(f)));
+            fans.add(FanValueLookup.format(channel, f, board::handPattern));
         }
         String summary = "";
         if (check) {
@@ -617,11 +617,8 @@ final class RoundResultPanel {
         int fanWidth = sideX - left - 6;
         if (!fans.isEmpty()) {
             int columnWidth = (fanWidth - 10) / 2;
-            int valueWidth = Math.min(columnWidth / 3, Math.max(19,
+            int valueWidth = Math.min(columnWidth * 2 / 5, Math.max(19,
                     fans.stream().mapToInt(fan -> font.width(fan.value())).max().orElse(0) + 6));
-            int nameWidth = Math.min(columnWidth - valueWidth - 7, Math.max(34,
-                    fans.stream().mapToInt(fan -> font.width(fan.name())).max().orElse(0)));
-            int valueOffset = nameWidth + 5;
             int newestPage = Math.max(0, (shownFans - 1) / FANS_PER_PAGE);
             int firstFan = (fanPage < 0 ? newestPage : fanPage) * FANS_PER_PAGE;
             int pageEnd = Math.min(fans.size(), firstFan + FANS_PER_PAGE);
@@ -637,10 +634,11 @@ final class RoundResultPanel {
                 int x = left + 5 + slot % 2 * columnWidth;
                 int valueTop = backgroundTop + FAN_VERTICAL_PADDING + slot / 2 * FAN_ROW_HEIGHT;
                 int rowY = valueTop + 2;
-                g.drawString(font, fitText(font, entry.name(), nameWidth), x, rowY,
+                int valueX = x + columnWidth - valueWidth - 4;
+                int nameMaxWidth = Math.max(20, valueX - x - 4);
+                g.drawString(font, fitText(font, entry.name(), nameMaxWidth), x, rowY,
                         (alpha << 24) | 0xf3eee4, false);
                 if (!entry.value().isEmpty()) {
-                    int valueX = x + valueOffset;
                     g.fill(valueX, valueTop, valueX + valueWidth, valueTop + FAN_VALUE_HEIGHT,
                             ((alpha * 100 / 255) << 24) | 0x3c5365);
                     g.drawCenteredString(font, fitText(font, entry.value(), valueWidth - 4),
