@@ -170,8 +170,12 @@ def main() -> int:
                 uploaded += 1
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            print(f"[FAIL] {jar.name}: HTTP {exc.code} {detail}", file=sys.stderr)
-            failed += 1
+            if exc.code == 400 and "already exists" in detail.lower():
+                print(f"[SKIP] {jar.name}: version already exists on Modrinth.")
+                skipped += 1
+            else:
+                print(f"[FAIL] {jar.name}: HTTP {exc.code} {detail}", file=sys.stderr)
+                failed += 1
 
     print(f"Summary: uploaded={uploaded}, skipped={skipped}, failed={failed}")
     return 1 if failed else 0

@@ -41,20 +41,59 @@ def build_multipart(fields: list[tuple[str, str]], files: list[tuple[str, str, b
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
-def fetch_game_versions(token: str) -> dict[str, int]:
-    """Return mapping from version name (e.g. '1.21.1', 'Fabric', 'Forge', 'NeoForge', 'Client', 'Server') to CurseForge ID."""
+def api_get(path: str, token: str) -> object:
     req = urllib.request.Request(
-        f"{API_BASE}/api/game/versions",
+        f"{API_BASE}{path}",
         headers={"X-Api-Token": token, "User-Agent": USER_AGENT},
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-    mapping: dict[str, int] = {}
-    if isinstance(data, list):
-        for item in data:
-            if isinstance(item, dict) and "name" in item and "id" in item:
-                mapping[str(item["name"])] = int(item["id"])
-    return mapping
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_game_versions(token: str) -> tuple[dict[str, int], dict[str, int], dict[str, int]]:
+    """Return (mc_versions, loader_versions, env_versions) filtered by CurseForge gameVersionTypeID."""
+    version_types = api_get("/api/game/version-types", token)
+    mc_type_ids: set[int] = set()
+    loader_type_ids: set[int] = set()
+    env_type_ids: set[int] = set()
+
+    if isinstance(version_types, list):
+        for vt in version_types:
+            if not isinstance(vt, dict):
+                continue
+            vt_id = int(vt.get("id", -1))
+            slug = str(vt.get("slug", "")).lower()
+            name = str(vt.get("name", "")).lower()
+            if re.fullmatch(r"minecraft-\d+(?:-\d+)*", slug) or re.fullmatch(r"minecraft \d+(?:\.\d+)*", name):
+                if not any(bad in slug or bad in name for bad in ("snapshot", "beta", "alpha", "classic", "indev")):
+                    mc_type_ids.add(vt_id)
+            elif slug == "modloader" or name == "modloader":
+                loader_type_ids.add(vt_id)
+            elif slug == "environment" or name == "environment":
+                env_type_ids.add(vt_id)
+
+    print(f"Matched CurseForge version type IDs: mc={sorted(mc_type_ids)}, loader={sorted(loader_type_ids)}, env={sorted(env_type_ids)}")
+
+    versions = api_get("/api/game/versions", token)
+    mc_map: dict[str, int] = {}
+    loader_map: dict[str, int] = {}
+    env_map: dict[str, int] = {}
+
+    if isinstance(versions, list):
+        for item in versions:
+            if not isinstance(item, dict) or "name" not in item or "id" not in item:
+                continue
+            vid = int(item["id"])
+            vname = str(item["name"])
+            vt_id = int(item.get("gameVersionTypeID", -1))
+            if vt_id in mc_type_ids:
+                mc_map.setdefault(vname, vid)
+            elif vt_id in loader_type_ids:
+                loader_map.setdefault(vname, vid)
+            elif vt_id in env_type_ids:
+                env_map.setdefault(vname, vid)
+
+    return mc_map, loader_map, env_map
 
 
 def loader_tag_name(loader: str) -> str:
@@ -90,9 +129,12 @@ def main() -> int:
         print(f"Error: no JAR files found in {release_dir}", file=sys.stderr)
         return 1
 
-    version_ids: dict[str, int] = {}
+    mc_map: dict[str, int] = {}
+    loader_map: dict[str, int] = {}
+    env_map: dict[str, int] = {}
     if token and not args.dry_run:
-        version_ids = fetch_game_versions(token)
+        mc_map, loader_map, env_map = fetch_game_versions(token)
+        print(f"Loaded CurseForge tags: mc={len(mc_map)}, loaders={sorted(loader_map.keys())}, env={sorted(env_map.keys())}")
 
     uploaded = 0
     skipped = 0
@@ -127,12 +169,22 @@ def main() -> int:
 
         gv_ids: list[int] = []
         missing: list[str] = []
-        for label in (mc, loader_name, "Client", "Server"):
-            vid = version_ids.get(label)
-            if vid is not None:
-                gv_ids.append(vid)
-            elif label in (mc, loader_name):
-                missing.append(label)
+        mc_id = mc_map.get(mc)
+        if mc_id is not None:
+            gv_ids.append(mc_id)
+        else:
+            missing.append(mc)
+
+        loader_id = loader_map.get(loader_name)
+        if loader_id is not None:
+            gv_ids.append(loader_id)
+        else:
+            missing.append(loader_name)
+
+        for env_label in ("Client", "Server"):
+            eid = env_map.get(env_label)
+            if eid is not None:
+                gv_ids.append(eid)
 
         if missing:
             print(f"Skipping {jar.name}: CurseForge version tag(s) not found: {', '.join(missing)}")
@@ -167,11 +219,11 @@ def main() -> int:
         try:
             with urllib.request.urlopen(req, timeout=120) as resp:
                 result = json.loads(resp.read().decode("utf-8"))
-                print(f"[OK] Uploaded {jar.name} -> file id {result.get('id')}")
+                print(f"[OK] Uploaded {jar.name} (gv={gv_ids}) -> file id {result.get('id')}")
                 uploaded += 1
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            print(f"[FAIL] {jar.name}: HTTP {exc.code} {detail}", file=sys.stderr)
+            print(f"[FAIL] {jar.name} (gv={gv_ids}): HTTP {exc.code} {detail}", file=sys.stderr)
             failed += 1
 
     print(f"Summary: uploaded={uploaded}, skipped={skipped}, failed={failed}")
