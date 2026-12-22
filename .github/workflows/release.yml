@@ -62,7 +62,19 @@ jobs:
         run: |
           ARGS="--project-id ${MODRINTH_PROJECT_ID} --release-dir build/release"
           if [ "${{ inputs.dry_run }}" = "true" ] || [ -z "${MODRINTH_TOKEN}" ]; then
-            echo "Running in dry-run mode (either requested or MODRINTH_TOKEN secret not set)."
+            echo "Running Modrinth publisher in dry-run mode (either requested or MODRINTH_TOKEN secret not set)."
             ARGS="${ARGS} --dry-run"
           fi
           python3 scripts/publish_modrinth.py ${ARGS}
+
+      - name: Publish to CurseForge
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          CURSEFORGE_PROJECT_ID: "1893375"
+        run: |
+          ARGS="--project-id ${CURSEFORGE_PROJECT_ID} --release-dir build/release"
+          if [ "${{ inputs.dry_run }}" = "true" ] || [ -z "${CURSEFORGE_TOKEN}" ]; then
+            echo "Running CurseForge publisher in dry-run mode (either requested or CURSEFORGE_TOKEN secret not set)."
+            ARGS="${ARGS} --dry-run"
+          fi
+          python3 scripts/publish_curseforge.py ${ARGS}
