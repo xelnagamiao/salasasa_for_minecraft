@@ -102,13 +102,9 @@ final class SeatAccountForm {
                     .onValueChange((box, value) -> agreedTerms = value)
                     .build();
             //?} else {
-            /*var check = new Checkbox(x, termsY + 1, Math.min(180, width - 60), 20,
-                    Component.translatable("salasasa.account.agree_terms"), agreedTerms) {
-                @Override public void onPress() {
-                    super.onPress();
-                    agreedTerms = selected();
-                }
-            };
+            /*var check = new TermsCheckbox(x, termsY + 1, Math.min(180, width - 60), 20,
+                    Component.translatable("salasasa.account.agree_terms"), agreedTerms,
+                    checked -> agreedTerms = checked);
             *///?}
             screen.widget(check);
             String linkText = tr("salasasa.account.view_terms");
@@ -184,4 +180,22 @@ final class SeatAccountForm {
         else submit.run();
         return true;
     }
+
+    //? if <1.20.3 {
+    /*private static final class TermsCheckbox extends Checkbox {
+        private final java.util.function.Consumer<Boolean> onValue;
+
+        TermsCheckbox(int x, int y, int width, int height, Component message, boolean selected,
+                      java.util.function.Consumer<Boolean> onValue) {
+            super(x, y, width, height, message, selected);
+            this.onValue = onValue;
+        }
+
+        @Override
+        public void onPress() {
+            super.onPress();
+            onValue.accept(selected());
+        }
+    }
+    *///?}
 }

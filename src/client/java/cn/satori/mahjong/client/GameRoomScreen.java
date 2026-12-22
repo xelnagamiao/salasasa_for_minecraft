@@ -60,19 +60,18 @@ final class GameRoomScreen extends SatoriScreen {
                                         })
                                 .build();
                 //?} else {
-                /*var box = new Checkbox(left + panelWidth - 84, top + 49 + row * i, 80, 20,
-                        tr("room.ready"), seat.get("ready").getAsBoolean()) {
-                    @Override public void onPress() {
-                        super.onPress();
-                        if (client.view == null || client.view.version != version) return;
-                        JsonObject body = new JsonObject();
-                        body.addProperty("ready", selected());
-                        readinessPending = true;
-                        client.command("PUT", "/ready", body);
-                        this.active = false;
-                        init();
-                    }
-                };
+                /*var box = new ReadyCheckbox(left + panelWidth - 84, top + 49 + row * i, 80, 20,
+                        tr("room.ready"), seat.get("ready").getAsBoolean(), checked -> {
+                    if (client.view == null || client.view.version != version) return;
+                    JsonObject body = new JsonObject();
+                    body.addProperty("ready", checked);
+                    readinessPending = true;
+                    client.command("PUT", "/ready", body);
+                });
+                box.setOnToggle(() -> {
+                    box.active = false;
+                    init();
+                });
                 *///?}
                 box.setTooltip(
                         Tooltip.create(
@@ -202,4 +201,28 @@ final class GameRoomScreen extends SatoriScreen {
             fittedLabel(g, id, 12, yy + 11, panelWidth - 108, 0xFFFFFFFF);
         }
     }
+
+    //? if <1.20.3 {
+    /*private static final class ReadyCheckbox extends Checkbox {
+        private final java.util.function.Consumer<Boolean> onValue;
+        private Runnable onToggle = () -> {};
+
+        ReadyCheckbox(int x, int y, int width, int height, net.minecraft.network.chat.Component message, boolean selected,
+                      java.util.function.Consumer<Boolean> onValue) {
+            super(x, y, width, height, message, selected);
+            this.onValue = onValue;
+        }
+
+        void setOnToggle(Runnable onToggle) {
+            this.onToggle = onToggle;
+        }
+
+        @Override
+        public void onPress() {
+            super.onPress();
+            onValue.accept(selected());
+            onToggle.run();
+        }
+    }
+    *///?}
 }
