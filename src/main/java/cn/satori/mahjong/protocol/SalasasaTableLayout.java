@@ -100,6 +100,21 @@ public final class SalasasaTableLayout {
         }
     }
 
+    /** X offset along the river row, reserving full HEIGHT width for sideways Riichi discards. */
+    public static float riverAlong(List<Boolean> sideways, int index) {
+        float s = TileGeometry.RIVER_SCALE;
+        int cols = TileGeometry.RIVER_COLUMNS;
+        float uprightPitch = (TileGeometry.WIDTH + TileGeometry.GAP) * s;
+        int rowStart = (index / cols) * cols;
+        float cursor = -2.5f * uprightPitch - (TileGeometry.WIDTH * s) / 2f;
+        for (int i = rowStart; i < index; i++) {
+            boolean side = i < sideways.size() && Boolean.TRUE.equals(sideways.get(i));
+            cursor += (TileGeometry.flatWidth(side) + TileGeometry.GAP) * s;
+        }
+        boolean currentSide = index < sideways.size() && Boolean.TRUE.equals(sideways.get(index));
+        return cursor + (TileGeometry.flatWidth(currentSide) * s) / 2f;
+    }
+
     public static TableScene.Tile flower(int seat, int index, int face) {
         // Match river tile scale (0.82f) so placed flowers never look oversized next to discards.
         float s = TileGeometry.RIVER_SCALE;

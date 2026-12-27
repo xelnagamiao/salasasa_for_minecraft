@@ -25,6 +25,7 @@ final class TablePlayer {
             temporaryFuriten,
             permanentFuriten,
             wrongWin,
+            pendingRiichiHorizontal,
             declareTenpai = true;
     final LocalHand hand = new LocalHand();
     final List<Integer> river = new ArrayList<>(),
@@ -55,7 +56,7 @@ final class TablePlayer {
         forbidden.clear();
         passedPungs.clear();
         passedRonFan = -1;
-        drawn = won = riichi = ippatsu = temporaryFuriten = permanentFuriten = wrongWin = false;
+        drawn = won = riichi = ippatsu = temporaryFuriten = permanentFuriten = wrongWin = pendingRiichiHorizontal = false;
         missing = 0;
         supplements = 0;
         hoveredIndex = -1;

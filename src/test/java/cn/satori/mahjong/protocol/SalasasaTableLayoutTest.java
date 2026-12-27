@@ -228,6 +228,30 @@ class SalasasaTableLayoutTest {
         }
     }
 
+    @Test void riverAlongReservesFullWidthForSidewaysRiichiTiles() {
+        float s = TileGeometry.RIVER_SCALE;
+        float uprightPitch = (TileGeometry.WIDTH + TileGeometry.GAP) * s;
+        var normal = List.of(false, false, false, false, false, false, false);
+        for (int i = 0; i < 6; i++) {
+            assertEquals((i - 2.5f) * uprightPitch, SalasasaTableLayout.riverAlong(normal, i), EPSILON);
+        }
+
+        var withRiichi = List.of(false, true, false, false, false, false, false);
+        float c0 = SalasasaTableLayout.riverAlong(withRiichi, 0);
+        float c1 = SalasasaTableLayout.riverAlong(withRiichi, 1);
+        float c2 = SalasasaTableLayout.riverAlong(withRiichi, 2);
+        float c6 = SalasasaTableLayout.riverAlong(withRiichi, 6);
+
+        float right0 = c0 + TileGeometry.WIDTH * s / 2f;
+        float left1 = c1 - TileGeometry.HEIGHT * s / 2f;
+        float right1 = c1 + TileGeometry.HEIGHT * s / 2f;
+        float left2 = c2 - TileGeometry.WIDTH * s / 2f;
+
+        assertEquals(TileGeometry.GAP * s, left1 - right0, EPSILON);
+        assertEquals(TileGeometry.GAP * s, left2 - right1, EPSILON);
+        assertEquals(-2.5f * uprightPitch, c6, EPSILON);
+    }
+
     private static List<TableScene.Tile> layout(int seat,List<Integer> mask) {
         var tiles=new ArrayList<TableScene.Tile>();
         SalasasaTableLayout.melds(tiles,seat,List.of(mask),v->v);

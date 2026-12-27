@@ -1877,7 +1877,9 @@ final class LocalMatch {
         p.oldRiver.add(tile);
         if (zhongyong) zhongyongDiscards.add(new Discard(turn, tile));
         if (indicatorFlow != null) indicatorFlow.discard(p, tile, drawn);
-        boolean turned = declaration || indicatorFlow != null && !indicatorFlow.beijing && indicatorFlow.isJing(tile);
+        boolean riichiTurn = declaration || (riichi && p.pendingRiichiHorizontal);
+        if (riichi && p.pendingRiichiHorizontal) p.pendingRiichiHorizontal = false;
+        boolean turned = riichiTurn || indicatorFlow != null && !indicatorFlow.beijing && indicatorFlow.isJing(tile);
         p.sideways.add(turned);
         if (p.riichi) p.ippatsu = false;
         if (riichi && hadDraw && str(detail, "furiten_clear", "discard").equals("discard"))
@@ -2169,7 +2171,9 @@ final class LocalMatch {
         var mask = new ArrayList<Integer>();
         var from = seats.get(source);
         cn.satori.mahjong.Java17Compat.removeLast(from.river);
-        cn.satori.mahjong.Java17Compat.removeLast(from.sideways);
+        boolean removedSideways = !from.sideways.isEmpty()
+                && cn.satori.mahjong.Java17Compat.removeLast(from.sideways);
+        if (riichi && removedSideways) from.pendingRiichiHorizontal = true;
         List<Integer> pair = ints(answer.getAsJsonArray("pair"));
         if (a.startsWith("chi_")) {
             for (int tile : pair) {

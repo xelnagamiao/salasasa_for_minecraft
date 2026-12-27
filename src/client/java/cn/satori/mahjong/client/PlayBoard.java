@@ -125,7 +125,7 @@ final class PlayBoard {
         int bloodWinTile = -1;
         boolean bloodWinSelfDraw;
         int sortedPrefix;
-        boolean draw, stick, revealed, won, peida, emptySeat;
+        boolean draw, stick, revealed, won, peida, emptySeat, pendingRiichiHorizontal;
         int handRevision = -1;
         List<Integer> handOrder = List.of();
         List<Integer> hand = new ArrayList<>(),
@@ -1582,7 +1582,9 @@ final class PlayBoard {
                     s.draw = false;
                     presentation.discard(who, s.river.size(), bool(j, "cut_class"));
                     s.river.add(tile);
-                    s.sideways.add(bool(j, "is_riichi_horizontal"));
+                    boolean turned = bool(j, "is_riichi_horizontal") || s.pendingRiichiHorizontal;
+                    s.pendingRiichiHorizontal = false;
+                    s.sideways.add(turned);
                     target = tile;
                 }
                 case "deal_tile", "deal_buhua_tile", "deal_gang_tile", "deal_nuki_tile" -> {
@@ -1660,7 +1662,9 @@ final class PlayBoard {
             }
             if (!concealed && source >= 0 && source < 4 && !seats[source].river.isEmpty()) {
                 cn.satori.mahjong.Java17Compat.removeLast(seats[source].river);
-                cn.satori.mahjong.Java17Compat.removeLast(seats[source].sideways);
+                boolean removedSideways = !seats[source].sideways.isEmpty()
+                        && cn.satori.mahjong.Java17Compat.removeLast(seats[source].sideways);
+                if (channel.equals("riichi") && removedSideways) seats[source].pendingRiichiHorizontal = true;
             }
         }
         s.melds.add(mask);
@@ -1780,14 +1784,13 @@ final class PlayBoard {
                 }
                 list.add(handTile);
             }
-            float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < s.river.size(); i++) {
                 list.add(
                         TableLayout.tile(
                                 "river-" + seat + "-" + i,
                                 seat,
                                 face(s.river.get(i)),
-                                (i % 6 - 2.5f) * pitch,
+                                SalasasaTableLayout.riverAlong(s.sideways, i),
                                 TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
                                 false,
                                 s.sideways.get(i)));

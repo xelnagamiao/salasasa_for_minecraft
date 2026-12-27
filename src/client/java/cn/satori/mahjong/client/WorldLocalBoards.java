@@ -336,13 +336,12 @@ final class WorldLocalBoards {
                 for (JsonElement e : p.getAsJsonArray("discard_riichi_flags")) sideways.add(e.getAsBoolean());
             }
             while (sideways.size() < river.size()) sideways.add(false);
-            float pitch = (TileGeometry.WIDTH + TileGeometry.GAP) * TileGeometry.RIVER_SCALE;
             for (int i = 0; i < river.size(); i++) {
                 list.add(TableLayout.tile(
                         "river-" + seat + "-" + i,
                         seat,
                         PlayBoard.face(river.get(i)),
-                        (i % 6 - 2.5f) * pitch,
+                        SalasasaTableLayout.riverAlong(sideways, i),
                         TileGeometry.CENTER_HALF + .11f + Math.min(i / 6, 4) * .13f,
                         false,
                         sideways.get(i)));
