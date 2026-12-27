@@ -135,7 +135,11 @@ public final class GuiCompat {
         *///?} else if >=1.20.2 {
         g.blitSprite(sprite, x, y, width, height);
         //?} else {
-        /*g.fill(x, y, x + width, y + height, 0xFF3C3C3C);
+        /*g.fill(x, y, x + width, y + height, 0xFF000000);
+        g.fill(x + 1, y + 1, x + width - 1, y + height - 1, 0xFF6B6B6B);
+        g.fill(x + 2, y + 2, x + width - 1, y + height - 1, 0xFF555555);
+        g.fill(x + 1, y + 1, x + width - 2, y + 2, 0xFFA0A0A0);
+        g.fill(x + 1, y + 1, x + 2, y + height - 2, 0xFF8C8C8C);
         *///?}
     }
 
@@ -154,7 +158,11 @@ public final class GuiCompat {
             g.setColor(1f, 1f, 1f, 1f);
         }
         //?} else {
-        /*g.fill(x, y, x + width, y + height, argb(r, gr, b, a));
+        /*int tint = argb(r, gr, b, a);
+        g.fill(x, y, x + width, y + height, 0xFF000000);
+        g.fill(x + 1, y + 1, x + width - 1, y + height - 1, tint);
+        g.fill(x + 1, y + 1, x + width - 2, y + 2, 0x33FFFFFF);
+        g.fill(x + 1, y + height - 2, x + width - 1, y + height - 1, 0x44000000);
         *///?}
     }
 

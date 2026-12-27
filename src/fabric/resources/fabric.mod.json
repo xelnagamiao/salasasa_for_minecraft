@@ -11,7 +11,7 @@
   "contact": {
     "homepage": "https://salasasa.cn"
   },
-  "license": "LicenseRef-All-Rights-Reserved",
+  "license": "MIT",
   "icon": "assets/satori_mahjong/icon.png",
   "environment": "*",
   "mixins": [
