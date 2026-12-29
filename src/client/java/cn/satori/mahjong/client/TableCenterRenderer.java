@@ -55,7 +55,7 @@ final class TableCenterRenderer {
                     info.active() ? activeBarColor : 0xFF344357,
                     pose,
                     buffers);
-            score(info.score(), TableCenter.SCORE_RADIUS / u, 0xFFEEF2F7, pose, buffers);
+            score(info.score(), center.ruleMode(), TableCenter.SCORE_RADIUS / u, 0xFFEEF2F7, pose, buffers);
             if (center.ruleMode().equals("sichuan"))
                 text(
                         info.won()
@@ -115,15 +115,12 @@ final class TableCenterRenderer {
     }
 
     private void score(
-            int value, float radius, int color, PoseStack pose, RenderBuffers buffers) {
-        String all = Integer.toString(value);
-        boolean split = Math.abs((long) value) >= 100;
-        String high = split ? all.substring(0, all.length() - 2) : all;
-        String low = split ? all.substring(all.length() - 2) : "";
-        float large = TableCenterGlyphs.width(high, 46), small = TableCenterGlyphs.width(low, 30);
+            int value, String ruleMode, float radius, int color, PoseStack pose, RenderBuffers buffers) {
+        var parts = TableCenter.splitScore(value, ruleMode);
+        float large = TableCenterGlyphs.width(parts.high(), 46), small = TableCenterGlyphs.width(parts.low(), 30);
         float width = large + small;
-        text(high, -width / 2 + large / 2, radius, 46, color, pose, buffers);
-        if (split) text(low, width / 2 - small / 2, radius + 7, 30, color, pose, buffers);
+        text(parts.high(), -width / 2 + large / 2, radius, 46, color, pose, buffers);
+        if (parts.split()) text(parts.low(), width / 2 - small / 2, radius + 7, 30, color, pose, buffers);
     }
 
     private void text(

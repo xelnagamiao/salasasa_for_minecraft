@@ -115,4 +115,25 @@ class TableCenterTest {
                 assertEquals(direction == 3 ? 2 : direction == 2 ? 1 : 0, index);
             }
     }
+
+    @Test
+    void trailingTwoScoreDigitsShrinkOnlyForRiichiMahjong() {
+        assertEquals(new TableCenter.ScoreParts("250", "00"), TableCenter.splitScore(25000, "riichi"));
+        assertEquals(new TableCenter.ScoreParts("1", "00"), TableCenter.splitScore(100, "riichi"));
+        assertEquals(new TableCenter.ScoreParts("-12", "00"), TableCenter.splitScore(-1200, "riichi"));
+        assertEquals(new TableCenter.ScoreParts("0", ""), TableCenter.splitScore(0, "riichi"));
+        assertTrue(TableCenter.splitScore(25000, "riichi").split());
+        assertFalse(TableCenter.splitScore(0, "riichi").split());
+
+        for (String nonRiichi : new String[] {
+                "guobiao", "GB", "sichuan", "qingque", "hongque",
+                "classical", "zhongyong", "hongzhong", "nanchang",
+                "nanchang/standard", "beijing", "shanghai", "wuhan", "", null}) {
+            assertEquals(new TableCenter.ScoreParts("124", ""), TableCenter.splitScore(124, nonRiichi));
+            assertEquals(new TableCenter.ScoreParts("-104", ""), TableCenter.splitScore(-104, nonRiichi));
+            assertEquals(new TableCenter.ScoreParts("25000", ""), TableCenter.splitScore(25000, nonRiichi));
+            assertEquals(new TableCenter.ScoreParts("8", ""), TableCenter.splitScore(8, nonRiichi));
+            assertFalse(TableCenter.splitScore(124, nonRiichi).split());
+        }
+    }
 }

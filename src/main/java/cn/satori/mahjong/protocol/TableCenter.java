@@ -46,6 +46,25 @@ public record TableCenter(
             int voidSuit,
             boolean won) {}
 
+    public record ScoreParts(String high, String low) {
+        public boolean split() {
+            return !low.isEmpty();
+        }
+    }
+
+    /** Only Riichi mahjong uses 100-point units whose trailing two digits shrink on the center readout. */
+    public static boolean shrinksScoreTrailingTwoDigits(String ruleMode) {
+        return "riichi".equals(ruleMode);
+    }
+
+    public static ScoreParts splitScore(int value, String ruleMode) {
+        String all = Integer.toString(value);
+        if (shrinksScoreTrailingTwoDigits(ruleMode) && Math.abs((long) value) >= 100) {
+            return new ScoreParts(all.substring(0, all.length() - 2), all.substring(all.length() - 2));
+        }
+        return new ScoreParts(all, "");
+    }
+
     public int activeSeat() {
         for (int seat = 0; seat < seats.size(); seat++) if (seats.get(seat).active()) return seat;
         return -1;
