@@ -207,6 +207,7 @@ public final class RecordedTable {
       row.add("combination_mask", hand.melds);
       row.add("discard_riichi_flags", hand.sideways);
       row.add("discard_moqie_flags", hand.drawnDiscards);
+      row.add("combination_moqie_flags", hand.claimedDrawnDiscards);
       row.addProperty("riichi_accepted", hand.riichi);
       row.addProperty("is_hu", hand.won);
       row.addProperty("dingque_suit", hand.suit);
@@ -259,6 +260,7 @@ public final class RecordedTable {
         river = new ArrayList<>(),
         flowers = new ArrayList<>();
     final JsonArray melds = new JsonArray(), sideways = new JsonArray(), drawnDiscards = new JsonArray();
+    final JsonArray claimedDrawnDiscards = new JsonArray();
     boolean draw, riichi, won;
     int suit;
   }
@@ -369,8 +371,8 @@ public final class RecordedTable {
             mask.add(i == at ? tile : needed[j++]);
           }
           h.melds.add(mask);
+          h.claimedDrawnDiscards.add(takeDiscard());
           h.draw = false;
-          takeDiscard();
           lastWinnable = 0;
           lastKong = -1;
         }
@@ -382,6 +384,7 @@ public final class RecordedTable {
             mask.add(remove(h.hand, real, false));
           }
           h.melds.add(mask);
+          h.claimedDrawnDiscards.add(false);
           h.draw = false;
         }
         case "jg" -> {
@@ -407,7 +410,10 @@ public final class RecordedTable {
             }
             if (upgraded) break;
           }
-          if (!upgraded) h.melds.add(array(List.of(0, tile, 3, real, 1, tile, 0, tile)));
+          if (!upgraded) {
+            h.melds.add(array(List.of(0, tile, 3, real, 1, tile, 0, tile)));
+            h.claimedDrawnDiscards.add(false);
+          }
           h.draw = false;
         }
         case "rk" -> {
@@ -505,14 +511,13 @@ public final class RecordedTable {
       }
     }
 
-    void takeDiscard() {
-      if (lastDiscard < 0) return;
+    boolean takeDiscard() {
+      if (lastDiscard < 0) return false;
       Hand h = seats[lastDiscard];
-      if (!h.river.isEmpty()) {
-        cn.satori.mahjong.Java17Compat.removeLast(h.river);
-        h.sideways.remove(h.sideways.size() - 1);
-        h.drawnDiscards.remove(h.drawnDiscards.size() - 1);
-      }
+      if (h.river.isEmpty()) return false;
+      cn.satori.mahjong.Java17Compat.removeLast(h.river);
+      h.sideways.remove(h.sideways.size() - 1);
+      return h.drawnDiscards.remove(h.drawnDiscards.size() - 1).getAsBoolean();
     }
   }
 

@@ -100,6 +100,17 @@ public final class SalasasaTableLayout {
         }
     }
 
+    /** Same right-to-left base slots as melds(). An added tile never replaces the called slot. */
+    public static String claimedMeldKey(int seat, int group, List<Integer> mask) {
+        int slot = 0;
+        for (int i = mask.size() - 2; i >= 0; i -= 2) {
+            int flag = mask.get(i);
+            if (flag == 1) return "meld-" + seat + "-" + group + "-" + slot;
+            if (flag != 3 && flag != 4) slot++;
+        }
+        return null;
+    }
+
     /** X offset along the river row, reserving full HEIGHT width for sideways Riichi discards. */
     public static float riverAlong(List<Boolean> sideways, int index) {
         float s = TileGeometry.RIVER_SCALE;

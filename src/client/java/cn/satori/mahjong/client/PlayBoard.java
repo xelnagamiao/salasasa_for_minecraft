@@ -1012,6 +1012,7 @@ final class PlayBoard {
                 else {
                     player.melds.add(mask);
                     if (from >= 0 && from < playerCount && !seats[from].river.isEmpty() && cn.satori.mahjong.Java17Compat.last(seats[from].river) == tile) {
+                        presentation.claim(from, seats[from].river.size() - 1, actor, index, mask);
                         cn.satori.mahjong.Java17Compat.removeLast(seats[from].river);
                         cn.satori.mahjong.Java17Compat.removeLast(seats[from].sideways);
                     }
@@ -1043,7 +1044,7 @@ final class PlayBoard {
         updateScene(projectedCenter(), cues, scene.now(), false);
     }
 
-    private static List<Integer> intsOf(JsonArray array) {
+    static List<Integer> intsOf(JsonArray array) {
         return array.asList().stream().map(JsonElement::getAsInt).toList();
     }
 
@@ -1661,6 +1662,7 @@ final class PlayBoard {
                 if (concealed || mask.get(i) != 1) remove(s, mask.get(i + 1), false);
             }
             if (!concealed && source >= 0 && source < 4 && !seats[source].river.isEmpty()) {
+                presentation.claim(source, seats[source].river.size() - 1, actor, s.melds.size(), mask);
                 cn.satori.mahjong.Java17Compat.removeLast(seats[source].river);
                 boolean removedSideways = !seats[source].sideways.isEmpty()
                         && cn.satori.mahjong.Java17Compat.removeLast(seats[source].sideways);
@@ -2504,7 +2506,7 @@ final class PlayBoard {
         }
         int w = Math.min(35, (width - 12) / Math.max(1, hand.hand.size()));
         int left = (width - w * hand.hand.size()) / 2;
-        if (!client.spectator
+        if (!client.spectator && client.library.table == null
                 && y >= height - 24
                 && y < height - 5
                 && x >= left
@@ -2533,7 +2535,7 @@ final class PlayBoard {
     }
 
     private void syncLocalHover() {
-        if (client.online || client.spectator || !active || ended) return;
+        if (client.online || client.spectator || client.library.table != null || !active || ended) return;
         if (hoveredHandIndex == lastSentHoverIndex) return;
         lastSentHoverIndex = hoveredHandIndex;
         var msg = new JsonObject();

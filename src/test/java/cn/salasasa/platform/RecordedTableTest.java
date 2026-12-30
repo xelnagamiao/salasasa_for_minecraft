@@ -3,10 +3,37 @@ package cn.salasasa.platform;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.google.gson.*;
+import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class RecordedTableTest {
+  @Test
+  void claimedOriginFollowsTheExactRiverEntryAndSurvivesKongAndSeek() {
+    var payload = JsonParser.parseString("""
+      {"game_title":{"rule":"guobiao","sub_rule":"guobiao/standard"},
+       "game_round":{"round_index_0":{"seats":[0,1,2,3],"start_player_index":0,
+         "p0_tiles":[11,12],"p1_tiles":[15,15,15,27],"p2_tiles":[27,27],"p3_tiles":[],
+         "action_ticks":[["d",15],["c",15,"T"],["p",15,1,15,15],["jg",15,"F"],
+                         ["c",27,"F"],["p",27,2,27,27]]}}}
+      """).getAsJsonObject();
+    var record = new RecordedTable("origin", payload);
+    for (int n : new int[] {3, 4, 6, 2, 6}) {
+      var players = info(record, 0, n).getAsJsonArray("players_info");
+      assertEquals(n == 2 ? "[true]" : "[]", players.get(0).getAsJsonObject().get("discard_moqie_flags").toString());
+      assertEquals(n == 2 ? "[]" : "[true]", players.get(1).getAsJsonObject().get("combination_moqie_flags").toString());
+      assertEquals(n == 6 ? "[false]" : "[]", players.get(2).getAsJsonObject().get("combination_moqie_flags").toString());
+    }
+  }
+
+  @Test
+  void calledKeyUsesReversedPhysicalSlotsAndIgnoresTheStack() {
+    assertEquals("meld-2-1-2", SalasasaTableLayout.claimedMeldKey(2, 1, List.of(1, 105, 0, 14, 0, 13)));
+    assertEquals("meld-0-0-1", SalasasaTableLayout.claimedMeldKey(0, 0, List.of(0, 15, 3, 15, 1, 105, 0, 15)));
+    assertEquals("meld-1-2-0", SalasasaTableLayout.claimedMeldKey(1, 2, List.of(0, 15, 0, 15, 1, 15, 4, 0)));
+    assertNull(SalasasaTableLayout.claimedMeldKey(0, 0, List.of(2, 15, 2, 15, 2, 15, 2, 15)));
+  }
+
   @Test
   void wuhanRecordUsesTheSameWallCountThroughTheIndicatorKongAndSeaBottom() {
     var data = JsonParser.parseString("""

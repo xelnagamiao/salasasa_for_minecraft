@@ -15,6 +15,8 @@ final class LobbyLibraryScreen extends CompatScreen {
   private String lookup = "";
   private int left, top, span, foot, rowsX, rowsWidth;
   private boolean viewpointsOpen;
+  private int hoverX, hoverY;
+  private boolean hoverDirty;
 
   LobbyLibraryScreen(LobbyLibrary library) {
     super(label(library.mode == LobbyLibrary.Mode.WATCH ? "watch" : "records"));
@@ -36,6 +38,7 @@ final class LobbyLibraryScreen extends CompatScreen {
     top = 6;
     foot = height - 26;
     if (library.table != null) {
+      hoverDirty = true;
       playback();
       return;
     }
@@ -325,6 +328,14 @@ final class LobbyLibraryScreen extends CompatScreen {
           0xffe5cf97,
           false);
     } else {
+      // A new frame or viewpoint can replace tiles under a stationary pointer.
+      if (hoverDirty || mx != hoverX || my != hoverY) {
+        hoverDirty = false;
+        hoverX = mx;
+        hoverY = my;
+        if (viewpointsOpen || getChildAt(mx, my).isPresent()) library.client.board.clearHover();
+        else library.client.board.hover(mx, my, width, height);
+      }
       library.client.board.renderSeats(g, font, width, height);
       var event = library.table.event(library.round, library.step);
       boolean shortFooter = PlayBoard.sideFooter(height);

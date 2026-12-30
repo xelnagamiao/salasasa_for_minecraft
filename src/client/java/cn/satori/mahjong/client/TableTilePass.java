@@ -126,8 +126,10 @@ public final class TableTilePass {
     private static int tintForStyle(int style) {
         if ((style & 32) != 0) return 0xFF767676;
         if ((style & 64) != 0) return 0xFF7AAEFF;
-        if ((style & 1) != 0) return 0xFFFFF2C2;
-        return 0xFFFFFFFF;
+        boolean gray = (style & PlayHints.GRAY) != 0;
+        if ((style & PlayHints.POINTER) != 0) return gray ? 0xFF749DB3 : 0xFFA3E3FF;
+        if ((style & PlayHints.MATCH) != 0) return gray ? 0xFF96B3C0 : 0xFFDDF4FF;
+        return gray ? 0xFFADADAD : 0xFFFFFFFF;
     }
     *///?} else {
     private record Table(

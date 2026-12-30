@@ -1,6 +1,7 @@
 package cn.satori.mahjong.client;
 
 import cn.satori.mahjong.protocol.TableScene.Tile;
+import cn.satori.mahjong.protocol.SalasasaTableLayout;
 import cn.salasasa.local.riichi.Riichi;
 
 import com.google.gson.*;
@@ -29,16 +30,27 @@ final class PlayHints {
                 flag(game, "dora_tips", true)
                         && "riichi".equals(SalasasaClient.str(game, "room_rule", ""));
         regionalFaces.clear();
-        grayEnabled = flag(game, "show_moqie_hint", false);
+        grayEnabled = flag(game, "show_moqie_hint", false) && !flag(game, "hide_moqie", false);
         red = flag(game, "red_dora", true);
         Arrays.fill(remoteHovers, null);
         hovering(null, -1);
+        if (!grayEnabled) return;
         for (var entry : game.getAsJsonArray("players_info")) {
             var p = entry.getAsJsonObject();
-            if (!p.has("discard_moqie_flags")) continue;
-            int index = 0;
-            for (var value : p.getAsJsonArray("discard_moqie_flags"))
-                discard(p.get("player_index").getAsInt(), index++, value.getAsBoolean());
+            int seat = p.get("player_index").getAsInt();
+            if (p.has("discard_moqie_flags") && p.get("discard_moqie_flags").isJsonArray()) {
+                int index = 0;
+                for (var value : p.getAsJsonArray("discard_moqie_flags"))
+                    discard(seat, index++, value.getAsBoolean());
+            }
+            if (!p.has("combination_moqie_flags") || !p.get("combination_moqie_flags").isJsonArray()
+                    || !p.has("combination_mask") || !p.get("combination_mask").isJsonArray()) continue;
+            var flags = p.getAsJsonArray("combination_moqie_flags");
+            var masks = p.getAsJsonArray("combination_mask");
+            for (int group = 0; group < Math.min(flags.size(), masks.size()); group++) {
+                if (!flags.get(group).getAsBoolean()) continue;
+                markClaim(seat, group, PlayBoard.intsOf(masks.get(group).getAsJsonArray()));
+            }
         }
     }
 
@@ -70,9 +82,20 @@ final class PlayHints {
     }
 
     void discard(int seat, int index, boolean drawn) {
+        if (!grayEnabled) return;
         String key = "river-" + seat + "-" + index;
         if (drawn) drawnDiscards.add(key);
         else drawnDiscards.remove(key);
+    }
+
+    void claim(int source, int index, int seat, int group, List<Integer> mask) {
+        if (grayEnabled && drawnDiscards.remove("river-" + source + "-" + index))
+            markClaim(seat, group, mask);
+    }
+
+    private void markClaim(int seat, int group, List<Integer> mask) {
+        String key = SalasasaTableLayout.claimedMeldKey(seat, group, mask);
+        if (key != null) drawnDiscards.add(key);
     }
 
     boolean pointer() {
