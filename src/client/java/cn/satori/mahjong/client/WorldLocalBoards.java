@@ -32,7 +32,7 @@ import java.util.*;
 final class WorldLocalBoards {
     record Motion(float fx, float fy, float fz, float fyaw, float fpitch, float lift, long started, long duration) {}
 
-    record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual,
+    record Snapshot(List<Tile> tiles, TableCenter center, float rotation, String game, boolean casual, boolean sorted,
                     int serial, Map<String, Integer> copyIds, Set<String> drawn, long openingAt,
                     int[] hover, int[] revisions, HandDragPreview[] drags,
                     Map<Integer, List<Integer>> reveals, PlayHints hints, Map<String, Motion> motions) {
@@ -155,8 +155,10 @@ final class WorldLocalBoards {
         var key = new Key(dimension, pos.immutable());
         var previous = TABLES.get(key);
         int serial = PlayBoard.number(game, "hand_serial", PlayBoard.number(game, "current_round", 0));
+        boolean casual = PlayBoard.bool(game, "casual");
+        boolean sorted = casual || PlayBoard.bool(game, "public_board") || PlayBoard.bool(game, "hand_only");
         if (previous != null && (previous.serial != serial || !previous.game.equals(PlayBoard.text(game, "gamestate_id"))
-                || previous.casual != PlayBoard.bool(game, "casual"))) previous = null;
+                || previous.casual != casual || previous.sorted != sorted)) previous = null;
         var next = build(game, previous, serial);
         TABLES.put(key, next);
         if (previous != null && next.casual && next.game.equals(previous.game)) {
@@ -250,7 +252,11 @@ final class WorldLocalBoards {
         var drawnKeys = new HashSet<String>();
         String rule = PlayBoard.text(j, "room_rule");
         boolean casual = PlayBoard.bool(j, "casual");
-        int playersCount = PlayBoard.bool(j, "public_board") ? j.getAsJsonArray("players_info").size()
+        boolean publicBoard = PlayBoard.bool(j, "public_board");
+        boolean handOnly = PlayBoard.bool(j, "hand_only");
+        // Local casual matches sync manual order via local_hand_layout; remote public/hand_only boards have none.
+        boolean sortHands = casual || publicBoard || handOnly;
+        int playersCount = publicBoard ? j.getAsJsonArray("players_info").size()
                 : PlayBoard.text(j, "sub_rule").equals("riichi/sanma") ? 3 : 4;
         var chairs = PlayBoard.ints(j, "physical_chairs");
         List<Integer> displaySeats = chairs.size() == playersCount
@@ -303,14 +309,7 @@ final class WorldLocalBoards {
                 revisions[seat] = PlayBoard.number(layout, "revision", -1);
                 order = PlayBoard.ints(layout, "order");
             }
-            if (order.size() != hand.size() || new HashSet<>(order).size() != order.size()
-                    || order.stream().anyMatch(index -> index < 0 || index >= hand.size())) {
-                var sorted = new ArrayList<Integer>(hand.size());
-                for (int i = 0; i < hand.size(); i++) sorted.add(i);
-                if (casual) sorted.subList(0, Math.max(0, hand.size() - (draw ? 1 : 0)))
-                        .sort(Comparator.comparingInt(i -> PlayBoard.normal(hand.get(i))));
-                order = sorted;
-            }
+            order = ObserverHand.displayOrder(hand, order, draw, sortHands);
             var ids = casual && layout != null ? PlayBoard.ints(layout, "copy_ids") : List.<Integer>of();
             if (ids.size() == hand.size() && new HashSet<>(ids).size() == ids.size())
                 for (int i = 0; i < ids.size(); i++) copyIds.put(handKey(seat, i), ids.get(i));
@@ -370,10 +369,10 @@ final class WorldLocalBoards {
                     list.set(i, TableLayout.rotateSeat(list.get(i), displaySeats.get(seat)));
         }
         // Independently matched players share physical furniture only. They have no common wall or center.
-        if (PlayBoard.bool(j, "hand_only")) {
+        if (handOnly) {
             var motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, false, System.nanoTime());
             return new Snapshot(List.copyOf(list), null, TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                    PlayBoard.text(j, "gamestate_id"), casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), 0,
+                    PlayBoard.text(j, "gamestate_id"), casual, sortHands, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), 0,
                     hover, revisions, drags, Map.copyOf(reveals), new PlayHints(), motions);
         }
         // Live wall representation for bystanders matching PlayBoard/ProjectedWall (dead wall slots 0..13 at tail).
@@ -427,7 +426,7 @@ final class WorldLocalBoards {
         Map<String, Motion> motions = computeMotions(previous, list, copyIds, revisions, drawnKeys, tookRinshan, now);
         return new Snapshot(List.copyOf(list), center,
                 TableOrientation.sceneDegrees(0, PlayBoard.number(j, "chair_offset", 0)),
-                gameId, casual, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), openingAt,
+                gameId, casual, sortHands, serial, Map.copyOf(copyIds), Set.copyOf(drawnKeys), openingAt,
                 hover, revisions, drags, Map.copyOf(reveals), hints, motions);
     }
 
@@ -468,7 +467,7 @@ final class WorldLocalBoards {
             String k = nt.key();
             if (k.startsWith("wall-")) continue;
             boolean hand = ObserverHand.isHand(nt);
-            Tile pt = hand && previous.casual ? sources.get(k) : prevByKey.get(k);
+            Tile pt = hand && previous.sorted ? sources.get(k) : prevByKey.get(k);
             if (pt != null) {
                 // A new event on another seat must not restart a slide already in flight.
                 var running = previous.motions.get(pt.key());
@@ -493,7 +492,7 @@ final class WorldLocalBoards {
             } else {
                 int s = Math.clamp(nt.seat(), 0, 3);
                 if (k.startsWith("river-")) {
-                    Tile cut = previous.casual ? outgoing.stream()
+                    Tile cut = previous.sorted ? outgoing.stream()
                             .filter(t -> t.seat() == s && t.face() == nt.face()).findFirst().orElse(null) : null;
                     motions.put(k, cut == null
                             ? new Motion(hx[s], hy[s] + .06f, hz[s], nt.yaw(), 0, .11f, now, 260_000_000L)

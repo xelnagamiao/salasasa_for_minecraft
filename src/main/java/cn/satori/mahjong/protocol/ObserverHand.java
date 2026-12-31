@@ -11,6 +11,30 @@ public final class ObserverHand {
         return tile.key().startsWith("world-hand-");
     }
 
+    public static List<Integer> displayOrder(List<Integer> hand, List<Integer> layoutOrder,
+            boolean separateDraw, boolean autoSort) {
+        if (layoutOrder.size() == hand.size() && new HashSet<>(layoutOrder).size() == layoutOrder.size()
+                && layoutOrder.stream().allMatch(index -> index >= 0 && index < hand.size())) {
+            return layoutOrder;
+        }
+        var order = new ArrayList<Integer>(hand.size());
+        for (int i = 0; i < hand.size(); i++) order.add(i);
+        if (autoSort) {
+            int limit = Math.max(0, hand.size() - (separateDraw ? 1 : 0));
+            order.subList(0, limit).sort(Comparator.comparingInt(i -> normal(hand.get(i))));
+        }
+        return order;
+    }
+
+    private static int normal(int tile) {
+        return switch (tile) {
+            case 105 -> 15;
+            case 205 -> 25;
+            case 305 -> 35;
+            default -> tile;
+        };
+    }
+
     private record Copy(int seat, int id, int face) {}
     private record Face(int seat, int face) {}
 

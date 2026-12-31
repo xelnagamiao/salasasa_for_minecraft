@@ -141,8 +141,16 @@ class ProjectedKongWallTest {
         for (int i = 0; i < 8; i++) {
             wall.draw(true);
             var frame = wall.frame(25 - i);
-            assertEquals(i < 4 ? i : 14 + ((i - 4) ^ 1), frame.drawnSlot(0));
+            assertEquals(i < 4 ? i : 14 + (i - 4), frame.drawnSlot(0));
             assertTrue(frame.remaining.containsAll(indicators));
+            for (int slot : frame.remaining) {
+                if (slot >= 4 && slot % 2 == 0) {
+                    assertTrue(frame.remaining.contains(slot + 1), "Upper slot " + slot + " must not float over missing " + (slot + 1));
+                }
+            }
+            var restored = new ProjectedWall();
+            restored.restore(SANMA_RINSHAN, 25 - i, i + 1);
+            assertEquals(frame.remaining, restored.frame(25 - i).remaining);
         }
     }
 }

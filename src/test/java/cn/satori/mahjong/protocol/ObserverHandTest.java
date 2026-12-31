@@ -50,4 +50,21 @@ class ObserverHandTest {
         assertEquals(Map.of(first.key(), second), result);
         assertEquals(2, new HashSet<>(ObserverHand.sources(before, Map.of(), after, Map.of()).values()).size());
     }
+
+    @Test void displayOrderPreservesValidManualLayoutAndAutoSortsWhenEnabled() {
+        var hand = List.of(29, 15, 105, 11, 45, 22);
+        var manual = List.of(4, 2, 0, 1, 3, 5);
+        // Valid synced manual order (e.g. local casual match) must stay untouched.
+        assertEquals(manual, ObserverHand.displayOrder(hand, manual, true, true));
+        assertEquals(manual, ObserverHand.displayOrder(hand, manual, false, false));
+
+        // Remote public/hand_only boards have no local_hand_layout: auto-sort standing hand, keep draw slot separate.
+        assertEquals(List.of(3, 1, 2, 0, 4, 5), ObserverHand.displayOrder(hand, List.of(), true, true));
+        assertEquals(List.of(3, 1, 2, 5, 0, 4), ObserverHand.displayOrder(hand, List.of(), false, true));
+
+        // Invalid layout falls back to sorting when autoSort is enabled, or raw order when disabled (local competitive).
+        assertEquals(List.of(3, 1, 2, 0, 4, 5), ObserverHand.displayOrder(hand, List.of(0, 0, 1), true, true));
+        assertEquals(List.of(0, 1, 2, 3, 4, 5), ObserverHand.displayOrder(hand, List.of(), true, false));
+        assertEquals(List.of(), ObserverHand.displayOrder(List.of(), List.of(), true, true));
+    }
 }

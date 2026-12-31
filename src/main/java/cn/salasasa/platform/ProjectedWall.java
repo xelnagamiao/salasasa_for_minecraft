@@ -65,7 +65,14 @@ public final class ProjectedWall {
         }
         int index = 0;
         if (replacement && rule != Replacement.FRONT) {
-            index = rule.index(slots.size(), tailDraws);
+            if (rule == Replacement.SANMA_RINSHAN && tailDraws >= 4 && slots.size() > 11) {
+                int lower = slots.size() - 11;
+                // Keep each physical stack ordered upper-before-lower while leaving the five indicator pairs intact.
+                index = (slots.get(lower) & 1) == 1 && slots.get(lower - 1) == (slots.get(lower) ^ 1)
+                        ? lower - 1 : lower;
+            } else {
+                index = rule.index(slots.size(), tailDraws);
+            }
             tailDraws++;
         }
         drawn = slots.remove(index);
