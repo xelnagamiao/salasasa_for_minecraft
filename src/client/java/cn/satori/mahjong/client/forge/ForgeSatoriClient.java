@@ -76,7 +76,7 @@ public final class ForgeSatoriClient {
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         event.registerEntityRenderer(SatoriMahjong.seatEntityType(), NoopRenderer::new);
-        BlockEntityRenderers.register(SatoriMahjong.tableEntityType(), TableRenderer::new);
+        event.registerBlockEntityRenderer(SatoriMahjong.tableEntityType(), TableRenderer::new);
     }
 
     @SubscribeEvent

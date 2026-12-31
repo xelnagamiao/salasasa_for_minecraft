@@ -68,7 +68,7 @@ final class HandTilePicker {
         Minecraft mc = Minecraft.getInstance();
         var camera = RenderCompat.mainCamera(mc);
         var eye = RenderCompat.camPos(camera);
-        var viewRotation = camera.rotation().conjugate(new Quaternionf());
+        var viewRotation = RenderCompat.camViewRot(camera);
         Matrix4f projection = currentProjection(mc);
         Vector3f viewPos = new Vector3f(
                 (float) (worldPos.x - eye.x),
@@ -106,7 +106,7 @@ final class HandTilePicker {
         var camera = RenderCompat.mainCamera(mc);
         var eye = RenderCompat.camPos(camera);
         world.add((float) (block.getX() - eye.x), (float) (block.getY() - eye.y), (float) (block.getZ() - eye.z))
-                .rotate(camera.rotation().conjugate(new Quaternionf()));
+                .rotate(RenderCompat.camViewRot(camera));
         var clip = new org.joml.Vector4f(world.x, world.y, world.z, 1).mul(currentProjection(mc));
         if (clip.w <= 1e-5f) return new Point(width * .5, height * .5);
         var ndc = TileLens.of(tile).projectNdc(new Vector3f(clip.x, clip.y, clip.z).div(clip.w), -world.z);
@@ -118,7 +118,7 @@ final class HandTilePicker {
         Minecraft mc = Minecraft.getInstance();
         var camera = RenderCompat.mainCamera(mc);
         var eye = RenderCompat.camPos(camera);
-        var viewRotation = camera.rotation().conjugate(new Quaternionf());
+        var viewRotation = RenderCompat.camViewRot(camera);
         Matrix4f projection = currentProjection(mc);
         List<Region> regions = new ArrayList<>();
         for (var tile : tiles) {

@@ -166,9 +166,11 @@ public final class ForgeSatoriMod {
     }
 
     private void onRegister(RegisterEvent event) {
-        if (event.getRegistryKey().equals(net.minecraft.core.registries.Registries.BLOCK)) {
-            SatoriMahjong.registerAll();
-        }
+        var regs = net.minecraft.core.registries.Registries.BLOCK;
+        event.register(regs, helper -> SatoriMahjong.registerBlocks(helper::register));
+        event.register(net.minecraft.core.registries.Registries.ITEM, helper -> SatoriMahjong.registerItems(helper::register));
+        event.register(net.minecraft.core.registries.Registries.ENTITY_TYPE, helper -> SatoriMahjong.registerEntityTypes(helper::register));
+        event.register(net.minecraft.core.registries.Registries.BLOCK_ENTITY_TYPE, helper -> SatoriMahjong.registerBlockEntities(helper::register));
     }
 
     private void onCreativeTabContents(BuildCreativeModeTabContentsEvent event) {

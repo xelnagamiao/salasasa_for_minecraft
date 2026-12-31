@@ -61,14 +61,69 @@ public final class SatoriMahjong {
     public static void registerAll() {
         if (registered) return;
         registered = true;
-        TABLE = registerTable("table", false);
-        SATORI_TABLE = registerTable("satori_table", true);
-        CHAIR = registerChair();
-        SEAT = registerSeat();
-        TABLE_ENTITY = Registry.register(
-                BuiltInRegistries.BLOCK_ENTITY_TYPE,
-                id("table"),
-                SatoriPlatform.get().createBlockEntityType(TableBlockEntity::new, TABLE, SATORI_TABLE));
+        registerBlocks((key, block) -> Registry.register(BuiltInRegistries.BLOCK, key, block));
+        registerItems((key, item) -> Registry.register(BuiltInRegistries.ITEM, key, item));
+        registerEntityTypes((key, type) -> Registry.register(BuiltInRegistries.ENTITY_TYPE, key, type));
+        registerBlockEntities((key, type) -> Registry.register(BuiltInRegistries.BLOCK_ENTITY_TYPE, key, type));
+    }
+
+    public static void registerBlocks(java.util.function.BiConsumer<ResourceKey<Block>, Block> registrar) {
+        if (TABLE != null) return;
+        ResourceKey<Block> tableKey = ResourceKey.create(Registries.BLOCK, id("table"));
+        TABLE = new TableBlock(woodProps(tableKey), false);
+        registrar.accept(tableKey, TABLE);
+
+        ResourceKey<Block> satoriKey = ResourceKey.create(Registries.BLOCK, id("satori_table"));
+        SATORI_TABLE = new TableBlock(woodProps(satoriKey), true);
+        registrar.accept(satoriKey, SATORI_TABLE);
+
+        ResourceKey<Block> chairKey = ResourceKey.create(Registries.BLOCK, id("chair"));
+        CHAIR = new ChairBlock(woodProps(chairKey));
+        registrar.accept(chairKey, CHAIR);
+    }
+
+    public static void registerItems(java.util.function.BiConsumer<ResourceKey<Item>, Item> registrar) {
+        if (TABLE == null || SATORI_TABLE == null) {
+            throw new IllegalStateException("Mahjong blocks must be registered before items");
+        }
+        registerTableItem("table", TABLE, registrar);
+        registerTableItem("satori_table", SATORI_TABLE, registrar);
+    }
+
+    private static void registerTableItem(
+            String name, Block block, java.util.function.BiConsumer<ResourceKey<Item>, Item> registrar) {
+        ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, id(name));
+        Item.Properties itemProps = new Item.Properties();
+        //? if >=1.21.2 {
+        /*itemProps = itemProps.setId(itemKey).useBlockDescriptionPrefix();
+        *///?}
+        registrar.accept(itemKey, new BlockItem(block, itemProps));
+    }
+
+    public static void registerEntityTypes(
+            java.util.function.BiConsumer<ResourceKey<EntityType<?>>, EntityType<?>> registrar) {
+        if (SEAT != null) return;
+        ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, id("seat"));
+        var builder = EntityType.Builder.<TableSeatEntity>of(TableSeatEntity::new, MobCategory.MISC)
+                .sized(.5f, .1f)
+                .noSummon()
+                .clientTrackingRange(8)
+                .updateInterval(1);
+        //? if >=1.21.2 {
+        /*EntityType<TableSeatEntity> type = builder.build(key);
+        *///?} else {
+        EntityType<TableSeatEntity> type = builder.build("seat");
+        //?}
+        SEAT = type;
+        registrar.accept(key, type);
+    }
+
+    public static void registerBlockEntities(
+            java.util.function.BiConsumer<ResourceKey<BlockEntityType<?>>, BlockEntityType<?>> registrar) {
+        if (TABLE_ENTITY != null) return;
+        ResourceKey<BlockEntityType<?>> key = ResourceKey.create(Registries.BLOCK_ENTITY_TYPE, id("table"));
+        TABLE_ENTITY = SatoriPlatform.get().createBlockEntityType(TableBlockEntity::new, TABLE, SATORI_TABLE);
+        registrar.accept(key, TABLE_ENTITY);
     }
 
     private static BlockBehaviour.Properties woodProps(ResourceKey<Block> key) {
@@ -88,43 +143,6 @@ public final class SatoriMahjong {
         *///?} else {
         return props.sound(SoundType.WOOD);
         //?}
-    }
-
-    private static TableBlock registerTable(String name, boolean satori) {
-        ResourceLocation loc = id(name);
-        ResourceKey<Block> blockKey = ResourceKey.create(Registries.BLOCK, loc);
-        TableBlock block = new TableBlock(woodProps(blockKey), satori);
-        Registry.register(BuiltInRegistries.BLOCK, blockKey, block);
-
-        ResourceKey<Item> itemKey = ResourceKey.create(Registries.ITEM, loc);
-        Item.Properties itemProps = new Item.Properties();
-        //? if >=1.21.2 {
-        /*itemProps = itemProps.setId(itemKey).useBlockDescriptionPrefix();
-        *///?}
-        Registry.register(BuiltInRegistries.ITEM, itemKey, new BlockItem(block, itemProps));
-        return block;
-    }
-
-    private static ChairBlock registerChair() {
-        ResourceLocation loc = id("chair");
-        ResourceKey<Block> key = ResourceKey.create(Registries.BLOCK, loc);
-        return Registry.register(BuiltInRegistries.BLOCK, key, new ChairBlock(woodProps(key)));
-    }
-
-    private static EntityType<TableSeatEntity> registerSeat() {
-        ResourceLocation loc = id("seat");
-        ResourceKey<EntityType<?>> key = ResourceKey.create(Registries.ENTITY_TYPE, loc);
-        var builder = EntityType.Builder.<TableSeatEntity>of(TableSeatEntity::new, MobCategory.MISC)
-                .sized(.5f, .1f)
-                .noSummon()
-                .clientTrackingRange(8)
-                .updateInterval(1);
-        //? if >=1.21.2 {
-        /*EntityType<TableSeatEntity> type = builder.build(key);
-        *///?} else {
-        EntityType<TableSeatEntity> type = builder.build("seat");
-        //?}
-        return Registry.register(BuiltInRegistries.ENTITY_TYPE, key, type);
     }
 
     public static InteractionResult onUseBlock(Player player, Level level, InteractionHand hand, BlockPos pos) {
@@ -183,7 +201,11 @@ public final class SatoriMahjong {
         *///?} else {
         String minecraft = SharedConstants.getCurrentVersion().getName();
         //?}
-        String loader = "fabric".equals(SatoriPlatform.get().loaderName()) ? "Fabric" : "NeoForge";
+        String loader = switch (SatoriPlatform.get().loaderName()) {
+            case "fabric" -> "Fabric";
+            case "forge" -> "Forge";
+            default -> "NeoForge";
+        };
         return Component.translatableWithFallback(
                 "salasasa.connection.client_mod_required",
                 "此服务器需要安装 Salasasa for Minecraft。\n请安装 %s 版模组（Minecraft %s · " + loader + "），然后重新连接。\n可以从salasasa.cn首页或%s\n1136412504 获取",

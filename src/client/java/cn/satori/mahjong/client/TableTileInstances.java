@@ -421,20 +421,31 @@ final class TableTileInstances implements AutoCloseable {
 
         int prevProg = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
         int prevVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
-        int prevActiveTex = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
+        int prevActiveTex = com.mojang.blaze3d.platform.GlStateManager._getActiveTexture();
+        com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        int prevTex0 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int prevSampler0 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
+        com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+        int prevTex1 = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
+        int prevSampler1 = GL11.glGetInteger(GL33.GL_SAMPLER_BINDING);
 
+        GL33.glBindSampler(0, 0);
+        GL33.glBindSampler(1, 0);
         RenderSystem.enableDepthTest();
+        RenderSystem.depthFunc(GL11.GL_LEQUAL);
         RenderSystem.depthMask(true);
+        RenderSystem.colorMask(true, true, true, true);
         RenderSystem.disableBlend();
         RenderSystem.enableCull();
+        RenderSystem.disableScissor();
+        RenderSystem.disablePolygonOffset();
 
-        GL20.glUseProgram(program);
+        com.mojang.blaze3d.platform.GlStateManager._glUseProgram(program);
         RenderSystem.getModelViewMatrix().get(matBuf);
         GL20.glUniformMatrix4fv(uModelView, false, matBuf);
         RenderSystem.getProjectionMatrix().get(matBuf);
         GL20.glUniformMatrix4fv(uProj, false, matBuf);
-        float[] col = RenderSystem.getShaderColor();
-        GL20.glUniform4f(uColorMod, col[0], col[1], col[2], col[3]);
+        GL20.glUniform4f(uColorMod, 1.0f, 1.0f, 1.0f, 1.0f);
         GL20.glUniform1f(uDoraElapsed, Math.floorMod(System.nanoTime(), 2_060_000_000L) / 1_000_000_000f);
 
         GL30.glBindBufferBase(GL31.GL_UNIFORM_BUFFER, 0, uboInstances);
@@ -446,16 +457,16 @@ final class TableTileInstances implements AutoCloseable {
             if (poses.isEmpty()) continue;
             Key k = entry.getKey();
             int[] ids = resolved.get(k);
-            GL13.glActiveTexture(GL13.GL_TEXTURE0);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, ids[0]);
+            com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+            com.mojang.blaze3d.platform.GlStateManager._bindTexture(ids[0]);
             // Restore 1.21.11 smooth rounded bevel filtering: CLAMP_TO_EDGE prevents UV wrap seam on corners,
             // LINEAR eliminates jagged nearest-neighbor bevel pixels.
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL13.glActiveTexture(GL13.GL_TEXTURE1);
-            GL11.glBindTexture(GL11.GL_TEXTURE_2D, ids[1]);
+            com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+            com.mojang.blaze3d.platform.GlStateManager._bindTexture(ids[1]);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_S, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_WRAP_T, GL12.GL_CLAMP_TO_EDGE);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
@@ -463,7 +474,7 @@ final class TableTileInstances implements AutoCloseable {
 
             if (boundSide != k.side()) {
                 boundSide = k.side();
-                GL30.glBindVertexArray(meshes.get(boundSide).vao());
+                com.mojang.blaze3d.platform.GlStateManager._glBindVertexArray(meshes.get(boundSide).vao());
             }
             int indexCount = meshes.get(boundSide).count();
 
@@ -496,11 +507,15 @@ final class TableTileInstances implements AutoCloseable {
         }
 
         GL15.glBindBuffer(GL31.GL_UNIFORM_BUFFER, 0);
-        GL30.glBindVertexArray(prevVao);
-        GL20.glUseProgram(prevProg);
-        GL13.glActiveTexture(GL13.GL_TEXTURE1);
-        GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0);
-        GL13.glActiveTexture(prevActiveTex);
+        GL33.glBindSampler(0, prevSampler0);
+        GL33.glBindSampler(1, prevSampler1);
+        com.mojang.blaze3d.platform.GlStateManager._glBindVertexArray(prevVao);
+        com.mojang.blaze3d.platform.GlStateManager._glUseProgram(prevProg);
+        com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE1);
+        com.mojang.blaze3d.platform.GlStateManager._bindTexture(prevTex1);
+        com.mojang.blaze3d.platform.GlStateManager._activeTexture(GL13.GL_TEXTURE0);
+        com.mojang.blaze3d.platform.GlStateManager._bindTexture(prevTex0);
+        com.mojang.blaze3d.platform.GlStateManager._activeTexture(prevActiveTex);
     }
 
     @Override

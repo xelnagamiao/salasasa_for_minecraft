@@ -177,11 +177,22 @@ public final class TableTilePass {
         HandTilePicker.setProjectionMatrix(com.mojang.blaze3d.systems.RenderSystem.getProjectionMatrix());
         if (mc.level == null || TABLES.isEmpty()) return;
         OCCLUSION.keySet().retainAll(TABLES.keySet());
+        mc.getMainRenderTarget().bindWrite(false);
         var camera = mc.gameRenderer.getMainCamera();
         var eye = camera.getPosition();
         var pose = new PoseStack();
-        pose.mulPose(camera.rotation().conjugate(new Quaternionf()));
+        pose.mulPose(RenderCompat.camViewRot(camera));
         var renderBuffers = RenderBuffers.of(BATCHED, mc.font);
+        //? if >=1.21 {
+        var mvStack = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+        mvStack.pushMatrix();
+        mvStack.identity();
+        //?} else {
+        /*var mvStack = com.mojang.blaze3d.systems.RenderSystem.getModelViewStack();
+        mvStack.pushPose();
+        mvStack.setIdentity();
+        *///?}
+        com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
         try {
             for (var table : TABLES.values()) {
                 pose.pushPose();
@@ -259,6 +270,12 @@ public final class TableTilePass {
             SOURCE.endBatch();
             if (instances != null) instances.draw();
         } finally {
+            //? if >=1.21 {
+            mvStack.popMatrix();
+            //?} else {
+            /*mvStack.popPose();
+            *///?}
+            com.mojang.blaze3d.systems.RenderSystem.applyModelViewMatrix();
             TABLES.clear();
         }
     }

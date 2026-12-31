@@ -179,9 +179,15 @@ public final class RenderCompat {
     public static Quaternionf camRot(Camera cam) {
         //? if >=1.21.11 {
         /*return new Quaternionf(cam.rotation());
-        *///?} else {
+        *///?} else if >=1.21 {
         return new Quaternionf(cam.rotation());
-        //?}
+        //?} else {
+        /*return cn.satori.mahjong.protocol.TableCameraRotation.fromLegacy1201(cam.rotation());
+        *///?}
+    }
+
+    public static Quaternionf camViewRot(Camera cam) {
+        return camRot(cam).conjugate();
     }
 
     public static Vector3f camLook(Camera cam) {

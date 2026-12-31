@@ -371,9 +371,13 @@ public final class TableRenderer implements BlockEntityRenderer<TableBlockEntity
         var mainCamera = mc.gameRenderer.getMainCamera();
         populateState(table, sharedState, mainCamera.getPosition(), packedLight);
         if (!sharedState.complete) return;
-        renderCommon(sharedState, pose, RenderBuffers.of(buffers, mc.font), mainCamera.rotation());
+        renderCommon(sharedState, pose, RenderBuffers.of(buffers, mc.font), RenderCompat.camRot(mainCamera));
     }
     //?}
+
+    public net.minecraft.world.phys.AABB getRenderBoundingBox(TableBlockEntity table) {
+        return TableVisibility.bounds(table.getBlockPos());
+    }
 
     @Override
     public int getViewDistance() {

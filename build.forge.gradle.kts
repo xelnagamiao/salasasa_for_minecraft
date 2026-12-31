@@ -96,6 +96,9 @@ tasks.processResources {
             if (f.name == "satori-mahjong.mixins.json" && !next.contains("\"refmap\"")) {
                 next = next.replace("\"injectors\"", "\"refmap\": \"satori-mahjong.refmap.json\",\n  \"injectors\"")
             }
+            if (f.name == "salasasa-seating.mixins.json" && !next.contains("\"refmap\"")) {
+                next = next.replace("\"injectors\"", "\"refmap\": \"salasasa-seating.refmap.json\",\n  \"injectors\"")
+            }
             if (next != orig) f.writeText(next, Charsets.UTF_8)
         }
         val dataDir = destinationDir.resolve("data")

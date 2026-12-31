@@ -237,4 +237,14 @@ public final class TableBlockEntity extends BlockEntity {
     public ClientboundBlockEntityDataPacket getUpdatePacket() {
         return ClientboundBlockEntityDataPacket.create(this);
     }
+
+    public net.minecraft.world.phys.AABB getRenderBoundingBox() {
+        return new net.minecraft.world.phys.AABB(
+                worldPosition.getX() - 2,
+                worldPosition.getY(),
+                worldPosition.getZ() - 2,
+                worldPosition.getX() + 3,
+                worldPosition.getY() + 4,
+                worldPosition.getZ() + 3);
+    }
 }

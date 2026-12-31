@@ -18,15 +18,17 @@ public final class TableVisibility {
         frustum = current;
     }
 
+    public static AABB bounds(BlockPos center) {
+        return new AABB(
+                center.getX() - 2,
+                center.getY(),
+                center.getZ() - 2,
+                center.getX() + 3,
+                center.getY() + 4,
+                center.getZ() + 3);
+    }
+
     public static boolean visible(BlockPos center) {
-        return frustum != null
-                && frustum.isVisible(
-                        new AABB(
-                                center.getX() - 2,
-                                center.getY(),
-                                center.getZ() - 2,
-                                center.getX() + 3,
-                                center.getY() + 4,
-                                center.getZ() + 3));
+        return frustum == null || frustum.isVisible(bounds(center));
     }
 }
