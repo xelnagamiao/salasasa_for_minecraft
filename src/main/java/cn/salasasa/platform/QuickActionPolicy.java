@@ -14,18 +14,53 @@ public final class QuickActionPolicy {
 
     private QuickActionPolicy() {}
 
-    public static String choose(List<String> offered, boolean handAsk, boolean kongDraw,
-                                boolean autoWin, boolean autoFlower, boolean autoCut, boolean legalDraw) {
-        return choose(offered, handAsk, kongDraw, autoWin, autoFlower, false, autoCut, legalDraw);
+    public enum Draw { NONE, NORMAL, KONG }
+
+    /** A prompt can veto a draw, but cannot prove one. Ticks may read the same decision repeatedly. */
+    public static final class DrawWindow {
+        private Draw pending = Draw.NONE;
+        private Draw current = Draw.NONE;
+
+        public void reset() {
+            pending = current = Draw.NONE;
+        }
+
+        public void action(boolean own, String action, int tile) {
+            reset();
+            if (!own || tile <= 0) return;
+            if ("deal_tile".equals(action)) pending = Draw.NORMAL;
+            if ("deal_gang_tile".equals(action)) pending = Draw.KONG;
+        }
+
+        public void prompt(boolean ownHand, String source) {
+            current = Draw.NONE;
+            if (ownHand) {
+                if (pending == Draw.KONG || "deal_gang_tile".equals(source)) current = Draw.KONG;
+                else if (source.isEmpty() || "deal_tile".equals(source)) current = pending;
+            }
+            pending = Draw.NONE;
+        }
+
+        public Draw current() { return current; }
     }
 
-    public static String choose(List<String> offered, boolean handAsk, boolean kongDraw,
+    public static String choose(List<String> offered, boolean handAsk, Draw draw,
+                                boolean autoWin, boolean autoFlower, boolean autoCut, boolean legalDraw) {
+        return choose(offered, handAsk, draw, autoWin, autoFlower, false, autoCut, legalDraw);
+    }
+
+    public static String choose(List<String> offered, boolean handAsk, Draw draw,
                                 boolean autoWin, boolean autoFlower, boolean autoPass,
                                 boolean autoCut, boolean legalDraw) {
-        if (handAsk && kongDraw) return "";
-        if (autoWin)
+        if (handAsk && draw == Draw.KONG) return "";
+        if (autoWin) {
+            if (handAsk && offered.contains("initial_hu")) return "initial_hu";
+            // Keep a manual win available even when automatic flower replacement is enabled.
+            if ((!handAsk || draw != Draw.NORMAL) && (offered.contains("hu_self") || offered.contains("hu_flower")))
+                return "";
             for (String action : offered)
                 if (WINS.contains(action)) return action;
+        }
         if (!handAsk) {
             if (autoPass && offered.contains("pass")
                     && offered.stream().noneMatch(WINS::contains)

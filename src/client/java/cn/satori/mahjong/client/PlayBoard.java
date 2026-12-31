@@ -8,6 +8,7 @@ import cn.salasasa.platform.ProjectedWall;
 import cn.salasasa.platform.BoardPerspective;
 import cn.salasasa.platform.HongqueTiles;
 import cn.salasasa.platform.HongqueWire;
+import cn.salasasa.platform.QuickActionPolicy;
 import cn.salasasa.platform.RecordedTable;
 import cn.salasasa.platform.RuleCatalog;
 import cn.salasasa.platform.SalasasaProtocol;
@@ -98,6 +99,7 @@ final class PlayBoard {
     private boolean autoSort = true, autoFlower = true, autoWin, autoPass, autoCut, timeoutHosted;
     private int discardSelection = -1;
     private boolean handAsk, hasFlowers, quickControlsCollapsed = true;
+    private final QuickActionPolicy.DrawWindow drawWindow = new QuickActionPolicy.DrawWindow();
     private int actionRows;
     private boolean pendingHandSync;
     private long handSyncAfter, waitingForAskSince;
@@ -251,6 +253,7 @@ final class PlayBoard {
     }
 
     private void clearRound() {
+        drawWindow.reset();
         openingControlsHidden = false;
         clearDiscardSelection();
         dragStartIndex = -1;
@@ -582,6 +585,8 @@ final class PlayBoard {
             }
             if (number(ask, "action_tick", tick) != tick) clearDiscardSelection();
             int actor = number(ask, "player_index", viewer);
+            drawWindow.prompt(isHand && actor == viewer && !bool(ask, "opening_buhua_complete"),
+                    text(ask, "deal_tile_type"));
             if (actor < 0 || actor >= seats.length) return;
             if (isHand) {
                 turn = actor;
@@ -920,6 +925,7 @@ final class PlayBoard {
         String phase = text(state, "phase");
         var legal = new ArrayList<String>();
         boolean activeWindow = phase.equals("claim") || phase.equals("turn");
+        drawWindow.prompt(phase.equals("turn") && turn == viewer, "");
         if (activeWindow && !client.spectator) for (String action : strings(state, "legal_actions")) {
             legal.add(switch (action) {
                 case "discard" -> "cut";
@@ -962,6 +968,8 @@ final class PlayBoard {
         Seat player = seats[actor];
         int from = number(event, "from_player", -1);
         int tile = HongqueTiles.id(event.get("tile"));
+        if (!kind.equals("presence") && !kind.equals("claim_apply"))
+            drawWindow.action(actor == viewer && kind.equals("draw"), "deal_tile", tile);
         JsonArray cues = new JsonArray();
         switch (kind) {
             case "draw", "supplement" -> {
@@ -1546,6 +1554,7 @@ final class PlayBoard {
         List<String> actions = strings(j, "action_list");
         status = s.displayName() + " " + String.join(" · ", actions.stream().map(PlayBoard::title).toList());
         if (bool(j, "is_claim")) return;
+        drawWindow.reset();
         waitingForAskSince = 0;
         if (firstActionAfterSnapshot && !s.draw && (actions.equals(List.of("deal_nuki_tile"))
                 || actions.equals(List.of("deal_buhua_tile")) && !s.flowers.isEmpty()
@@ -1589,7 +1598,11 @@ final class PlayBoard {
                     target = tile;
                 }
                 case "deal_tile", "deal_buhua_tile", "deal_gang_tile", "deal_nuki_tile" -> {
-                    int tile = number(j, "deal_tile", 0);
+                    var tiles = HongqueWire.array(j, "deal_tiles");
+                    int tile = tiles.size() == 1 && tiles.get(0).isJsonPrimitive()
+                            ? tiles.get(0).getAsInt() : number(j, "deal_tile", 0);
+                    if (actions.size() == 1 && tiles.size() <= 1 && !bool(j, "opening_buhua"))
+                        drawWindow.action(who == viewer && !client.spectator && client.library.table == null, act, tile);
                     if (tile <= 0 && who == viewer && !client.spectator && client.library.table == null) {
                         pendingHandSync = true;
                         requestHandSync();
@@ -1869,6 +1882,7 @@ final class PlayBoard {
 
     private void submit(JsonObject j) {
         if (pausedAt != 0) return;
+        drawWindow.reset();
         clearDiscardSelection();
         waitingForAskSince = 0;
         options = List.of();
@@ -1913,8 +1927,7 @@ final class PlayBoard {
         if (options.isEmpty() || choosingRiichi) return;
         Seat own = seats[viewer];
         int draw = own.hand.size() - 1;
-        String action = cn.salasasa.platform.QuickActionPolicy.choose(options, handAsk,
-                "deal_gang_tile".equals(text(ask, "deal_tile_type")), autoWin,
+        String action = QuickActionPolicy.choose(options, handAsk, drawWindow.current(), autoWin,
                 hasFlowers && autoFlower, autoPass,
                 autoCut || timeoutHosted || own.stick,
                 own.draw && draw >= 0 && canCut(draw));
@@ -2007,9 +2020,7 @@ final class PlayBoard {
             String candidate = null;
             if (opt.equals("hu_self") || opt.equals("hu_first")) {
                 action = opt.equals("hu_self") ? "win" : "claim";
-                candidate = hongqueCandidates.asList().stream().map(JsonElement::getAsJsonObject)
-                        .filter(row -> text(row, "kind").equals("win"))
-                        .map(row -> text(row, "id")).filter(value -> !value.isEmpty()).findFirst().orElse(null);
+                candidate = HongqueWire.uniqueWinId(hongqueCandidates);
                 if (candidate == null) return;
             }
             submit(HongqueWire.action(id, tick, action, null, candidate, opt.equals("ready") ? resultId : null));

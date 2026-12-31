@@ -85,6 +85,21 @@ public final class HongqueWire {
         return result;
     }
 
+    /** Manual choices carry their own ID. A shortcut must never pick one of several scoring options. */
+    public static String uniqueWinId(JsonArray candidates) {
+        String id = null;
+        for (var value : candidates) {
+            if (!value.isJsonObject()) return null;
+            var row = value.getAsJsonObject();
+            if (!row.has("kind") || !row.get("kind").isJsonPrimitive()) return null;
+            if (!"win".equals(row.get("kind").getAsString())) continue;
+            if (id != null || !row.has("id") || !row.get("id").isJsonPrimitive()) return null;
+            id = row.get("id").getAsString();
+            if (id.isEmpty()) return null;
+        }
+        return id;
+    }
+
     public static JsonObject action(String id, int tick, String action, String tile, String candidate, String settlement) {
         JsonObject j = SalasasaProtocol.message("gamestate/hongque/action");
         j.addProperty("gamestate_id", id);
