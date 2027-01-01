@@ -2,6 +2,7 @@ package cn.satori.mahjong.client;
 
 import cn.salasasa.platform.TurtleSticker;
 import java.util.Arrays;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.resources.ResourceLocation;
 
@@ -40,9 +41,10 @@ final class TableStickers {
     }
 
     static void image(GuiGraphics g, int sticker, int x, int y, int size, int alpha) {
+        String language = Minecraft.getInstance().getLanguageManager().getSelected();
         var texture = ResourceLocation.fromNamespaceAndPath("salasasa_for_minecraft",
-                "textures/sticker/turtle/" + sticker + ".png");
-        int source = sticker <= 2 ? 150 : 534;
+                TurtleSticker.texturePath(sticker, language));
+        int source = 534;
         GuiCompat.blitTinted(g, texture, x, y, size, size, 0f, 0f, source, source, source, source,
                 1f, 1f, 1f, Math.clamp(alpha / 255f, 0f, 1f));
     }
@@ -56,7 +58,7 @@ final class TableStickers {
         }
         double scale = seconds < .25 ? .55 + .60 * seconds / .25
                 : seconds < .35 ? 1.15 - .15 * (seconds - .25) / .10 : 1.0;
-        int size = (int) Math.round(32 * scale);
+        int size = (int) Math.round(Math.clamp(height / 6, 36, 48) * scale);
         int alpha = (int) Math.round(255 * Math.clamp((2.85 - seconds) / .5, 0.0, 1.0));
         int relative = Math.floorMod(seat - viewer, 4);
         int x = switch (relative) {

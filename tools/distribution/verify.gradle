@@ -67,8 +67,11 @@ ext.verifySalasasaDistribution = { File directory, Map versions ->
         }
         def meta = parseJson(read('fabric.mod.json'))
         (1..9).each { index ->
-            def png = read("assets/salasasa_for_minecraft/textures/sticker/turtle/${index}.png")
-            require(png.length > 16 && png[1..3] == [80, 78, 71], "turtle sticker ${index} is missing valid PNG data")
+            require(!entries.contains("assets/salasasa_for_minecraft/textures/sticker/turtle/${index}.png".toString()), "unused unlocalized turtle sticker ${index}")
+            ['zh_cn/', 'en_us/', 'ja_jp/'].each { folder ->
+                def png = read("assets/salasasa_for_minecraft/textures/sticker/turtle/${folder}${index}.png")
+                require(png.length > 16 && png[1..3] == [80, 78, 71], "invalid turtle sticker ${folder}${index}")
+            }
         }
         ['satori_mahjong', 'salasasa_for_minecraft'].each { name ->
             def chinese = read("assets/${name}/lang/zh_cn.json")

@@ -16,6 +16,17 @@ public final class TurtleSticker {
         return digit >= '1' && digit <= '9' ? digit - '0' : 0;
     }
 
+    /** Chinese aliases and the English default match gradle/language-assets.gradle. */
+    public static String texturePath(int number, String language) {
+        if (number < 1 || number > COUNT) throw new IllegalArgumentException("Unknown turtle sticker");
+        String folder = switch (language) {
+            case "zh_cn", "zh_hk", "zh_tw" -> "zh_cn/";
+            case "ja_jp" -> "ja_jp/";
+            default -> "en_us/";
+        };
+        return "textures/sticker/turtle/" + folder + number + ".png";
+    }
+
     public static JsonObject request(String gameId, int number) {
         if (number < 1 || number > COUNT) throw new IllegalArgumentException("Unknown turtle sticker");
         var packet = new JsonObject();

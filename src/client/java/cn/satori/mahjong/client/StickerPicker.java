@@ -54,7 +54,7 @@ final class StickerPicker {
         verticalBtn.setTooltip(Tooltip.create(Component.literal(label)));
         anchor = screen.widget(verticalBtn);
         if (!open) return;
-        int cell = Math.min(28, Math.max(18, (anchor.getY() - 8) / 3));
+        int cell = Math.min(52, Math.max(18, (anchor.getY() - 8) / 3));
         int x = screen.width - 6 - cell * 3;
         int y = Math.max(4, anchor.getY() - 2 - cell * 3);
         for (int i = 0; i < items.length; i++) {
